@@ -27,11 +27,6 @@ async function main(): Promise<void> {
   const triggerSource = process.env.COLLECT_TRIGGER_SOURCE || null;
   const shardIndex = Math.max(0, parseInt(process.env.SHARD_INDEX || '0', 10) || 0);
   const shardTotal = Math.max(1, parseInt(process.env.SHARD_TOTAL || '1', 10) || 1);
-  // soft deadline (기본 5h15m) — collect job timeout(5h45m)보다 30분 앞서 정상 마무리
-  const deadlineMinutes = Math.max(
-    5,
-    parseInt(process.env.COLLECT_DEADLINE_MINUTES || '315', 10) || 315
-  );
   // --collector=crawler 인자도 받는다 — Windows에서 npm script로 env를 넘기기 번거로워서
   const argCollector = process.argv
     .find((a) => a.startsWith('--collector='))
@@ -42,6 +37,14 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const collector = (rawCollector || undefined) as CollectorKind | undefined;
+  // soft deadline — 강제 종료 전에 새 상품을 그만 집고 정상 마무리한다.
+  // CI 기본 5h15m(collect job timeout 5h45m보다 30분 앞). 로컬 크롤러는 작업 스케줄러 실행 한도(5h,
+  // register-local-collect-task.ps1)보다 30분 앞인 4h30m — 강제 종료되면 Python 워커가 남을 수 있다.
+  const defaultDeadline = collector === 'crawler' ? 270 : 315;
+  const deadlineMinutes = Math.max(
+    5,
+    parseInt(process.env.COLLECT_DEADLINE_MINUTES || String(defaultDeadline), 10) || defaultDeadline
+  );
   const supabase = requestId ? createServiceClient() : null;
   const startedAtMs = Date.now();
   const deadlineMs = startedAtMs + deadlineMinutes * 60_000;

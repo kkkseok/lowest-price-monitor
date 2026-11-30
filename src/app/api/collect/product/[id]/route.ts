@@ -98,6 +98,9 @@ export async function POST(
     const summary = await collectAll({
       isManual: true,
       productIds: [productId],
+      // 크롤러 채널은 국내 가정용 IP·로컬 Python 워커가 필요해 서버리스에서는 수집할 수 없다 —
+      // 시도하면 실패가 scrape_errors에 쌓여 멀쩡한 상품이 실패 백오프에 걸린다.
+      collector: 'brightdata',
     });
 
     await supabase

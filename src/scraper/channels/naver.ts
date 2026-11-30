@@ -1,4 +1,7 @@
+import type { CollectorKind } from '@/types/database';
 import { callWebUnlocker } from '../brightdata';
+import { budgetFor, CrawlerHaltedError } from '../crawler/request-budget';
+import { scraplingFetch } from '../crawler/scrapling-worker';
 import type { ScrapeResult as ChannelScrapeResult } from '../types';
 
 /** 내부 파서 결과 — 판매 상태는 scrapeNaver가 붙인다 */
@@ -6,22 +9,60 @@ type ScrapeResult = Omit<ChannelScrapeResult, 'stockStatus'>;
 
 /**
  * 네이버 쇼핑 카탈로그 페이지에서 최저가를 수집한다.
- * Bright Data Web Unlocker API 경유 — 로컬/서버 어디서나 동작, 차단 우회는 Bright Data 담당.
  *
- * 흐름:
- *   1. Web Unlocker에 POST → 차단 우회된 HTML 수신
- *   2. HTML 내부의 SSR 직렬화 JSON에서 "lowestPrice" / "mallName" 추출
- *   3. API 키/zone 미설정 시 네이버 검색 API 폴백
- *
- * _page 파라미터는 공용 시그니처 호환용이며 사용하지 않음 (fetch 기반).
+ * 수집 경로는 channels.collector로 정한다:
+ *   - 'crawler'    : Scrapling 워커로 직접 요청 (국내 가정용 IP 필요 — 로컬 실행 전용)
+ *   - 'brightdata' : Bright Data Web Unlocker 경유 (어디서나 동작)
+ * HTML을 받은 뒤의 파싱은 두 경로가 같다.
  */
 export async function scrapeNaver(
   url: string,
-  productName?: string
+  productName?: string,
+  opts?: { collector?: CollectorKind }
 ): Promise<ChannelScrapeResult | null> {
-  const result = await scrapeNaverPrice(url, productName);
+  const result =
+    opts?.collector === 'crawler'
+      ? await scrapeNaverDirect(url)
+      : await scrapeNaverPrice(url, productName);
   // 카탈로그 최저가는 판매 중인 판매처가 있을 때만 노출된다 — 가격이 잡히면 판매중
   return result ? { ...result, stockStatus: 'in_stock' } : null;
+}
+
+/** 차단을 만나면 휴식 후 같은 URL을 한 번 더 시도한다 */
+const DIRECT_MAX_ATTEMPTS = 2;
+
+/**
+ * 네이버 차단 응답 판정 (실측 2026-11-30):
+ *   - 200 + nid.naver.com 로그인 페이지로 리디렉트 — IP당 횟수 초과 또는 Referer 없음
+ *   - 405 캡차 페이지(ncpt.naver.com) — 이전 요청에서 이어진 Referer·쿠키
+ *   - 418 "접속이 일시적으로 제한" — TLS 지문 차단
+ */
+function isBlockedResponse(status: number, finalUrl: string, html: string): boolean {
+  if (finalUrl.includes('nid.naver.com')) return true;
+  if (status === 403 || status === 405 || status === 418 || status === 429) return true;
+  return html.includes('접속이 일시적으로 제한');
+}
+
+/** Scrapling 워커로 카탈로그 HTML을 직접 받아 파싱한다 (collector='crawler'). */
+async function scrapeNaverDirect(url: string): Promise<ScrapeResult | null> {
+  const budget = budgetFor('naver');
+
+  for (let attempt = 1; attempt <= DIRECT_MAX_ATTEMPTS; attempt++) {
+    const res = await budget.run(() => scraplingFetch(url));
+
+    if (isBlockedResponse(res.status, res.finalUrl, res.html)) {
+      if (budget.reportBlocked()) throw new CrawlerHaltedError('naver', budget.blockCount);
+      continue; // 휴식은 예산이 다음 run에서 기다린다
+    }
+    if (res.status === 404) {
+      throw new Error('네이버 카탈로그 없음 (404) — 삭제된 카탈로그, URL 교체 필요');
+    }
+    if (res.status !== 200) {
+      throw new Error(`네이버 직접 요청 HTTP ${res.status}`);
+    }
+    return parseCatalogHtml(res.html, url);
+  }
+  throw new Error(`네이버 차단으로 ${DIRECT_MAX_ATTEMPTS}회 시도 모두 실패`);
 }
 
 async function scrapeNaverPrice(
@@ -76,6 +117,11 @@ async function tryWebUnlocker(url: string): Promise<ScrapeResult | null> {
     return null;
   }
 
+  return parseCatalogHtml(html, url);
+}
+
+/** 카탈로그 HTML → 최저가·판매처. 수집 경로(Web Unlocker / 직접 요청)와 무관하게 같은 규칙. */
+function parseCatalogHtml(html: string, url: string): ScrapeResult | null {
   const catalogId = extractCatalogId(url);
 
   // 1순위: 카탈로그 요약 블록(catalog_summary_info)에서 직접 최저가/판매처 추출
