@@ -56,7 +56,7 @@ export async function GET() {
       const external = await externalCauses();
       const workflowDisabled = external.some((c) => c.code === 'workflow_disabled');
       const lastReq = reqRes.data;
-      // 마지막 즉시 수집 요청이 실패로 끝났다면 그 사유가 가장 직접적인 단서다.
+      // 마지막 수집 실행이 실패로 끝났다면 그 사유가 가장 직접적인 단서다.
       // 단 "꺼진 워크플로라 dispatch 불가"는 workflow_disabled와 같은 원인이라 중복 표시하지 않는다.
       if (lastReq?.status === 'failed' && lastReq.error_message) {
         const reason = readableRequestError(String(lastReq.error_message));

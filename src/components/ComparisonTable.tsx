@@ -7,7 +7,6 @@ import { BaselineDiff, PriceText, StatusBadge } from './ChannelPriceCell';
 import ChannelDetailList from './ChannelDetailList';
 import PriceChangeIndicator from './PriceChangeIndicator';
 import Sparkline from './Sparkline';
-import CollectProductButton from './CollectProductButton';
 import { channelColor } from '@/lib/channel-utils';
 import { baselineShown, changePercent, channelPrice } from '@/lib/price-utils';
 
@@ -16,9 +15,6 @@ interface ComparisonTableProps {
   channels: ChannelInfo[];
   baseline: Channel | null;
   sparklineMap?: Record<string, number[]>;
-  collectingIds?: Set<string>;
-  globalCollecting?: boolean;
-  onCollectProduct?: (id: string) => void;
   /** 서버 정렬 상태 — data는 이미 이 순서로 정렬돼 온다 */
   sort: DashboardSortKey;
   onSortChange: (next: DashboardSortKey) => void;
@@ -46,9 +42,6 @@ export default function ComparisonTable({
   channels,
   baseline,
   sparklineMap,
-  collectingIds,
-  globalCollecting,
-  onCollectProduct,
   sort,
   onSortChange,
 }: ComparisonTableProps) {
@@ -69,8 +62,8 @@ export default function ComparisonTable({
     return <div className="p-12 text-center text-gray-400">표시할 상품이 없습니다.</div>;
   }
 
-  // 펼침 행 colSpan: 상품(펼침 버튼 포함) + 기준 3열 + 다른 채널 3열씩 + 추이 + 수집
-  const colCount = 1 + (base ? 3 : 0) + others.length * 3 + 2;
+  // 펼침 행 colSpan: 상품(펼침 버튼 포함) + 기준 3열 + 다른 채널 3열씩 + 추이
+  const colCount = 1 + (base ? 3 : 0) + others.length * 3 + 1;
   const priceSortActive = sort === 'price_asc' || sort === 'price_desc';
 
   return (
@@ -102,9 +95,6 @@ export default function ComparisonTable({
             ))}
             <th rowSpan={2} scope="col" className={`hidden xl:table-cell px-2.5 py-2 text-center font-semibold border-b border-gray-200 ${GROUP_START}`}>
               {baseName} 7일
-            </th>
-            <th rowSpan={2} scope="col" className="px-2 py-2 text-center font-semibold w-12 border-b border-gray-200">
-              수집
             </th>
           </tr>
           <tr className="bg-gray-50 border-b border-gray-200 text-[11px] text-gray-500">
@@ -235,17 +225,6 @@ export default function ComparisonTable({
                         label={`${baseName} 7일 가격`}
                       />
                     </div>
-                  </td>
-                  <td className="px-2 py-1 align-middle text-center">
-                    {onCollectProduct && (
-                      <CollectProductButton
-                        productId={item.product_id}
-                        collecting={collectingIds?.has(item.product_id) ?? false}
-                        disabled={globalCollecting ?? false}
-                        onClick={onCollectProduct}
-                        size="sm"
-                      />
-                    )}
                   </td>
                 </tr>
                 {isExpanded && (

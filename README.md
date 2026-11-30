@@ -69,7 +69,7 @@ npm run collect:crawler                            # 실제 수집 (price_logs �
 | `CRAWL_NAVER_BLOCK_LIMIT` | 3 | 이 횟수만큼 차단되면 그 실행에서 중단 |
 | `CRAWLER_PYTHON` | `.venv-crawler` | 다른 Python을 쓸 때 경로 |
 
-요청마다 쿠키·이전 Referer를 이어 붙이지 않는다 — 이어 붙이면 405 캡차가 뜨고, Referer가 아예 없으면 로그인 리디렉트가 난다(Scrapling은 `Referer: https://www.google.com/`을 넣는다). 대시보드의 상품별 즉시 수집(서버리스)은 크롤러 채널을 수집하지 않는다.
+요청마다 쿠키·이전 Referer를 이어 붙이지 않는다 — 이어 붙이면 405 캡차가 뜨고, Referer가 아예 없으면 로그인 리디렉트가 난다(Scrapling은 `Referer: https://www.google.com/`을 넣는다). 크롤러 채널은 국내 가정용 IP가 필요해 로컬 PC에서만 수집한다.
 
 ### 운영 체크리스트 — 수집이 돌아야 가격·판매 상태가 갱신된다
 
@@ -99,12 +99,11 @@ NAVER_CLIENT_ID=your_naver_client_id
 NAVER_CLIENT_SECRET=your_naver_client_secret
 ```
 
-대시보드 "즉시 수집" 버튼이 GitHub Actions를 dispatch하려면 추가로 PAT가 필요합니다. 로컬 개발에서도 동일하게 `.env.local`에 넣으면 됩니다.
+수집 상태 배너가 GitHub Actions 워크플로 활성 여부(60일 무활동 자동 비활성 등)를 확인하려면 PAT가 필요합니다(선택 — 없으면 그 항목만 판단하지 않음).
 
 ```env
-GITHUB_TOKEN=ghp_xxx     # repo + workflow scope PAT
+GITHUB_TOKEN=ghp_xxx     # Actions 읽기 권한 PAT
 GITHUB_REPOSITORY=user/repo
-GITHUB_WORKFLOW_FILE=collect-prices.yml  # 선택, 기본값 동일
 ```
 
 ### 2. DB 마이그레이션 적용
@@ -114,7 +113,7 @@ GITHUB_WORKFLOW_FILE=collect-prices.yml  # 선택, 기본값 동일
 | 파일 | 내용 |
 |------|------|
 | `001_init.sql` | products / price_logs / scrape_errors (FK는 ON DELETE CASCADE) |
-| `002_collect_requests.sql` | 즉시 수집 요청 큐 |
+| `002_collect_requests.sql` | 수집 실행 기록·진행률 (크론 샤드가 사용) |
 | `003_brightdata_usage.sql` | Bright Data 사용량 추적 |
 | `004_collect_requests_progress.sql` | progress_done / progress_total 컬럼 추가 (진행률 표시) |
 | `005_sabangnet_code.sql` | products.sabangnet_code (사방넷 ERP 상품코드, 선택 필드) + 부분 인덱스. UNIQUE는 걸지 않고 앱 레이어에서 중복 확인 |
@@ -134,18 +133,14 @@ npm run collect
 
 `.env.local`을 자동 로드해서 한 번 수집하고 종료합니다 (collect_requests 큐와 무관).
 
-## 자동 수집 / 즉시 수집
+## 자동 수집
+
+수집은 정기 실행으로만 돈다. 화면에서 수집을 시작하는 기능(즉시 수집)은 없다 — 외부에서 호출돼 과금·차단을 일으킬 경로를 두지 않기 위해 2026-11-30 제거했다.
 
 | 트리거 | 동작 |
 |--------|------|
-| **GitHub Actions cron** | 매일 08:00 KST (23:00 UTC) 자동 실행. `collect_requests` 큐 사용 안 함 |
-| **대시보드 "즉시 수집" 버튼** | `POST /api/collect` → `collect_requests` 큐 row 생성(`pending`) → GitHub Actions `workflow_dispatch` (`inputs.request_id` 전달) → 워크플로우가 시작 시 `running`으로, 매 상품 처리 후 `progress_done` 증가, 완료 시 `completed`로 row 업데이트 |
-
-### 진행률 표시와 자동 폴링 복원
-
-- 메인 대시보드는 `GET /api/collect`를 3초마다 폴링하여 `progress_done / progress_total` 으로 "X / N 상품 완료" 메시지 + 진행 바를 표시합니다.
-- 페이지 마운트 시 한 번 GET 호출해서 진행 중(`pending` / `running`) 요청이 있으면 폴링을 자동 재시작합니다. **다른 메뉴로 이동 후 돌아와도** 진행 상황이 계속 보입니다.
-- 수집 자체는 GitHub Actions 클라우드에서 돌기 때문에 PC를 끄거나 탭을 닫아도 끝까지 진행됩니다.
+| **GitHub Actions cron** | 매일 08:00 KST (23:00 UTC). Bright Data 채널(쿠팡). GitHub Actions 탭에서 수동 실행(`workflow_dispatch`)도 가능 |
+| **로컬 작업 스케줄러** | 크롤러 채널(네이버 등). `npm run collect:crawler` — 아래 "네이버 자체 크롤러" 참고 |
 
 ## 대시보드 기능
 
@@ -157,7 +152,6 @@ npm run collect
 - **카드 (모바일)**: 쿠팡 기준가 + 채널마다 한 줄(가격·차액)
 - **셀 규칙**: 가격은 항상 표시(오늘·어제 값이 없으면 마지막 수집가를 날짜와 함께 회색으로), 상태(판매중/품절/수집 실패 원인/지난 가격/수집 전)를 함께. 차액은 싸면 파랑(−), 비싸면 빨강(+), 어느 한쪽이 지난 가격이면 회색
 - **정렬**: 쿠팡과 가격 차이 큰 순 / 쿠팡 가격·변동 / 이름
-- **즉시 수집** 버튼 + 진행률 바 + 자동 폴링 복원
 - **Excel 내보내기**: 현재 화면(필터·정렬 적용) 스냅샷 — 채널마다 가격·상태·쿠팡 대비 차액(원, 숫자)·판매처·링크 열
 
 ### 상품 관리 페이지 (`/products/manage`)
@@ -205,7 +199,7 @@ npm run collect
 | `products` | 상품 정보 (이름, `channel_urls` jsonb, 활성 여부) |
 | `price_logs` | 가격 수집 로그 (채널, 가격, 판매처, 판매 상태, 수집일시). FK ON DELETE CASCADE |
 | `scrape_errors` | 수집 실패 로그. FK ON DELETE CASCADE |
-| `collect_requests` | 즉시 수집 요청 큐 (status / progress_done / progress_total / result_success / result_failed / error_message) |
+| `collect_requests` | 수집 실행 기록 — 크론 샤드 진행률 (status / progress_done / progress_total / result_success / result_failed / error_message) |
 | `brightdata_usage_logs` | Bright Data 호출 사용량 (채널 / 상태 / 응답 바이트 / 소요 시간) |
 
 ## 프로젝트 구조
@@ -214,7 +208,7 @@ npm run collect
 src/
   app/                       # Next.js App Router
     api/
-      collect/               # 즉시 수집 트리거 + 상태 폴링 (GitHub workflow_dispatch)
+      collect/health/        # 수집 상태 진단 (워크플로 활성·Bright Data·최근 실행)
       prices/                # latest / sparkline / 일반 조회
       products/              # CRUD + [id]/(GET·PUT·DELETE) + bulk-action / bulk-create / check-duplicates
       export/                # 데이터 Export API
@@ -246,7 +240,7 @@ scripts/
   collect.ts                 # 수집 진입점 (로컬 + CI 공용). COLLECT_REQUEST_ID env가 있으면
                              #   collect_requests row를 단계별로 update
 .github/workflows/
-  collect-prices.yml         # 일 1회 cron + workflow_dispatch (inputs.request_id)
+  collect-prices.yml         # 일 1회 cron + 수동 실행(workflow_dispatch)
 supabase/migrations/
   001_init.sql
   002_collect_requests.sql
