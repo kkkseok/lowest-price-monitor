@@ -207,6 +207,30 @@ export default function ProductDetailClient({
     return null;
   }, [data, overall, period]);
 
+  // 차트는 그림이라 스크린리더가 읽을 수 없다 — 채널별 최저·최고·최근가를 문장으로
+  const chartSummary = useMemo(() => {
+    const byChannel = new Map<Channel, { min: number; max: number; last: number; lastAt: string }>();
+    for (const l of data) {
+      if (!(l.price > 0)) continue;
+      const s = byChannel.get(l.channel);
+      if (!s) {
+        byChannel.set(l.channel, { min: l.price, max: l.price, last: l.price, lastAt: l.collected_at });
+        continue;
+      }
+      s.min = Math.min(s.min, l.price);
+      s.max = Math.max(s.max, l.price);
+      if (l.collected_at > s.lastAt) {
+        s.last = l.price;
+        s.lastAt = l.collected_at;
+      }
+    }
+    const won = (v: number) => `${v.toLocaleString('ko-KR')}원`;
+    return CHANNELS.filter((c) => byChannel.has(c)).map((c) => {
+      const s = byChannel.get(c)!;
+      return `${channelName(registry ?? [], c)}: 최저 ${won(s.min)}, 최고 ${won(s.max)}, 최근 ${won(s.last)}`;
+    });
+  }, [data, CHANNELS, registry]);
+
   // 기간 내 KPI 통계
   const stats = useMemo(() => {
     if (data.length === 0) {
@@ -610,13 +634,19 @@ export default function ProductDetailClient({
               {loading ? (
                 <ChartSkeleton height={400} />
               ) : (
-                <PriceChart
-                  data={data}
-                  channels={channels}
-                  visibleChannels={CHANNELS.filter((c) => !hiddenChartChannels.has(c))}
-                  mode={chartMode}
-                  aggregation={aggregation}
-                />
+                <figure>
+                  <PriceChart
+                    data={data}
+                    channels={channels}
+                    visibleChannels={CHANNELS.filter((c) => !hiddenChartChannels.has(c))}
+                    mode={chartMode}
+                    aggregation={aggregation}
+                  />
+                  <figcaption className="sr-only">
+                    {PERIOD_LABELS[period]} 가격 추이.{' '}
+                    {chartSummary.length > 0 ? chartSummary.join('. ') : '표시할 가격 기록이 없습니다'}.
+                  </figcaption>
+                </figure>
               )}
             </div>
           </div>

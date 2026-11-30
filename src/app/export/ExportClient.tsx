@@ -75,6 +75,16 @@ export default function ExportPage() {
   const [endDate, setEndDate] = useState(todayISO);
   const [selected, setSelected] = useState<SelectionMap>(new Map());
   const [hydrated, setHydrated] = useState(false);
+
+  // 하단 고정 다운로드 바가 Tab으로 이동한 입력칸을 가리지 않게 — 이 화면에서만 스크롤 여백
+  useEffect(() => {
+    const root = document.documentElement;
+    const prev = root.style.scrollPaddingBottom;
+    root.style.scrollPaddingBottom = '6rem';
+    return () => {
+      root.style.scrollPaddingBottom = prev;
+    };
+  }, []);
   const [downloading, setDownloading] = useState(false);
   const [bulkSelecting, setBulkSelecting] = useState(false);
   // 예전에는 "선택 0개 = 전체"라는 숨은 규칙이라 체크를 다 풀면 오히려 전부 받아졌다 — 범위를 명시한다

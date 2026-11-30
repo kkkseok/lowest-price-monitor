@@ -118,7 +118,8 @@ export default function ComparisonCardList({
                       </span>
                       {noUrl ? (
                         <span className="text-gray-300" title="URL 미등록">
-                          —
+                          <span aria-hidden="true">—</span>
+                          <span className="sr-only">URL 미등록</span>
                         </span>
                       ) : (
                         <span className="flex items-baseline gap-2 shrink-0">
@@ -127,7 +128,8 @@ export default function ComparisonCardList({
                           >
                             {shown ? `${shown.price.toLocaleString('ko-KR')}원` : '—'}
                           </span>
-                          <span className="w-20 text-right">
+                          {/* 고정 폭이면 "⚠ URL" 배지가 붙을 때 넘친다 — 최소 폭만 맞춘다 */}
+                          <span className="min-w-20 text-right">
                             <BaselineDiff cp={cp} base={baseShownPrice} baseName={base?.name} />
                           </span>
                         </span>

@@ -62,8 +62,11 @@ export default function DashboardFilterCards({
     },
   ];
 
+  const activeCard = cards.find((c) => c.key === value && c.key !== 'all');
+
   return (
-    <div className="mb-4 grid grid-cols-3 gap-2 lg:grid-cols-6" role="group" aria-label="상품 필터">
+    <div className="mb-4">
+    <div className="grid grid-cols-3 gap-2 lg:grid-cols-6" role="group" aria-label="상품 필터">
       {cards.map((c) => {
         const active = value === c.key;
         const count = counts[c.key] ?? 0;
@@ -84,9 +87,17 @@ export default function DashboardFilterCards({
             <div className={`mt-0.5 text-xl font-bold tabular-nums ${c.tone}`}>
               {count.toLocaleString('ko-KR')}
             </div>
+            <span className="sr-only">: {c.hint}</span>
           </button>
         );
       })}
+    </div>
+    {/* title 툴팁은 터치·키보드로 볼 수 없다 — 고른 필터가 무엇을 뜻하는지 카드 아래에 글로 */}
+    {activeCard && (
+      <p className="mt-1.5 text-xs text-gray-500" aria-hidden="true">
+        <span className="font-medium text-gray-700">{activeCard.label}</span>: {activeCard.hint}
+      </p>
+    )}
     </div>
   );
 }

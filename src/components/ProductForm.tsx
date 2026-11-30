@@ -46,7 +46,17 @@ export default function ProductForm({
   const [brandName, setBrandName] = useState(initialData?.brand_name || '');
   // 채널코드 → 입력값. 숨긴 채널 URL은 폼에 보이지 않고, 수정 시 보내지 않아 서버가 보존한다
   const [urls, setUrls] = useState<Record<string, string>>(() => ({ ...(initialData?.channel_urls ?? {}) }));
-  const setUrl = (code: string, value: string) => setUrls((prev) => ({ ...prev, [code]: value }));
+  // 서버 중복 확인에서 걸린 채널 → 메시지. 해당 칸 아래에 표시하고, 값을 고치면 지운다
+  const [dupErrors, setDupErrors] = useState<Record<string, string>>({});
+  const setUrl = (code: string, value: string) => {
+    setUrls((prev) => ({ ...prev, [code]: value }));
+    setDupErrors((prev) => {
+      if (!(code in prev)) return prev;
+      const next = { ...prev };
+      delete next[code];
+      return next;
+    });
+  };
   const [loading, setLoading] = useState(false);
 
   // 비동기 흐름 중 사용자 승인이 필요할 때 띄우는 in-form confirm dialog.
@@ -69,9 +79,19 @@ export default function ProductForm({
   };
 
   const checks = new Map<string, UrlValidation>(
-    channels.map((c) => [c.code, validateUrl(c.code, urls[c.code] ?? '')])
+    channels.map((c) => {
+      const v = validateUrl(c.code, urls[c.code] ?? '');
+      const dup = dupErrors[c.code];
+      return [c.code, v.ok && dup ? { ok: false, error: dup } : v];
+    })
   );
   const hasAnyError = [...checks.values()].some((c) => !c.ok);
+
+  // 버튼을 막아 두면 무엇이 문제인지 알 수 없다 — 누르게 두고 첫 오류 칸으로 데려간다
+  const focusFirstUrlError = () => {
+    const bad = channels.find((c) => !checks.get(c.code)?.ok);
+    if (bad) document.getElementById(`${fieldId}-url-${bad.code}`)?.focus();
+  };
 
   const initialUrls = initialData?.channel_urls ?? {};
   const dirty =
@@ -87,7 +107,7 @@ export default function ProductForm({
     e.preventDefault();
     if (!name.trim()) return;
     if (hasAnyError) {
-      toast.error('URL 형식 오류가 있는 채널이 있습니다. 빨간색 메시지를 확인하세요.');
+      focusFirstUrlError();
       return;
     }
 
@@ -135,16 +155,28 @@ export default function ProductForm({
             // 1) URL 중복 차단 (여러 개일 수 있음)
             const urlMatches = r?.duplicates.filter((d) => d.kind === 'urlMatch') ?? [];
             if (urlMatches.length > 0) {
-              const lines = urlMatches
-                .map(
-                  (d) =>
-                    `· ${channelName(registry ?? [], d.matchedField ?? '')} URL: "${d.productName}"`
-                )
-                .join('\n');
-              toast.error(
-                `다음 URL이 이미 다른 상품에 등록되어 있어 저장할 수 없습니다.\n\n${lines}\n\n해당 상품을 수정하거나, 다른 URL을 사용하세요.`,
-                7000
-              );
+              const next: Record<string, string> = {};
+              for (const d of urlMatches) {
+                if (d.matchedField) {
+                  next[d.matchedField] = `이미 "${d.productName}"에 등록된 URL입니다. 그 상품을 수정하거나 다른 URL을 쓰세요.`;
+                }
+              }
+              setDupErrors(next);
+              const first = channels.find((c) => next[c.code]);
+              if (first) {
+                // 오류 메시지가 렌더된 뒤 포커스
+                requestAnimationFrame(() =>
+                  document.getElementById(`${fieldId}-url-${first.code}`)?.focus()
+                );
+              } else {
+                // 어느 칸인지 못 찾으면(숨긴 채널 등) 놓치지 않게 토스트로
+                toast.error(
+                  `이미 다른 상품에 등록된 URL이 있습니다: ${urlMatches
+                    .map((d) => `${channelName(registry ?? [], d.matchedField ?? '')} → "${d.productName}"`)
+                    .join(', ')}`,
+                  7000
+                );
+              }
               setLoading(false);
               return;
             }
@@ -268,7 +300,7 @@ export default function ProductForm({
       <div className="flex gap-2">
         <button
           type="submit"
-          disabled={loading || hasAnyError || !registry}
+          disabled={loading || !registry}
           className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
         >
           {loading ? '처리 중…' : initialData ? '수정' : '등록'}
