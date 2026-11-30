@@ -30,31 +30,37 @@ export function StatusBadge({ cp }: { cp: ChannelPrice }) {
 }
 
 /**
- * 기준가 대비 차이. 쿠팡보다 싼 경우만 강조 — 그것이 이 화면에서 찾는 신호다.
- * 비싼 쪽은 참고용이라 회색으로 둔다.
+ * 기준가(쿠팡) 대비 차액. 싸면 파랑(−), 비싸면 빨강(+) — 가격 변동 색과 같은 방향 규칙.
+ * 어느 한쪽이 지난 가격이면 날짜가 다른 값끼리의 차이라 회색으로 흐린다.
  */
 export function BaselineDiff({
   cp,
   base,
-  compact = false,
+  baseName = '쿠팡',
 }: {
-  cp: ChannelPrice;
-  base: { price: number } | null;
-  compact?: boolean;
+  cp: ChannelPrice | null;
+  base: { price: number; stale: boolean } | null;
+  baseName?: string;
 }) {
   const cmp = vsBaseline(cp, base);
   if (!cmp) return null;
-  if (cmp.diff === 0) return <span className="text-[11px] text-gray-400">동일</span>;
-  const cheaper = cmp.diff < 0;
-  const pct = `${cheaper ? '−' : '+'}${Math.abs(cmp.pct).toFixed(1)}%`;
+  const sign = cmp.diff < 0 ? '−' : cmp.diff > 0 ? '+' : '±';
+  const amount = `${sign}${Math.abs(cmp.diff).toLocaleString('ko-KR')}원`;
+  const tone = cmp.stale
+    ? 'text-gray-400'
+    : cmp.diff < 0
+      ? 'text-blue-700'
+      : cmp.diff > 0
+        ? 'text-red-600'
+        : 'text-gray-500';
   return (
     <span
-      className={`whitespace-nowrap tabular-nums text-[11px] ${
-        cheaper ? 'font-semibold text-blue-700' : 'text-gray-400'
+      className={`whitespace-nowrap tabular-nums text-xs font-medium ${tone}`}
+      title={`${baseName} 대비 ${amount} (${sign}${Math.abs(cmp.pct).toFixed(1)}%)${
+        cmp.stale ? ' · 수집 날짜가 다른 가격끼리의 차이' : ''
       }`}
-      title={`쿠팡 대비 ${cmp.diff > 0 ? '+' : '−'}${Math.abs(cmp.diff).toLocaleString('ko-KR')}원`}
     >
-      {compact ? pct : `${cheaper ? '−' : '+'}${Math.abs(cmp.diff).toLocaleString('ko-KR')}원 (${pct})`}
+      {amount}
     </span>
   );
 }
@@ -62,11 +68,11 @@ export function BaselineDiff({
 interface ChannelPriceCellProps {
   cp: ChannelPrice | null;
   /** 기준 채널 셀이면 null — 자기 자신과 비교하지 않는다 */
-  base: { price: number } | null;
+  base: { price: number; stale: boolean } | null;
   align?: 'left' | 'right';
 }
 
-/** 가격(항상) + 상태 + 기준 대비. URL 미등록이면 옅은 대시 하나 */
+/** 가격(항상) + 기준 대비 차액 + 상태. URL 미등록이면 옅은 대시 하나 */
 export default function ChannelPriceCell({ cp, base, align = 'right' }: ChannelPriceCellProps) {
   const alignCls = align === 'right' ? 'items-end text-right' : 'items-start text-left';
   if (!cp || cp.status === 'no_url') {
@@ -93,10 +99,8 @@ export default function ChannelPriceCell({ cp, base, align = 'right' }: ChannelP
       ) : (
         <span className="text-sm text-gray-300">—</span>
       )}
-      <div className={`flex flex-wrap gap-x-1.5 gap-y-0.5 ${align === 'right' ? 'justify-end' : ''}`}>
-        <StatusBadge cp={cp} />
-        {base && <BaselineDiff cp={cp} base={base} compact />}
-      </div>
+      {base && <BaselineDiff cp={cp} base={base} />}
+      <StatusBadge cp={cp} />
     </div>
   );
 }

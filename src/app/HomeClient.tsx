@@ -33,11 +33,11 @@ import { buildDashboardParams } from '@/hooks/useDashboard';
 
 // useUrlState용 안정 codec 참조 — 모듈 레벨로 빼두면 useEffect deps가 흔들리지 않음
 const FILTER_CODEC = enumCodec<DashboardFilterKey>(
-  ['all', 'cheaper', 'soldOut', 'failed', 'changed', 'noBaseline'],
+  ['all', 'soldOut', 'failed', 'changed', 'noBaseline'],
   'all'
 );
 const SORT_CODEC = enumCodec<DashboardSortKey>(
-  ['default', 'gap', 'drop', 'rise', 'price_asc', 'price_desc', 'name'],
+  ['default', 'drop', 'rise', 'price_asc', 'price_desc', 'name'],
   'default'
 );
 const PAGE_CODEC = {
@@ -438,7 +438,6 @@ export default function Home() {
   // 필터 카운트 — 서버가 검색+브랜드 적용 후 전체 기준으로 계산
   const counts = filterCounts ?? {
     all: 0,
-    cheaper: 0,
     soldOut: 0,
     failed: 0,
     changed: 0,
@@ -491,7 +490,6 @@ export default function Home() {
     if (filter !== 'all') {
       const labels: Record<DashboardFilterKey, string> = {
         all: '전체',
-        cheaper: `${baseName}보다 싼 곳 있음`,
         soldOut: `${baseName} 품절`,
         failed: '수집 실패',
         changed: '가격 변동',
@@ -702,7 +700,7 @@ export default function Home() {
           {!baseline && (
             <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               비교 기준 채널이 지정되지 않았습니다. channels 테이블에서 기준 채널(is_baseline)을 하나
-              지정해야 &ldquo;더 싼 곳&rdquo; 비교가 표시됩니다.
+              지정해야 채널별 가격 차이가 표시됩니다.
             </div>
           )}
 

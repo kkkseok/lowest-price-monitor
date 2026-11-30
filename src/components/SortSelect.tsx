@@ -6,7 +6,6 @@ import type { DashboardSortKey } from '@/types/database';
 export function sortLabels(baseName: string): Record<DashboardSortKey, string> {
   return {
     default: '최근 등록순',
-    gap: `${baseName}보다 싼 순`,
     drop: `${baseName} 많이 내린 순`,
     rise: `${baseName} 많이 오른 순`,
     price_asc: `${baseName}가 낮은 순`,

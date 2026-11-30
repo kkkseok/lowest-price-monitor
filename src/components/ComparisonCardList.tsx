@@ -8,13 +8,7 @@ import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
 import PriceChangeIndicator from './PriceChangeIndicator';
 import CollectProductButton from './CollectProductButton';
 import { channelColor } from '@/lib/channel-utils';
-import {
-  baselineShown,
-  changePercent,
-  channelPrice,
-  cheaperThanBaseline,
-  shownPrice,
-} from '@/lib/price-utils';
+import { baselineShown, changePercent, channelPrice, shownPrice } from '@/lib/price-utils';
 
 interface ComparisonCardListProps {
   data: PriceWithChange[];
@@ -25,12 +19,9 @@ interface ComparisonCardListProps {
   onCollectProduct?: (id: string) => void;
 }
 
-/** 카드에 바로 보이는 비교 채널 수 — 나머지는 펼쳐서 */
-const CARD_COMPARE_ROWS = 2;
-
 /**
- * 모바일 카드. 맨 위에 기준가(쿠팡)와 상태, 아래에 비교 채널을 "기준보다 싼 순"으로 몇 줄만.
- * 채널이 많아도 카드 높이가 일정하도록 나머지는 "전체 채널" 펼침으로 보낸다.
+ * 모바일 카드. 맨 위에 기준가(쿠팡)와 상태, 아래에 다른 채널을 레지스트리 순서대로
+ * 한 줄씩 — 가격과 쿠팡 대비 차액만. 판매처·수집 시각은 "상세" 펼침에서.
  */
 export default function ComparisonCardList({
   data,
@@ -52,18 +43,10 @@ export default function ComparisonCardList({
       {data.map((item) => {
         const baseCp = channelPrice(item, baseline);
         const baseShownPrice = baselineShown(item, baseline);
-        const cheaper = cheaperThanBaseline(item, baseline);
         const isExpanded = expanded.has(item.product_id);
-        // 비교 줄: 현재가 있는 채널을 싼 순으로, 그다음 레지스트리 순서
         const compareRows = channels
-          .filter((c) => c.code !== baseline && !!item.urls[c.code])
-          .map((c) => ({ ch: c, cp: channelPrice(item, c.code) }))
-          .sort((a, b) => {
-            const pa = a.cp && a.cp.price > 0 ? a.cp.price : Infinity;
-            const pb = b.cp && b.cp.price > 0 ? b.cp.price : Infinity;
-            return pa - pb || a.ch.sort_order - b.ch.sort_order;
-          });
-        const hidden = Math.max(0, compareRows.length - CARD_COMPARE_ROWS);
+          .filter((c) => c.code !== baseline)
+          .map((c) => ({ ch: c, cp: channelPrice(item, c.code) }));
 
         return (
           <div key={item.product_id} className="rounded-lg border border-gray-200 bg-white p-3">
@@ -113,19 +96,15 @@ export default function ComparisonCardList({
                 {baseCp && baseCp.price > 0 && baseCp.change !== null && baseCp.change !== 0 && (
                   <PriceChangeIndicator change={baseCp.change} percent={changePercent(baseCp)} />
                 )}
-                {cheaper.length > 0 && (
-                  <div className="mt-0.5 text-xs font-semibold text-blue-700">
-                    더 싼 곳 {cheaper.length}
-                  </div>
-                )}
               </div>
             </div>
 
             {/* 비교 채널 */}
             {compareRows.length > 0 && (
               <ul className="mt-2 divide-y divide-gray-100">
-                {compareRows.slice(0, CARD_COMPARE_ROWS).map(({ ch, cp }) => {
+                {compareRows.map(({ ch, cp }) => {
                   const shown = shownPrice(cp);
+                  const noUrl = !cp || cp.status === 'no_url';
                   return (
                     <li key={ch.code} className="flex items-center justify-between gap-2 py-1.5 text-sm">
                       <span className="inline-flex items-center gap-1.5 text-gray-700 min-w-0">
@@ -135,16 +114,24 @@ export default function ComparisonCardList({
                           aria-hidden
                         />
                         <span className="truncate">{ch.name}</span>
+                        {cp && !noUrl && <StatusBadge cp={cp} />}
                       </span>
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        {cp && <StatusBadge cp={cp} />}
-                        <span
-                          className={`tabular-nums ${shown?.stale ? 'text-gray-400' : 'text-gray-900'}`}
-                        >
-                          {shown ? shown.price.toLocaleString('ko-KR') : '—'}
+                      {noUrl ? (
+                        <span className="text-gray-300" title="URL 미등록">
+                          —
                         </span>
-                        {cp && <BaselineDiff cp={cp} base={baseShownPrice} compact />}
-                      </span>
+                      ) : (
+                        <span className="flex items-baseline gap-2 shrink-0">
+                          <span
+                            className={`tabular-nums ${shown?.stale ? 'text-gray-400' : 'text-gray-900'}`}
+                          >
+                            {shown ? `${shown.price.toLocaleString('ko-KR')}원` : '—'}
+                          </span>
+                          <span className="w-20 text-right">
+                            <BaselineDiff cp={cp} base={baseShownPrice} baseName={base?.name} />
+                          </span>
+                        </span>
+                      )}
                     </li>
                   );
                 })}
@@ -164,7 +151,7 @@ export default function ComparisonCardList({
               aria-expanded={isExpanded}
               className="mt-1 w-full min-h-8 text-xs text-gray-500 hover:text-gray-800"
             >
-              {isExpanded ? '접기 ▲' : hidden > 0 ? `채널 ${hidden}곳 더 · 상세 ▼` : '전체 채널 상세 ▼'}
+              {isExpanded ? '접기 ▲' : '판매처·수집 시각 ▼'}
             </button>
             {isExpanded && (
               <div className="mt-1">

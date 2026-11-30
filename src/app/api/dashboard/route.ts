@@ -31,8 +31,8 @@ type Supabase = ReturnType<typeof createServiceClient>;
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
-const SORT_KEYS: DashboardSortKey[] = ['default', 'gap', 'drop', 'rise', 'price_asc', 'price_desc', 'name'];
-const FILTER_KEYS: DashboardFilterKey[] = ['all', 'cheaper', 'soldOut', 'failed', 'changed', 'noBaseline'];
+const SORT_KEYS: DashboardSortKey[] = ['default', 'drop', 'rise', 'price_asc', 'price_desc', 'name'];
+const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed', 'noBaseline'];
 
 interface ProductRow {
   id: string;

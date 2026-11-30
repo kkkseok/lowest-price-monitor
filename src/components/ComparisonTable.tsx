@@ -9,14 +9,7 @@ import PriceChangeIndicator from './PriceChangeIndicator';
 import Sparkline from './Sparkline';
 import CollectProductButton from './CollectProductButton';
 import { channelColor } from '@/lib/channel-utils';
-import {
-  baselineShown,
-  changePercent,
-  channelPrice,
-  cheaperSummary,
-  cheaperThanBaseline,
-} from '@/lib/price-utils';
-import { splitColumns } from '@/lib/dashboard-columns';
+import { baselineShown, changePercent, channelPrice } from '@/lib/price-utils';
 
 interface ComparisonTableProps {
   data: PriceWithChange[];
@@ -32,9 +25,9 @@ interface ComparisonTableProps {
 }
 
 /**
- * 비교 기준 채널(쿠팡) 중심 표.
- * 열은 기준가 → 우선 채널(네이버) → 나머지는 "기타" 한 열로 접는다. 채널이 늘어도 열 수가 고정돼
- * 한눈에 읽히고, 전체 채널은 행을 펼쳐서 본다.
+ * 쿠팡(기준) 가격 + 채널마다 한 열(가격과 쿠팡 대비 차액).
+ * 열 순서는 레지스트리 sort_order — 쿠팡, 네이버, 그다음 업로드로 추가된 채널.
+ * 채널이 많아지면 표가 가로로 스크롤된다.
  */
 export default function ComparisonTable({
   data,
@@ -48,7 +41,8 @@ export default function ComparisonTable({
   onSortChange,
 }: ComparisonTableProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const { base, inline, overflow } = splitColumns(channels, baseline);
+  const base = channels.find((c) => c.code === baseline) ?? null;
+  const others = channels.filter((c) => c.code !== baseline);
   const baseName = base?.name ?? '기준';
 
   const toggleRow = (id: string) =>
@@ -63,8 +57,8 @@ export default function ComparisonTable({
     return <div className="p-12 text-center text-gray-400">표시할 상품이 없습니다.</div>;
   }
 
-  // 펼침 행 colSpan: 토글 + 상품 + 기준 + inline + (기타) + 싼 곳 + 추이 + 수집
-  const colCount = 3 + inline.length + (overflow.length > 0 ? 1 : 0) + 3;
+  // 펼침 행 colSpan: 토글 + 상품 + 기준 + 다른 채널들 + 추이 + 수집
+  const colCount = 2 + (base ? 1 : 0) + others.length + 2;
 
   return (
     <div className="overflow-x-auto">
@@ -89,23 +83,11 @@ export default function ComparisonTable({
                 align="right"
               />
             )}
-            {inline.map((ch) => (
+            {others.map((ch) => (
               <th key={ch.code} scope="col" className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">
                 <ChannelLabel name={ch.name} color={channelColor(channels, ch.code)} />
               </th>
             ))}
-            {overflow.length > 0 && (
-              <th scope="col" className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">
-                기타 {overflow.length}곳 최저
-              </th>
-            )}
-            <SortableHeader
-              label={`${baseName}보다 싼 곳`}
-              active={sort === 'gap'}
-              dir="asc"
-              onClick={() => onSortChange(sort === 'gap' ? 'default' : 'gap')}
-              align="center"
-            />
             <th scope="col" className="hidden xl:table-cell px-3 py-2.5 text-center font-semibold whitespace-nowrap">
               {baseName} 7일
             </th>
@@ -119,12 +101,6 @@ export default function ComparisonTable({
             const isExpanded = expanded.has(item.product_id);
             const baseCp = channelPrice(item, base?.code ?? null);
             const baseShown = baselineShown(item, base?.code ?? null);
-            const cheaper = cheaperThanBaseline(item, base?.code ?? null);
-            const overflowBest = overflow
-              .map((ch) => channelPrice(item, ch.code))
-              .filter((cp): cp is NonNullable<typeof cp> => !!cp && cp.price > 0)
-              .sort((a, b) => a.price - b.price)[0];
-            const overflowWithUrl = overflow.filter((ch) => !!item.urls[ch.code]).length;
 
             return (
               <Fragment key={item.product_id}>
@@ -138,13 +114,13 @@ export default function ComparisonTable({
                       type="button"
                       onClick={() => toggleRow(item.product_id)}
                       aria-expanded={isExpanded}
-                      aria-label={isExpanded ? '채널 목록 접기' : '전체 채널 보기'}
+                      aria-label={isExpanded ? '채널 상세 접기' : '채널 상세 보기'}
                       className="w-7 h-7 inline-flex items-center justify-center rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100"
                     >
                       <span className={`transition-transform ${isExpanded ? 'rotate-90' : ''}`}>▶</span>
                     </button>
                   </td>
-                  <td className="px-3 py-2 align-top min-w-[220px] max-w-[360px]">
+                  <td className="px-3 py-2 align-top min-w-[220px] max-w-[320px]">
                     {item.brand_name && (
                       <div className="text-[11px] font-semibold text-purple-700">{item.brand_name}</div>
                     )}
@@ -165,49 +141,11 @@ export default function ComparisonTable({
                       )}
                     </td>
                   )}
-                  {inline.map((ch) => (
+                  {others.map((ch) => (
                     <td key={ch.code} className="px-3 py-2 align-top text-right">
-                      <ChannelPriceCell cp={channelPrice(item, ch.code)} base={baseShown} />
+                      <ChannelPriceCell cp={channelPrice(item, ch.code)} base={base ? baseShown : null} />
                     </td>
                   ))}
-                  {overflow.length > 0 && (
-                    <td className="px-3 py-2 align-top text-right">
-                      {overflowBest ? (
-                        <div className="flex flex-col items-end gap-0.5">
-                          <span className="text-[11px] text-gray-500">
-                            <ChannelLabel
-                              name={channels.find((c) => c.code === overflowBest.channel)?.name ?? overflowBest.channel}
-                              color={channelColor(channels, overflowBest.channel)}
-                            />
-                          </span>
-                          <ChannelPriceCell cp={overflowBest} base={baseShown} />
-                        </div>
-                      ) : (
-                        <span
-                          className="text-xs text-gray-300"
-                          title={overflowWithUrl > 0 ? '등록된 채널에 현재가가 없습니다' : '등록된 URL 없음'}
-                        >
-                          {overflowWithUrl > 0 ? `${overflowWithUrl}곳 가격 없음` : '—'}
-                        </span>
-                      )}
-                    </td>
-                  )}
-                  <td className="px-3 py-2 align-top text-center">
-                    {cheaper.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => toggleRow(item.product_id)}
-                        className="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                        title={cheaper
-                          .map((cp) => channels.find((c) => c.code === cp.channel)?.name ?? cp.channel)
-                          .join(', ')}
-                      >
-                        {cheaper.length}곳
-                      </button>
-                    ) : (
-                      <CheaperEmpty kind={cheaperSummary(item, base?.code ?? null).kind} baseName={baseName} />
-                    )}
-                  </td>
                   <td className="hidden xl:table-cell px-3 py-2 align-top">
                     <div className="flex justify-center">
                       <Sparkline values={sparklineMap?.[item.product_id] ?? []} width={70} height={24} />
@@ -239,20 +177,6 @@ export default function ComparisonTable({
         </tbody>
       </table>
     </div>
-  );
-}
-
-/** 싼 곳 0곳일 때 — "없음"은 현재가끼리 비교한 결과일 때만 쓴다 */
-function CheaperEmpty({ kind, baseName }: { kind: string; baseName: string }) {
-  if (kind === 'none') return <span className="text-xs text-gray-400">없음</span>;
-  const [label, title] =
-    kind === 'no_baseline'
-      ? ['비교 불가', `${baseName} 가격이 없습니다`]
-      : ['현재가 없음', '비교할 채널에 오늘·어제 수집가가 없습니다 (지난 가격끼리는 비교하지 않음)'];
-  return (
-    <span className="text-xs text-gray-300" title={title}>
-      {label}
-    </span>
   );
 }
 

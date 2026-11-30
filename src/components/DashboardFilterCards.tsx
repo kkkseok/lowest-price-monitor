@@ -30,12 +30,6 @@ export default function DashboardFilterCards({
       tone: 'text-gray-900',
     },
     {
-      key: 'cheaper',
-      label: `${baseName}보다 싼 곳 있음`,
-      hint: `다른 채널 현재가가 ${baseName}보다 낮음`,
-      tone: 'text-blue-700',
-    },
-    {
       key: 'soldOut',
       label: `${baseName} 품절`,
       hint: `${baseName} 최근 수집 결과가 품절`,
@@ -62,7 +56,7 @@ export default function DashboardFilterCards({
   ];
 
   return (
-    <div className="mb-4 grid grid-cols-3 gap-2 lg:grid-cols-6" role="group" aria-label="상품 필터">
+    <div className="mb-4 grid grid-cols-3 gap-2 lg:grid-cols-5" role="group" aria-label="상품 필터">
       {cards.map((c) => {
         const active = value === c.key;
         const count = counts[c.key] ?? 0;

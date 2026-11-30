@@ -265,25 +265,23 @@ export interface FailureWarning {
 
 /**
  * 메인 목록 필터 — 모두 비교 기준 채널(쿠팡) 관점.
- *  cheaper  : 쿠팡보다 싼 채널이 하나라도 있음 (현재가 기준)
  *  soldOut  : 쿠팡 품절
  *  failed   : 최근 수집이 실패한 채널이 있음
  *  changed  : 어제 대비 가격이 바뀐 채널이 있음
  *  noBaseline : 쿠팡 가격이 없음 (URL 미등록 또는 수집 이력 없음) — 비교 불가
  */
-export type DashboardFilterKey = 'all' | 'cheaper' | 'soldOut' | 'failed' | 'changed' | 'noBaseline';
+export type DashboardFilterKey = 'all' | 'soldOut' | 'failed' | 'changed' | 'noBaseline';
 
 /** 필터별 상품 수 — 요약 카드 = 필터 버튼 */
 export type DashboardFilterCounts = Record<DashboardFilterKey, number>;
 
 /**
  * 메인 목록 정렬 — 서버가 필터 결과 "전체"를 정렬한 뒤 페이지를 자른다.
- * (클라이언트 정렬은 50개 페이지 안에서만 섞여 "가장 싼 곳이 있는 상품"을 놓친다)
- * gap: 쿠팡 대비 가장 싼 채널의 격차 큰 순 / drop·rise·price_*: 쿠팡 가격 기준
+ * (클라이언트 정렬은 50개 페이지 안에서만 섞여 "가장 많이 내린 상품"을 놓친다)
+ * drop·rise·price_*: 쿠팡 가격 기준
  */
 export type DashboardSortKey =
   | 'default'
-  | 'gap'
   | 'drop'
   | 'rise'
   | 'price_asc'

@@ -2,14 +2,7 @@ import type { PriceWithChange, Channel, ChannelInfo, ChannelPrice } from '@/type
 import { channelName } from '@/lib/channel-utils';
 import { shortFailureLabel } from '@/lib/failure-cause';
 import { CHANNEL_STATUS_LABELS } from '@/lib/channel-status';
-import {
-  baselineShown,
-  channelPrice,
-  cheaperThanBaseline,
-  shortDate,
-  shownPrice,
-  vsBaseline,
-} from '@/lib/price-utils';
+import { baselineShown, channelPrice, shortDate, shownPrice, vsBaseline } from '@/lib/price-utils';
 
 interface ExportRow {
   date: string;
@@ -65,8 +58,7 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
  * 메인 화면 스냅샷(상품 1행 × 채널 컬럼 와이드 포맷) Excel 내보내기.
  * 검색·필터·정렬 적용 후 화면에 보이는 그대로 받기 위해 호출자가 정리된 데이터를 넘긴다.
  *
- * 헤더: 브랜드 / 상품명 / 사방넷코드 / (채널마다) 가격·상태·[쿠팡 대비]·판매처·링크 /
- *       쿠팡보다 싼 곳 / 최저 채널 / 최저가
+ * 헤더: 브랜드 / 상품명 / 사방넷코드 / (채널마다) 가격·상태·[쿠팡 대비 차액(원)]·판매처·링크
  * 채널 수가 레지스트리를 따라 늘어나므로 aoa_to_sheet로 행 배열을 직접 구성한다.
  * 기준 채널(쿠팡)은 자기 자신과 비교하지 않아 "쿠팡 대비" 열이 없다.
  */
@@ -87,8 +79,8 @@ export async function exportSnapshotToExcel(
     header.push(`${ch.name} 가격`, `${ch.name} 상태`);
     cols.push({ wpx: 85 }, { wpx: 90 });
     if (!isBase) {
-      header.push(`${ch.name} ${baseName} 대비`);
-      cols.push({ wpx: 95 });
+      header.push(`${ch.name} ${baseName} 대비(원)`);
+      cols.push({ wpx: 110 });
     }
     header.push(`${ch.name} 판매처`);
     cols.push({ wpx: 120 });
@@ -96,8 +88,6 @@ export async function exportSnapshotToExcel(
     header.push(`${ch.name} 링크`);
     cols.push({ wpx: 200 });
   }
-  header.push(`${baseName}보다 싼 곳`, '최저 채널', '최저가');
-  cols.push({ wpx: 90 }, { wpx: 80 }, { wpx: 90 });
 
   const rows: Array<Array<string | number>> = data.map((item) => {
     const base = baselineShown(item, baseline);
@@ -112,19 +102,14 @@ export async function exportSnapshotToExcel(
       row.push(shown ? shown.price : '');
       row.push(cp ? statusText(cp) : '');
       if (ch.code !== baseline) {
-        const cmp = cp ? vsBaseline(cp, base) : null;
-        row.push(cmp ? `${cmp.diff > 0 ? '+' : ''}${cmp.pct.toFixed(1)}%` : '');
+        // 숫자로 넣어 엑셀에서 정렬·합계가 되게 한다 (음수 = 쿠팡보다 쌈)
+        const cmp = vsBaseline(cp, base);
+        row.push(cmp ? cmp.diff : '');
       }
-      row.push(cp?.store_name ?? '');
+      // 지난 가격이면 그 가격의 판매처 — 가격과 판매처가 엇갈리지 않게
+      row.push((shown?.stale ? cp?.last_known?.store_name : cp?.store_name) ?? '');
       row.push(item.urls[ch.code] ?? '');
     }
-    const cheaper = cheaperThanBaseline(item, baseline);
-    row.push(cheaper.length);
-    // 최저는 현재가만 — 며칠 전 가격을 "지금 최저"로 쓰지 않는다
-    const current = item.prices.filter((p) => p.price > 0);
-    const lowest = current.length > 0 ? current.reduce((a, b) => (b.price < a.price ? b : a)) : null;
-    row.push(lowest ? channelName(channels, lowest.channel) : '');
-    row.push(lowest ? lowest.price : '');
     return row;
   });
 

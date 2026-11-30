@@ -43,7 +43,7 @@
 
 ## 도메인 용어
 - **Channel**: 수집 채널 코드(`string`). `channels` 테이블(레지스트리, 022)이 단일 소스 — 표시명·순서·비교 기준(`is_baseline`=쿠팡)·노출·수집 방식(`collector`). 채널 목록을 코드에 하드코딩하지 말 것 (서버 `getChannels()`, 클라이언트 `useChannels()` / 대시보드 응답의 `channels`)
-- **비교 기준(baseline)**: 대시보드의 모든 비교는 쿠팡 대비. 다른 채널은 "쿠팡보다 싼가"로만 표시하고, 비교는 현재가끼리만 한다 (지난 가격은 표시만)
+- **비교 기준(baseline)**: 대시보드의 모든 비교는 쿠팡 대비. 다른 채널은 채널마다 한 열로 가격과 쿠팡 대비 차액(원)만 단순 표시한다 (어느 한쪽이 지난 가격이면 차액을 회색으로)
 - **channel_urls**: `products.channel_urls` jsonb `{채널코드: URL}`. 구 컬럼 `coupang_url/naver_url/danawa_url`은 트리거 동기화용 — 새 코드에서 읽거나 쓰지 말 것
 - **stock_status**: 파서가 판정한 판매 상태(`in_stock`/`sold_out`, 근거 없으면 null). 가격과 독립 — 품절이어도 가격을 기록할 수 있다
 - **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다

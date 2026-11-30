@@ -47,57 +47,17 @@ export function baselineShown(item: PriceWithChange, baseline: Channel | null) {
 }
 
 /**
- * 기준가 대비 차이. 비교 대상은 "현재가"만 — 며칠 전 가격이 오늘 쿠팡보다 싸다고 알리면 오보가 된다.
- * diff < 0 이면 기준(쿠팡)보다 싸다.
+ * 화면에 보이는 두 가격의 차이 (채널 − 기준). diff < 0 이면 기준(쿠팡)보다 싸다.
+ * 어느 한쪽이라도 지난 가격이면 stale=true — 날짜가 다른 가격끼리의 차이라 화면에서 흐리게 표시한다.
  */
 export function vsBaseline(
-  cp: ChannelPrice,
-  base: { price: number } | null
-): { diff: number; pct: number } | null {
-  if (!base || base.price <= 0 || cp.price <= 0) return null;
-  const diff = cp.price - base.price;
-  return { diff, pct: (diff / base.price) * 100 };
-}
-
-/** 기준 채널을 뺀 나머지 채널 중 현재가 최저 */
-export function cheapestOther(item: PriceWithChange, baseline: Channel | null): ChannelPrice | null {
-  let best: ChannelPrice | null = null;
-  for (const p of item.prices) {
-    if (p.channel === baseline || p.price <= 0) continue;
-    if (!best || p.price < best.price) best = p;
-  }
-  return best;
-}
-
-/** 기준가보다 현재가가 싼 채널들 (싼 순) */
-export function cheaperThanBaseline(item: PriceWithChange, baseline: Channel | null): ChannelPrice[] {
-  const base = baselineShown(item, baseline);
-  if (!base) return [];
-  return item.prices
-    .filter((p) => p.channel !== baseline && p.price > 0 && p.price < base.price)
-    .sort((a, b) => a.price - b.price);
-}
-
-/**
- * "쿠팡보다 싼 곳" 칸의 상태. 0곳이 "비교했더니 없음"인지 "비교할 현재가가 없음"인지 구분해야
- * 수집이 멈춘 동안 '없음'이 안심 신호로 읽히지 않는다.
- */
-export function cheaperSummary(
-  item: PriceWithChange,
-  baseline: Channel | null
-): { kind: 'cheaper'; count: number } | { kind: 'none' | 'no_current' | 'no_baseline' } {
-  if (!baselineShown(item, baseline)) return { kind: 'no_baseline' };
-  const cheaper = cheaperThanBaseline(item, baseline);
-  if (cheaper.length > 0) return { kind: 'cheaper', count: cheaper.length };
-  const anyCurrent = item.prices.some((p) => p.channel !== baseline && p.price > 0);
-  return { kind: anyCurrent ? 'none' : 'no_current' };
-}
-
-/** 쿠팡 대비 최저 채널 격차(%) — 음수면 쿠팡보다 싸다. 비교 불가면 null */
-export function baselineGapPct(item: PriceWithChange, baseline: Channel | null): number | null {
-  const other = cheapestOther(item, baseline);
-  if (!other) return null;
-  return vsBaseline(other, baselineShown(item, baseline))?.pct ?? null;
+  cp: ChannelPrice | null,
+  base: { price: number; stale: boolean } | null
+): { diff: number; pct: number; stale: boolean } | null {
+  const own = shownPrice(cp);
+  if (!own || !base || base.price <= 0) return null;
+  const diff = own.price - base.price;
+  return { diff, pct: (diff / base.price) * 100, stale: own.stale || base.stale };
 }
 
 export function hasAnyChange(item: PriceWithChange): boolean {
@@ -114,8 +74,6 @@ export function matchesFilter(
   baseline: Channel | null
 ): boolean {
   switch (filter) {
-    case 'cheaper':
-      return cheaperThanBaseline(item, baseline).length > 0;
     case 'soldOut':
       return channelPrice(item, baseline)?.status === 'sold_out';
     case 'failed':
@@ -129,7 +87,7 @@ export function matchesFilter(
   }
 }
 
-const FILTER_KEYS: DashboardFilterKey[] = ['all', 'cheaper', 'soldOut', 'failed', 'changed', 'noBaseline'];
+const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed', 'noBaseline'];
 
 export function computeFilterCounts(
   items: PriceWithChange[],
@@ -154,7 +112,6 @@ export function sortItems(
   if (key === 'default') return items;
   const value = (item: PriceWithChange): number | string | null => {
     if (key === 'name') return item.product_name;
-    if (key === 'gap') return baselineGapPct(item, baseline);
     if (key === 'price_asc' || key === 'price_desc') return baselineShown(item, baseline)?.price ?? null;
     const cp = channelPrice(item, baseline);
     return cp ? changePercent(cp) : null;
