@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/ChannelPriceCell';
 import { ChartSkeleton } from '@/components/Skeleton';
 import { useToast } from '@/components/Toast';
 import { loadDashboardUrl, loadNeighbors } from '@/lib/dashboard-nav';
+import { dateKeyKST, daysAgoKeyKST, formatKstDateTime } from '@/lib/date-utils';
 import { useChannels } from '@/hooks/useChannels';
 import { baselineChannel, channelColor, channelName, visibleChannels } from '@/lib/channel-utils';
 import type { Channel, PriceLog, Product, ProductCurrentResponse } from '@/types/database';
@@ -36,9 +37,7 @@ const PAGE_SIZE = 25;
 function getStartDate(period: Period): string | undefined {
   if (period === 'all') return undefined;
   const days = period === '7d' ? 7 : period === '30d' ? 30 : 90;
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().split('T')[0];
+  return daysAgoKeyKST(days);
 }
 
 interface Props {
@@ -252,12 +251,12 @@ export default function ProductDetailClient({
       min: {
         price: min.price,
         channel: min.channel,
-        date: min.collected_at.split('T')[0],
+        date: dateKeyKST(min.collected_at),
       },
       max: {
         price: max.price,
         channel: max.channel,
-        date: max.collected_at.split('T')[0],
+        date: dateKeyKST(max.collected_at),
       },
       avg,
       startDelta,
@@ -689,7 +688,7 @@ export default function ProductDetailClient({
                           className="border-b border-gray-100 hover:bg-gray-50"
                         >
                           <td className="px-4 py-1.5 text-xs text-gray-600 tabular-nums">
-                            {new Date(log.collected_at).toLocaleString('ko-KR')}
+                            {formatKstDateTime(log.collected_at)}
                           </td>
                           <td className="px-4 py-1.5 text-xs">
                             <span

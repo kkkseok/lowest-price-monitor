@@ -405,63 +405,94 @@ export default function ManageProductsPage() {
     refetchAll();
   };
 
+  // 진행 중인 일괄 작업 — 요청이 끝나기 전 재클릭으로 같은 요청(특히 DELETE)이 중복 전송되지 않게
+  const [pendingAction, setPendingAction] = useState<'delete' | 'activate' | 'deactivate' | null>(
+    null
+  );
+
   const handleDelete = async (ids: string[]) => {
-    if (ids.length === 1) {
-      const res = await fetch(`/api/products/${ids[0]}`, { method: 'DELETE' });
+    if (pendingAction) return;
+    setPendingAction('delete');
+    try {
+      const res =
+        ids.length === 1
+          ? await fetch(`/api/products/${ids[0]}`, { method: 'DELETE' })
+          : await fetch('/api/products/bulk-action', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ids, action: 'delete' }),
+            });
       if (!res.ok) {
-        toast.error('삭제 실패');
+        const body = await res.json().catch(() => ({}));
+        toast.error(`삭제 실패: ${body.error ?? res.statusText}. 잠시 후 다시 시도하세요.`);
         return;
       }
-    } else {
-      const res = await fetch('/api/products/bulk-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, action: 'delete' }),
-      });
-      if (!res.ok) {
-        toast.error('일괄 삭제 실패');
-        return;
-      }
+      toast.success(`${ids.length.toLocaleString('ko-KR')}개 상품 삭제됨`);
+      setConfirmDelete(null);
+      setSelected(new Set());
+      refetchAll();
+    } catch {
+      toast.error('삭제 중 네트워크 오류가 났습니다. 연결을 확인하고 다시 시도하세요.');
+    } finally {
+      setPendingAction(null);
     }
-    toast.success(`${ids.length}개 상품 삭제됨`);
-    setConfirmDelete(null);
-    setSelected(new Set());
-    refetchAll();
   };
 
   const handleBulkAction = async (action: 'activate' | 'deactivate') => {
     const ids = [...selected];
-    if (ids.length === 0) return;
-    const res = await fetch('/api/products/bulk-action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids, action }),
-    });
-    if (!res.ok) {
-      toast.error('일괄 작업 실패');
-      return;
+    if (ids.length === 0 || pendingAction) return;
+    setPendingAction(action);
+    try {
+      const res = await fetch('/api/products/bulk-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, action }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        toast.error(`일괄 작업 실패: ${body.error ?? res.statusText}. 잠시 후 다시 시도하세요.`);
+        return;
+      }
+      toast.success(
+        `${ids.length.toLocaleString('ko-KR')}개 상품 ${action === 'activate' ? '활성화' : '비활성화'}됨`
+      );
+      setSelected(new Set());
+      refetchAll();
+    } catch {
+      toast.error('일괄 작업 중 네트워크 오류가 났습니다. 연결을 확인하고 다시 시도하세요.');
+    } finally {
+      setPendingAction(null);
     }
-    toast.success(
-      `${ids.length}개 상품 ${action === 'activate' ? '활성화' : '비활성화'}됨`
-    );
-    setSelected(new Set());
-    refetchAll();
   };
 
   const openEditModal = (product: Product) => {
     setEditingProduct(product);
+    setFormDirty(false);
     setFormOpen(true);
     setActionMenu(null);
   };
 
   const openCreateModal = () => {
     setEditingProduct(null);
+    setFormDirty(false);
     setFormOpen(true);
   };
 
-  const closeFormModal = () => {
+  // 저장 안 한 입력이 있으면 Esc·배경 클릭·취소로 닫을 때 한 번 묻는다
+  const [formDirty, setFormDirty] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const forceCloseFormModal = () => {
+    setConfirmDiscard(false);
+    setFormDirty(false);
     setFormOpen(false);
     setEditingProduct(null);
+  };
+  const closeFormModal = () => {
+    if (formDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    forceCloseFormModal();
   };
 
   return (
@@ -611,16 +642,20 @@ export default function ManageProductsPage() {
           </span>
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
               onClick={() => handleBulkAction('activate')}
-              className="min-h-9 px-3 py-1.5 text-xs bg-green-600 text-white rounded hover:bg-green-700"
+              disabled={pendingAction !== null}
+              className="min-h-9 px-3 py-1.5 text-xs bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
             >
-              활성화
+              {pendingAction === 'activate' ? '활성화 중…' : '활성화'}
             </button>
             <button
+              type="button"
               onClick={() => handleBulkAction('deactivate')}
-              className="min-h-9 px-3 py-1.5 text-xs bg-gray-500 text-white rounded hover:bg-gray-600"
+              disabled={pendingAction !== null}
+              className="min-h-9 px-3 py-1.5 text-xs bg-gray-500 text-white rounded hover:bg-gray-600 disabled:opacity-50"
             >
-              비활성화
+              {pendingAction === 'deactivate' ? '비활성화 중…' : '비활성화'}
             </button>
             <button
               onClick={() =>
@@ -825,7 +860,38 @@ export default function ManageProductsPage() {
           initialData={editingProduct || undefined}
           onSubmit={editingProduct ? handleUpdate : handleCreate}
           onCancel={closeFormModal}
+          onDirtyChange={setFormDirty}
         />
+      </Modal>
+
+      {/* 저장 안 한 입력 버리기 확인 */}
+      <Modal
+        open={confirmDiscard}
+        onClose={() => setConfirmDiscard(false)}
+        title="저장하지 않고 닫을까요?"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-700">
+            입력한 내용이 저장되지 않았습니다. 닫으면 변경 사항이 사라집니다.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmDiscard(false)}
+              className="min-h-9 px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
+            >
+              계속 입력
+            </button>
+            <button
+              type="button"
+              onClick={forceCloseFormModal}
+              className="min-h-9 px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700"
+            >
+              변경 사항 버리기
+            </button>
+          </div>
+        </div>
       </Modal>
 
       {/* CSV 가져오기 모달 */}
@@ -852,16 +918,20 @@ export default function ManageProductsPage() {
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <button
+              type="button"
               onClick={() => setConfirmDelete(null)}
-              className="px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
+              disabled={pendingAction === 'delete'}
+              className="px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50 disabled:opacity-50"
             >
               취소
             </button>
             <button
+              type="button"
               onClick={() => confirmDelete && handleDelete(confirmDelete.ids)}
-              className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700"
+              disabled={pendingAction !== null}
+              className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
             >
-              영구 삭제
+              {pendingAction === 'delete' ? '삭제 중…' : '영구 삭제'}
             </button>
           </div>
         </div>

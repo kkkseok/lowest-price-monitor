@@ -12,6 +12,12 @@ import DateRangePicker from '@/components/DateRangePicker';
 import BrandFilter from '@/components/BrandFilter';
 import { exportToExcel } from '@/lib/export';
 import { useToast } from '@/components/Toast';
+import {
+  dateKeyKST,
+  daysAgoKeyKST,
+  monthsAgoKeyKST,
+  startOfMonthKeyKST,
+} from '@/lib/date-utils';
 import type { ExportRequest, ExportRow, ProductIdsResponse } from '@/types/database';
 
 const STORAGE_KEY = 'export:lastSelectedIds';
@@ -26,26 +32,21 @@ type ExportMode = 'raw' | 'daily';
 const ACTIVE_CODEC = enumCodec<ActiveFilter>(['all', 'active', 'inactive'], 'all');
 const MODE_CODEC = enumCodec<ExportMode>(['raw', 'daily'], 'raw');
 
+// 날짜는 모두 KST 기준 — toISOString()은 UTC라 KST 00~09시에 '오늘'이 전날로 잡힌다
 function todayISO() {
-  return new Date().toISOString().split('T')[0];
+  return dateKeyKST();
 }
 
 function daysAgoISO(days: number) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().split('T')[0];
+  return daysAgoKeyKST(days);
 }
 
 function startOfMonthISO() {
-  const d = new Date();
-  d.setDate(1);
-  return d.toISOString().split('T')[0];
+  return startOfMonthKeyKST();
 }
 
 function rawCutoffISO() {
-  const d = new Date();
-  d.setMonth(d.getMonth() - RAW_RETENTION_MONTHS);
-  return d.toISOString().split('T')[0];
+  return monthsAgoKeyKST(RAW_RETENTION_MONTHS);
 }
 
 /** 선택 상태 — id → 상품명(모르면 null). 이름은 칩 표시용으로만 쓴다 */

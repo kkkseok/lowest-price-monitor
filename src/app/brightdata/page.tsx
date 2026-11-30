@@ -5,6 +5,7 @@ import { useToast } from '@/components/Toast';
 import { KpiCardSkeleton, Skeleton } from '@/components/Skeleton';
 import Sparkline from '@/components/Sparkline';
 import { useBrightdataUsage, type Bucket } from '@/hooks/useBrightdataUsage';
+import { formatKstDateTime } from '@/lib/date-utils';
 
 interface BalanceResponse {
   balance: number | null;
@@ -227,7 +228,7 @@ export default function BrightDataPage() {
                   </div>
                 )}
                 <div className="text-xs text-gray-400 self-end">
-                  {balance.fetchedAt.slice(0, 19).replace('T', ' ')} 조회
+                  {formatKstDateTime(balance.fetchedAt)} 조회
                 </div>
               </div>
             )}
@@ -495,7 +496,7 @@ export default function BrightDataPage() {
               <span className="font-semibold">
                 {sync.latest.period_start} ~ {sync.latest.period_end}
               </span>{' '}
-              <span className="text-gray-500">({sync.latest.fetched_at.slice(0, 19).replace('T', ' ')} 동기화)</span>
+              <span className="text-gray-500">({formatKstDateTime(sync.latest.fetched_at)} 동기화)</span>
             </div>
             <div className="text-gray-700">
               공식 요청 수:{' '}

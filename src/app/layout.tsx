@@ -24,6 +24,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
+  // 실제 배경(bg-gray-50)과 맞춰 모바일 브라우저 주소창 색이 튀지 않게
+  themeColor: "#f9fafb",
+  colorScheme: "light",
 };
 
 export default function RootLayout({
@@ -37,9 +40,20 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-gray-50">
+        {/* 키보드 사용자가 매 페이지 내비게이션을 건너뛰도록 — 첫 Tab에서만 보인다 */}
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-blue-700 focus:shadow-md focus:ring-2 focus:ring-blue-500"
+        >
+          본문으로 건너뛰기
+        </a>
         <ToastProvider>
           <Navigation />
-          <main className="flex-1 max-w-7xl mx-auto w-full px-3 sm:px-4 py-4 sm:py-6">
+          <main
+            id="main"
+            tabIndex={-1}
+            className="flex-1 max-w-7xl mx-auto w-full px-3 sm:px-4 py-4 sm:py-6 focus:outline-none"
+          >
             <CollectionHealthBanner />
             {children}
           </main>

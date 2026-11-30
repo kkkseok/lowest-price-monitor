@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Product, CreateProductInput, ChannelUrlsInput } from '@/types/database';
 import BrandCombobox from './BrandCombobox';
 import Modal from './Modal';
@@ -13,6 +13,8 @@ interface ProductFormProps {
   initialData?: Product;
   onSubmit: (data: CreateProductInput) => Promise<void>;
   onCancel?: () => void;
+  /** 입력이 처음 값과 달라졌는지 — 모달을 닫을 때 저장 안 한 내용을 버릴지 묻는 데 쓴다 */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 interface DupResponse {
@@ -29,8 +31,14 @@ interface DupResponse {
   }>;
 }
 
-export default function ProductForm({ initialData, onSubmit, onCancel }: ProductFormProps) {
+export default function ProductForm({
+  initialData,
+  onSubmit,
+  onCancel,
+  onDirtyChange,
+}: ProductFormProps) {
   const toast = useToast();
+  const fieldId = useId();
   const { channels: registry, error: channelsError } = useChannels();
   const channels = visibleChannels(registry ?? []);
   const [name, setName] = useState(initialData?.name || '');
@@ -64,6 +72,16 @@ export default function ProductForm({ initialData, onSubmit, onCancel }: Product
     channels.map((c) => [c.code, validateUrl(c.code, urls[c.code] ?? '')])
   );
   const hasAnyError = [...checks.values()].some((c) => !c.ok);
+
+  const initialUrls = initialData?.channel_urls ?? {};
+  const dirty =
+    name !== (initialData?.name || '') ||
+    sabangnetCode !== (initialData?.sabangnet_code || '') ||
+    brandName !== (initialData?.brand_name || '') ||
+    channels.some((c) => (urls[c.code] ?? '') !== (initialUrls[c.code] ?? ''));
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,34 +208,43 @@ export default function ProductForm({ initialData, onSubmit, onCancel }: Product
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">상품명 *</label>
+        <label htmlFor={`${fieldId}-name`} className="block text-sm font-medium text-gray-700 mb-1">
+          상품명 *
+        </label>
         <input
+          id={`${fieldId}-name`}
+          name="name"
           type="text"
+          autoComplete="off"
           value={name}
           onChange={(e) => setName(e.target.value)}
           className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
-          placeholder="상품명을 입력하세요"
+          placeholder="예: 비비고 왕교자 1.05kg x2개…"
           required
         />
       </div>
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
+        <label htmlFor={`${fieldId}-brand`} className="block text-sm font-medium text-gray-700 mb-1">
           브랜드
           <span className="ml-1 text-xs text-gray-400 font-normal">(선택)</span>
         </label>
-        <BrandCombobox value={brandName} onChange={setBrandName} />
+        <BrandCombobox id={`${fieldId}-brand`} value={brandName} onChange={setBrandName} />
       </div>
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
+        <label htmlFor={`${fieldId}-sabangnet`} className="block text-sm font-medium text-gray-700 mb-1">
           사방넷코드
           <span className="ml-1 text-xs text-gray-400 font-normal">(선택)</span>
         </label>
         <input
+          id={`${fieldId}-sabangnet`}
+          name="sabangnet_code"
           type="text"
+          autoComplete="off"
+          spellCheck={false}
           value={sabangnetCode}
           onChange={(e) => setSabangnetCode(e.target.value)}
           className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
-          placeholder="예: SB-12345"
+          placeholder="예: SB-12345…"
         />
       </div>
       {channelsError && (
@@ -227,6 +254,8 @@ export default function ProductForm({ initialData, onSubmit, onCancel }: Product
       {channels.map((c) => (
         <UrlField
           key={c.code}
+          id={`${fieldId}-url-${c.code}`}
+          name={`url_${c.code}`}
           color={channelColor(channels, c.code)}
           label={`${c.name} URL${c.is_baseline ? ' (비교 기준)' : ''}`}
           value={urls[c.code] ?? ''}
@@ -242,7 +271,7 @@ export default function ProductForm({ initialData, onSubmit, onCancel }: Product
           disabled={loading || hasAnyError || !registry}
           className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
         >
-          {loading ? '처리 중...' : initialData ? '수정' : '등록'}
+          {loading ? '처리 중…' : initialData ? '수정' : '등록'}
         </button>
         {onCancel && (
           <button
@@ -288,6 +317,8 @@ export default function ProductForm({ initialData, onSubmit, onCancel }: Product
 }
 
 interface UrlFieldProps {
+  id: string;
+  name: string;
   color: string;
   label: string;
   value: string;
@@ -298,6 +329,8 @@ interface UrlFieldProps {
 }
 
 function UrlField({
+  id,
+  name,
   color,
   label,
   value,
@@ -311,28 +344,41 @@ function UrlField({
     : check.warning
       ? 'border-yellow-400 focus:ring-yellow-500'
       : 'border-gray-300 focus:ring-blue-500';
+  const messageId = `${id}-msg`;
+  const message = !check.ok ? check.error : check.warning;
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">
+      <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1">
         <span
           className="inline-block w-2 h-2 rounded-full mr-1.5"
           style={{ backgroundColor: color }}
+          aria-hidden="true"
         />
         {label}
       </label>
       <input
+        id={id}
+        name={name}
         type="url"
+        autoComplete="off"
+        spellCheck={false}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
+        aria-invalid={!check.ok}
+        aria-describedby={message ? messageId : undefined}
         className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 text-gray-900 ${borderClass}`}
         placeholder={placeholder}
       />
-      {!check.ok && check.error && (
-        <p className="mt-1 text-xs text-red-600">⛔ {check.error}</p>
-      )}
-      {check.ok && check.warning && (
-        <p className="mt-1 text-xs text-yellow-700">⚠ {check.warning}</p>
+      {message && (
+        <p
+          id={messageId}
+          aria-live="polite"
+          className={`mt-1 text-xs ${!check.ok ? 'text-red-600' : 'text-yellow-700'}`}
+        >
+          <span aria-hidden="true">{!check.ok ? '⛔ ' : '⚠ '}</span>
+          {message}
+        </p>
       )}
     </div>
   );

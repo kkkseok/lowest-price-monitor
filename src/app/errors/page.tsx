@@ -8,6 +8,7 @@ import { ErrorsSkeleton } from '@/components/Skeleton';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import { useChannels } from '@/hooks/useChannels';
 import { useToast } from '@/components/Toast';
+import Modal from '@/components/Modal';
 import { channelColor, channelName, visibleChannels } from '@/lib/channel-utils';
 import {
   FAILURE_CAUSE_LABELS as CAUSE_LABELS,
@@ -92,17 +93,20 @@ export default function ErrorsPage() {
         body: JSON.stringify({ is_active: false }),
       });
       if (!res.ok) {
-        toast.error('비활성화 실패');
+        const body = await res.json().catch(() => ({}));
+        toast.error(`비활성화 실패: ${body.error ?? res.statusText}. 잠시 후 다시 시도하세요.`);
         return;
       }
       toast.success('비활성화했습니다. 상품 관리에서 다시 켤 수 있습니다.');
       refetch();
     } catch {
-      toast.error('비활성화 중 오류가 발생했습니다.');
+      toast.error('비활성화 중 네트워크 오류가 났습니다. 연결을 확인하고 다시 시도하세요.');
     } finally {
       setBusy(productId, null);
     }
   };
+  // 비활성화는 수집 대상에서 빠지는 일이라 한 번 확인한다 (되돌리기는 상품 관리에서만 가능)
+  const [confirmDeactivate, setConfirmDeactivate] = useState<ErrorGroupRow | null>(null);
   const [channelFilter, setChannelFilter] = useState<Channel | 'all'>('all');
   const noRecentAttempt =
     !!health &&
@@ -128,6 +132,42 @@ export default function ErrorsPage() {
 
   return (
     <div>
+      <Modal
+        open={confirmDeactivate !== null}
+        onClose={() => setConfirmDeactivate(null)}
+        title="상품 비활성화"
+        size="sm"
+      >
+        {confirmDeactivate && (
+          <div className="space-y-4 text-sm text-gray-700">
+            <p>
+              <strong className="break-words">{confirmDeactivate.product_name}</strong>을(를)
+              수집 대상에서 뺍니다. 모든 채널의 수집이 멈추고 대시보드에서도 빠집니다.
+            </p>
+            <p className="text-gray-500">상품 관리 화면에서 언제든 다시 활성화할 수 있습니다.</p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeactivate(null)}
+                className="min-h-9 px-4 py-2 rounded-md border border-gray-300 text-gray-700 hover:bg-gray-50"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = confirmDeactivate.product_id;
+                  setConfirmDeactivate(null);
+                  handleDeactivate(id);
+                }}
+                className="min-h-9 px-4 py-2 rounded-md bg-red-600 text-white hover:bg-red-700"
+              >
+                비활성화
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">수집 에러 로그</h1>
@@ -213,7 +253,7 @@ export default function ErrorsPage() {
               channels={channels}
               busy={busyById[r.product_id] ?? null}
               onRecollect={handleRecollect}
-              onDeactivate={handleDeactivate}
+              onDeactivate={setConfirmDeactivate}
             />
           ))}
         </div>
@@ -228,7 +268,7 @@ interface ErrorGroupCardProps {
   /** 이 카드의 상품에 진행 중인 조치 */
   busy: 'recollect' | 'deactivate' | null;
   onRecollect: (productId: string) => void;
-  onDeactivate: (productId: string) => void;
+  onDeactivate: (row: ErrorGroupRow) => void;
 }
 
 function ErrorGroupCard({ row, channels, busy, onRecollect, onDeactivate }: ErrorGroupCardProps) {
@@ -325,12 +365,17 @@ function ErrorGroupCard({ row, channels, busy, onRecollect, onDeactivate }: Erro
         </Link>
         <button
           type="button"
-          onClick={() => onDeactivate(row.product_id)}
+          onClick={() => onDeactivate(row)}
           disabled={busy !== null}
-          title="수집 대상에서 뺍니다. 상품 관리에서 다시 활성화할 수 있습니다."
           className="min-h-8 px-2.5 py-1 text-xs rounded border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
         >
-          {busy === 'deactivate' ? '처리 중…' : '🚫 비활성화'}
+          {busy === 'deactivate' ? (
+            '처리 중…'
+          ) : (
+            <>
+              <span aria-hidden="true">🚫 </span>비활성화
+            </>
+          )}
         </button>
         <Link
           href={`/products/${row.product_id}`}

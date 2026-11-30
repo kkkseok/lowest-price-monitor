@@ -3,6 +3,7 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -12,8 +13,14 @@
   --font-mono: var(--font-geist-mono);
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/*
+ * base 레이어 안에 둔다 — 레이어 밖 규칙은 Tailwind 유틸리티보다 우선해서
+ * layout의 bg-gray-50과 Geist 폰트(font-sans)를 덮어쓰고 있었다.
+ * 글꼴은 Tailwind 기본(html의 --font-sans = Geist)에 맡긴다.
+ */
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+  }
 }
