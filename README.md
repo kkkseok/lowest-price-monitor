@@ -36,7 +36,7 @@ Vercel (대시보드)  ──→  GitHub Actions (수집)  ──→  Supabase (
 | 채널 | 방식 | 구현 |
 |------|------|------|
 | **쿠팡** (기준) | Web Unlocker → Schema.org JSON-LD `offers.price` (+ DOM 폴백). 구매 버튼으로 품절 판정 | `src/scraper/channels/coupang.ts` |
-| **네이버** | Web Unlocker → `product_is_lowest_price__` modifier 행에서 가격·판매처 페어링 추출. 자체 크롤러 준비 후 `collector='crawler'`로 전환 예정 | `src/scraper/channels/naver.ts` |
+| **네이버** | `collector='crawler'`: Scrapling 워커(Chrome TLS 위장)로 직접 요청, `collector='brightdata'`: Web Unlocker. 파싱은 같다 — 카탈로그 요약 블록 → 최저가 판매처 행 → SSR JSON 순 | `src/scraper/channels/naver.ts`, `src/scraper/crawler/` |
 | **그 외 (업로드로 추가)** | 직접 요청 → JSON-LD Product / 가격 메타 태그 공통 추출. 실패하면 "전용 파서 필요"로 기록 | `src/scraper/channels/generic.ts` |
 | 다나와 | 수집 중단 (`is_collected=false`) | `src/scraper/channels/danawa.ts` |
 
@@ -49,6 +49,28 @@ COLLECT_COLLECTOR=brightdata npm run collect:ci
 npm run collect:crawler
 ```
 
+### 네이버 자체 크롤러 (로컬 PC)
+
+네이버 카탈로그는 일반 HTTP 클라이언트를 TLS 지문으로 막고(418), 해외·데이터센터 IP는 지문을 위장해도 막는다(405). 그래서 국내 가정용 IP인 로컬 PC에서 Python [Scrapling](https://github.com/D4Vinci/Scrapling) 워커(`scripts/crawler/fetch_worker.py`)를 자식 프로세스로 띄워 HTML을 받고, 파싱·저장은 기존 TS 코드가 한다.
+
+```bash
+npm run crawler:setup                              # 최초 1회 — .venv-crawler 에 scrapling 설치 (Python 3.10+)
+npm run diagnose:naver-crawler -- --limit 10       # DB에 쓰지 않고 몇 건 시험
+npm run collect:crawler                            # 실제 수집 (price_logs 기록)
+```
+
+요청 예산 (`src/scraper/crawler/request-budget.ts`) — 네이버는 간격·쿠키와 무관하게 IP당 약 10분에 ~50건을 넘기면 로그인 페이지로 리디렉트한다(2026-11 실측). 기본값은 **1.5초 간격 40건 → 10분 휴식**, 차단(로그인 리디렉트·405·418)을 만나면 10분 쉬고 재시도, 누적 3회면 그 실행에서 네이버를 멈춘다(멈춘 이후 상품은 `scrape_errors`에 남기지 않음 — 실패 백오프 오염 방지). 785개 기준 약 3.5시간.
+
+| 환경변수 | 기본 | 의미 |
+|---|---|---|
+| `CRAWL_NAVER_BATCH` | 40 | 휴식 전 연속 요청 수 |
+| `CRAWL_NAVER_REST_MS` | 600000 | 배치 후·차단 후 휴식 |
+| `CRAWL_NAVER_GAP_MS` | 1500 | 요청 간격 |
+| `CRAWL_NAVER_BLOCK_LIMIT` | 3 | 이 횟수만큼 차단되면 그 실행에서 중단 |
+| `CRAWLER_PYTHON` | `.venv-crawler` | 다른 Python을 쓸 때 경로 |
+
+요청마다 쿠키·이전 Referer를 이어 붙이지 않는다 — 이어 붙이면 405 캡차가 뜨고, Referer가 아예 없으면 로그인 리디렉트가 난다(Scrapling은 `Referer: https://www.google.com/`을 넣는다). 대시보드의 상품별 즉시 수집(서버리스)은 크롤러 채널을 수집하지 않는다.
+
 ### 운영 체크리스트 — 수집이 돌아야 가격·판매 상태가 갱신된다
 
 | 항목 | 확인 위치 | 조치 |
@@ -56,7 +78,7 @@ npm run collect:crawler
 | GitHub Actions 워크플로 활성 | 상단 경고 배너 / Actions 탭 | 60일 무활동이면 GitHub가 끈다 → `Collect Prices`·`Daily Maintenance` Enable |
 | Bright Data 토큰·잔액 | 상단 경고 배너 / `API 사용량` | 토큰 401이면 Bright Data에서 키 확인 후 GitHub Secrets `BRIGHTDATA_API_TOKEN` 갱신 |
 | 크롤러 채널 로컬 수집 | `logs/collect-crawler.log` | 최초 1회 `.\scripts\register-local-collect-task.ps1` (매일 08:30, PC 켜져 있어야 함) |
-| 네이버 자체 크롤러 전환 | `channels.collector` | 크롤러 준비 후 `UPDATE channels SET collector='crawler' WHERE code='naver'` |
+| 네이버 자체 크롤러 전환 | `channels.collector` | `npm run crawler:setup` 후 `UPDATE channels SET collector='crawler' WHERE code='naver'` — 이후 GitHub Actions는 네이버를 수집하지 않는다 |
 | URL 정리 | 대시보드 `URL 확인 필요` 카드 | 쿠팡과 ±50% 이상 어긋난 채널 URL을 같은 수량·구성 페이지로 교체 |
 
 판매 상태(`price_logs.stock_status`: `in_stock`/`sold_out`)는 가격과 따로 기록한다 — 품절이어도 가격을 노출하는 사이트가 있어서다.

@@ -24,6 +24,7 @@
 - 타입체크: `npx tsc --noEmit`
 - 로컬 수집 (1회): `npm run collect` — `.env.local` 자동 로드
 - CI 수집: `npm run collect:ci` — 환경변수는 외부에서 주입
+- 크롤러 채널 로컬 수집: `npm run crawler:setup`(최초 1회, Python venv) → `npm run collect:crawler`. 네이버 시험만: `npm run diagnose:naver-crawler`
 - 테스트: **없음** (유닛 테스트 프레임워크 미도입)
 
 ## 디렉터리 구조
@@ -34,6 +35,7 @@
 - `src/scraper/` — 수집 로직
   - `channels/{coupang,naver,danawa}.ts` — 채널별 파서
   - `brightdata.ts` — Web Unlocker 호출 + 사용량 카운트
+  - `crawler/` — 크롤러 채널 공용: Scrapling Python 워커 클라이언트(`scripts/crawler/fetch_worker.py`), 사이트별 요청 예산(배치·휴식·차단 시 중단)
   - `index.ts` — 3채널 병렬 수집 오케스트레이터
 - `src/lib/` — `supabase.ts` (클라이언트), `price-utils.ts`, `export.ts`
 - `src/types/database.ts` — DB/API 공용 타입 (단일 소스)

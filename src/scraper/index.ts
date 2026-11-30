@@ -22,19 +22,30 @@ import { scrapeCoupang } from './channels/coupang';
 import { scrapeNaver } from './channels/naver';
 import { scrapeDanawa } from './channels/danawa';
 import { scrapeGeneric } from './channels/generic';
+import {
+  CrawlerHaltedError,
+  haltedCrawlerChannels,
+  isCrawlerHalted,
+  resetCrawlerBudgets,
+} from './crawler/request-budget';
+import { shutdownScraplingWorker } from './crawler/scrapling-worker';
 import type { ScrapeResult } from './types';
 
-/** hints: 채널별 선택적 수집 파라미터 (현재 쿠팡 재시도 상한만 사용). */
+/**
+ * hints: 채널별 선택적 수집 파라미터.
+ * maxAttempts는 쿠팡 재시도 상한, collector는 레지스트리의 수집 방식(네이버가 경로 선택에 사용).
+ */
 type Scraper = (
   url: string,
   productName?: string,
-  hints?: { maxAttempts?: number }
+  hints?: { maxAttempts?: number; collector?: CollectorKind }
 ) => Promise<ScrapeResult | null>;
 
 /** 전용 파서가 있는 채널. 레지스트리의 나머지 채널은 공통 추출기(scrapeGeneric)로 수집한다. */
 const CHANNEL_SCRAPERS: Record<string, Scraper> = {
   coupang: (url, _productName, hints) => scrapeCoupang(url, hints),
-  naver: (url, productName) => scrapeNaver(url, productName),
+  naver: (url, productName, hints) =>
+    scrapeNaver(url, productName, { collector: hints?.collector }),
   // 다나와는 022부터 수집 제외(is_collected=false) — 레지스트리에서 다시 켤 때를 위해 남겨 둔다
   danawa: async (url) => {
     const r = await scrapeDanawa(url);
@@ -472,6 +483,7 @@ export async function collectAll(
   const applyLowFreqGate = !isManual && !(productIds && productIds.length > 0);
   // zone 장애 서킷브레이커는 실행 단위 상태 — 이전 실행의 트립이 새지 않도록 시작 시 리셋.
   resetCircuitBreakers();
+  resetCrawlerBudgets();
   const supabase = createServiceClient();
   const results: CollectResult[] = [];
   const errors: string[] = [];
@@ -480,6 +492,7 @@ export async function collectAll(
   const channels: Channel[] = registry
     .filter((c) => c.is_collected && (!collector || c.collector === collector))
     .map((c) => c.code);
+  const collectorOf = new Map<Channel, CollectorKind>(registry.map((c) => [c.code, c.collector]));
   if (channels.length === 0) {
     console.log(
       `수집 대상 채널이 없습니다${collector ? ` (collector=${collector})` : ''} — channels 레지스트리 확인`
@@ -764,8 +777,9 @@ export async function collectAll(
     }
     // zone 장애로 차단된 채널은 이번 실행 동안 호출 자체를 건너뛴다(모든 수집 모드 공통) —
     // 데이터 없이 과금되는 헛호출을 막는다. callWebUnlocker의 단락과 이중으로 안전하게.
+    // 크롤러 채널도 같은 이유로: 차단이 누적돼 멈춘 채널은 이번 실행에서 더 두드리지 않는다.
     activeChannels = activeChannels.filter((channel) => {
-      if (!isCircuitTripped(channel)) return true;
+      if (!isCircuitTripped(channel) && !isCrawlerHalted(channel)) return true;
       circuitSkipCount++;
       return false;
     });
@@ -793,10 +807,11 @@ export async function collectAll(
       try {
         console.log(`[${channel}] ${product.name} 수집 중...`);
         const scraper = scraperFor(channel);
+        const collectorHint = { collector: collectorOf.get(channel) };
         const hints =
           channel === 'coupang'
-            ? { maxAttempts: coupangAttempts(channelTier.get('coupang')) }
-            : undefined;
+            ? { ...collectorHint, maxAttempts: coupangAttempts(channelTier.get('coupang')) }
+            : collectorHint;
         const firstScrape = await scraper(url, product.name, hints);
 
         if (firstScrape) {
@@ -843,7 +858,7 @@ export async function collectAll(
             await delay(RESCAN_DELAY_MS);
             let secondScrape: ScrapeResult | null = null;
             try {
-              secondScrape = await scraper(url, product.name);
+              secondScrape = await scraper(url, product.name, collectorHint);
             } catch (rescanErr) {
               console.warn(
                 `[collectAll] 재수집 실패 [${channel}] ${product.name}:`,
@@ -902,6 +917,11 @@ export async function collectAll(
           });
         }
       } catch (error) {
+        // 차단 누적으로 채널을 멈춘 경우는 상품·URL 문제가 아니다 — scrape_errors에 남기면
+        // 연속 실패 백오프에 잡혀 멀쩡한 상품이 며칠 쉬게 된다. 실행 요약에서 한 번만 알린다.
+        if (error instanceof CrawlerHaltedError) {
+          return { ...result, error: 'crawler_halted' };
+        }
         const message = error instanceof Error ? error.message : String(error);
         result.error = message;
         errors.push(`[${channel}] ${product.name}: ${message}`);
@@ -950,6 +970,7 @@ export async function collectAll(
     for (const r of productResults) {
       if (r.error === 'no_url') continue; // URL 없음은 결과에서 제외
       if (r.error === 'failure_backoff') continue; // 의도적 skip은 실패 집계에서 제외
+      if (r.error === 'crawler_halted') continue; // 실행 요약에서 채널 단위로 보고
       results.push(r);
     }
 
@@ -975,7 +996,12 @@ export async function collectAll(
     }
   };
   const workerCount = Math.min(PRODUCT_CONCURRENCY, filteredProducts.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  try {
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  } finally {
+    // 크롤러 Python 워커가 살아 있으면 Node 프로세스가 끝나지 않는다 — 예외가 나도 닫는다
+    await shutdownScraplingWorker();
+  }
   // 마지막 progress 콜백까지 flush
   await progressChain;
 
@@ -1016,6 +1042,15 @@ export async function collectAll(
       `[collectAll] zone 장애 서킷브레이커 발동: 차단 채널 [${tripped.join(', ')}], ` +
         `호출 건너뛴 (상품×채널) ${circuitSkipCount}개 — 헛과금 방지`
     );
+  }
+
+  const halted = haltedCrawlerChannels();
+  if (halted.length > 0) {
+    const message =
+      `크롤러 차단 누적으로 수집 중단: [${halted.join(', ')}] — ` +
+      `이후 상품은 이번 실행에서 건너뜀 (다음 실행에서 재개, 반복되면 CRAWL_<채널>_REST_MS를 늘릴 것)`;
+    console.error(`[collectAll] ${message}`);
+    errors.push(message);
   }
 
   if (applyLowFreqGate) {

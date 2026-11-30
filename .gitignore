@@ -66,3 +66,6 @@ debug-*.ts
 
 # 로컬 크롤러 수집 로그 (scripts/register-local-collect-task.ps1)
 /logs/
+
+# 로컬 크롤러 Python 가상환경 (npm run crawler:setup)
+/.venv-crawler/
