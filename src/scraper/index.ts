@@ -513,14 +513,20 @@ export async function collectAll(
         .range(from, to)
     );
   } else {
-    const { data, error: fetchError } = await supabase
-      .from('products')
-      .select('*')
-      .eq('is_active', true);
-    if (fetchError) {
-      throw new Error(`상품 목록 조회 실패: ${fetchError.message}`);
+    // 한 번에 조회하면 Supabase 행 상한(1,000)에서 조용히 잘린다 — 활성 1,553개 중 1,000개만
+    // 수집되던 문제(2026-11-30 발견). 결정적 정렬로 페이지를 이어 받아야 경계에서 누락·중복이 없다.
+    try {
+      products = await selectAllRange<Product>((from, to) =>
+        supabase
+          .from('products')
+          .select('*')
+          .eq('is_active', true)
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
+    } catch (e) {
+      throw new Error(`상품 목록 조회 실패: ${e instanceof Error ? e.message : String(e)}`);
     }
-    products = data;
   }
 
   // 샤드 필터는 활성 상품 확정 직후 — 이후의 baseline/backoff/tier 조회가
