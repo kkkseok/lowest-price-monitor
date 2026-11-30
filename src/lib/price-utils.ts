@@ -78,6 +78,21 @@ export function cheaperThanBaseline(item: PriceWithChange, baseline: Channel | n
     .sort((a, b) => a.price - b.price);
 }
 
+/**
+ * "쿠팡보다 싼 곳" 칸의 상태. 0곳이 "비교했더니 없음"인지 "비교할 현재가가 없음"인지 구분해야
+ * 수집이 멈춘 동안 '없음'이 안심 신호로 읽히지 않는다.
+ */
+export function cheaperSummary(
+  item: PriceWithChange,
+  baseline: Channel | null
+): { kind: 'cheaper'; count: number } | { kind: 'none' | 'no_current' | 'no_baseline' } {
+  if (!baselineShown(item, baseline)) return { kind: 'no_baseline' };
+  const cheaper = cheaperThanBaseline(item, baseline);
+  if (cheaper.length > 0) return { kind: 'cheaper', count: cheaper.length };
+  const anyCurrent = item.prices.some((p) => p.channel !== baseline && p.price > 0);
+  return { kind: anyCurrent ? 'none' : 'no_current' };
+}
+
 /** 쿠팡 대비 최저 채널 격차(%) — 음수면 쿠팡보다 싸다. 비교 불가면 null */
 export function baselineGapPct(item: PriceWithChange, baseline: Channel | null): number | null {
   const other = cheapestOther(item, baseline);

@@ -3,7 +3,7 @@
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
 import { channelColor } from '@/lib/channel-utils';
-import { baselineShown, channelPrice, shownPrice } from '@/lib/price-utils';
+import { baselineShown, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
 
 interface ChannelDetailListProps {
   item: PriceWithChange;
@@ -92,12 +92,23 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                   {!isBase && cp ? <BaselineDiff cp={cp} base={base} /> : null}
                 </td>
                 <td className="px-3 py-1.5">{cp ? <StatusBadge cp={cp} /> : null}</td>
-                <td className="px-3 py-1.5 text-gray-600 hidden sm:table-cell max-w-[160px] truncate" title={cp?.store_name ?? undefined}>
-                  {cp?.store_name ?? ''}
-                </td>
-                <td className="px-3 py-1.5 text-gray-400 hidden sm:table-cell whitespace-nowrap tabular-nums">
-                  {formatCollectedAt(cp?.collected_at)}
-                </td>
+                {/* 지난 가격이면 그 가격을 판 판매처·날짜 — 가격과 판매처가 엇갈리지 않게 같은 출처에서 */}
+                {(() => {
+                  const store = shown?.stale ? cp?.last_known?.store_name : cp?.store_name;
+                  const when = shown?.stale
+                    ? cp?.last_known && shortDate(cp.last_known.date)
+                    : formatCollectedAt(cp?.collected_at);
+                  return (
+                    <>
+                      <td className="px-3 py-1.5 text-gray-600 hidden sm:table-cell max-w-[160px] truncate" title={store ?? undefined}>
+                        {store ?? ''}
+                      </td>
+                      <td className="px-3 py-1.5 text-gray-400 hidden sm:table-cell whitespace-nowrap tabular-nums">
+                        {when ?? ''}
+                      </td>
+                    </>
+                  );
+                })()}
               </tr>
             );
           })}

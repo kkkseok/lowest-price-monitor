@@ -13,6 +13,7 @@ import {
   baselineShown,
   changePercent,
   channelPrice,
+  cheaperSummary,
   cheaperThanBaseline,
 } from '@/lib/price-utils';
 import { splitColumns } from '@/lib/dashboard-columns';
@@ -204,7 +205,7 @@ export default function ComparisonTable({
                         {cheaper.length}곳
                       </button>
                     ) : (
-                      <span className="text-xs text-gray-300">{baseShown ? '없음' : '비교 불가'}</span>
+                      <CheaperEmpty kind={cheaperSummary(item, base?.code ?? null).kind} baseName={baseName} />
                     )}
                   </td>
                   <td className="hidden xl:table-cell px-3 py-2 align-top">
@@ -238,6 +239,20 @@ export default function ComparisonTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** 싼 곳 0곳일 때 — "없음"은 현재가끼리 비교한 결과일 때만 쓴다 */
+function CheaperEmpty({ kind, baseName }: { kind: string; baseName: string }) {
+  if (kind === 'none') return <span className="text-xs text-gray-400">없음</span>;
+  const [label, title] =
+    kind === 'no_baseline'
+      ? ['비교 불가', `${baseName} 가격이 없습니다`]
+      : ['현재가 없음', '비교할 채널에 오늘·어제 수집가가 없습니다 (지난 가격끼리는 비교하지 않음)'];
+  return (
+    <span className="text-xs text-gray-300" title={title}>
+      {label}
+    </span>
   );
 }
 
