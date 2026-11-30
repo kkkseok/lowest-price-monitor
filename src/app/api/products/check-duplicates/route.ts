@@ -2,15 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { normalizeBrand } from '@/lib/brand-utils';
 import { selectAllRange } from '@/lib/query-chunk';
+import type { ChannelUrls, ChannelUrlsInput } from '@/types/database';
 
 interface CheckItem {
   rowIndex: number;
   name: string;
   sabangnet_code?: string | null;
   brand_name?: string | null;
-  coupang_url?: string | null;
-  naver_url?: string | null;
-  danawa_url?: string | null;
+  channel_urls?: ChannelUrlsInput;
   /** 수정 시 본인 id 제외용 */
   excludeId?: string | null;
 }
@@ -30,7 +29,8 @@ interface CheckResult {
     kind: DuplicateKind;
     productId: string;
     productName: string;
-    matchedField?: 'coupang_url' | 'naver_url' | 'danawa_url' | 'sabangnet_code';
+    /** urlMatch면 겹친 채널 코드, sabangnetMatch면 'sabangnet_code' */
+    matchedField?: string;
   }>;
   brand: {
     status: BrandStatus;
@@ -78,16 +78,14 @@ export async function POST(request: NextRequest) {
       id: string;
       name: string;
       sabangnet_code: string | null;
-      coupang_url: string | null;
-      naver_url: string | null;
-      danawa_url: string | null;
+      channel_urls: ChannelUrls | null;
     };
     let existing: ExistingProduct[];
     try {
       existing = await selectAllRange<ExistingProduct>((from, to) =>
         supabase
           .from('products')
-          .select('id, name, sabangnet_code, coupang_url, naver_url, danawa_url')
+          .select('id, name, sabangnet_code, channel_urls')
           .order('id')
           .range(from, to)
       );
@@ -105,24 +103,16 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const urlIndex = new Map<
-      string,
-      { id: string; name: string; field: 'coupang_url' | 'naver_url' | 'danawa_url' }
-    >();
+    // 같은 URL은 채널이 달라도 같은 상품 페이지 — 채널 구분 없이 URL로만 색인
+    const urlIndex = new Map<string, { id: string; name: string; field: string }>();
     const nameIndex = new Map<string, { id: string; name: string }>();
     const sabangnetIndex = new Map<string, { id: string; name: string }>();
 
     for (const p of existing) {
       const pid = p.id;
       const pname = p.name;
-      if (p.coupang_url) {
-        urlIndex.set(p.coupang_url as string, { id: pid, name: pname, field: 'coupang_url' });
-      }
-      if (p.naver_url) {
-        urlIndex.set(p.naver_url as string, { id: pid, name: pname, field: 'naver_url' });
-      }
-      if (p.danawa_url) {
-        urlIndex.set(p.danawa_url as string, { id: pid, name: pname, field: 'danawa_url' });
+      for (const [code, url] of Object.entries(p.channel_urls ?? {})) {
+        if (url) urlIndex.set(url, { id: pid, name: pname, field: code });
       }
       const code = (p.sabangnet_code as string | null)?.trim();
       if (code) {
@@ -135,8 +125,8 @@ export async function POST(request: NextRequest) {
       const duplicates: CheckResult['duplicates'] = [];
       const excludeId = item.excludeId ?? null;
 
-      for (const field of ['coupang_url', 'naver_url', 'danawa_url'] as const) {
-        const url = item[field];
+      for (const raw of Object.values(item.channel_urls ?? {})) {
+        const url = raw?.trim();
         if (!url) continue;
         const hit = urlIndex.get(url);
         if (hit && hit.id !== excludeId) {

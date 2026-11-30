@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { chunkArray, selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
 import { dateKeyKST } from '@/lib/date-utils';
+import { getChannels } from '@/lib/channels';
+import { channelName, visibleChannels } from '@/lib/channel-utils';
 import type { ExportRequest, ExportRow } from '@/types/database';
 
 // 5,000상품 × 장기간 조회는 오래 걸릴 수 있다 (Vercel Pro 이상에서 실효)
@@ -73,6 +75,10 @@ export async function POST(request: NextRequest) {
     const countOnly = body.count_only === true;
 
     const supabase = createServiceClient();
+    // 숨긴 채널(다나와)은 내보내기에서도 뺀다 — 화면과 엑셀이 다른 채널을 보여주지 않게
+    const shown = visibleChannels(await getChannels(supabase));
+    const codes = shown.map((c) => c.code);
+    const nameOf = (code: string) => channelName(shown, code);
 
     // brand 필터는 products 테이블 기준이라 사전 조회로 product_id를 좁힌다
     let resolvedProductIds: string[] | null = null;
@@ -99,7 +105,7 @@ export async function POST(request: NextRequest) {
       : resolvedProductIds;
 
     if (mode === 'daily') {
-      return await handleDaily(supabase, { startDate, endDate, targetIds, countOnly });
+      return await handleDaily(supabase, { startDate, endDate, targetIds, countOnly, codes, nameOf });
     }
 
     // raw 모드: 보존 기간 밖 요청 차단
@@ -123,6 +129,7 @@ export async function POST(request: NextRequest) {
             .from('price_logs')
             .select('id', { count: 'exact', head: true })
             .in('product_id', chunk)
+            .in('channel', codes)
             .gte('collected_at', startDate)
             .lte('collected_at', endDate + 'T23:59:59.999Z');
           if (!includeSuspicious) q = q.eq('is_suspicious', false);
@@ -134,6 +141,7 @@ export async function POST(request: NextRequest) {
         let q = supabase
           .from('price_logs')
           .select('id', { count: 'exact', head: true })
+          .in('channel', codes)
           .gte('collected_at', startDate)
           .lte('collected_at', endDate + 'T23:59:59.999Z');
         if (!includeSuspicious) q = q.eq('is_suspicious', false);
@@ -154,6 +162,7 @@ export async function POST(request: NextRequest) {
             .from('price_logs')
             .select('*, products(name, sabangnet_code, brand:brands(name))')
             .in('product_id', ids)
+            .in('channel', codes)
             .gte('collected_at', startDate)
             .lte('collected_at', endDate + 'T23:59:59.999Z')
             .order('collected_at', { ascending: true })
@@ -166,6 +175,7 @@ export async function POST(request: NextRequest) {
           let q = supabase
             .from('price_logs')
             .select('*, products(name, sabangnet_code, brand:brands(name))')
+            .in('channel', codes)
             .gte('collected_at', startDate)
             .lte('collected_at', endDate + 'T23:59:59.999Z')
             .order('collected_at', { ascending: true })
@@ -191,7 +201,7 @@ export async function POST(request: NextRequest) {
         productName: products?.name || '',
         sabangnetCode: products?.sabangnet_code ?? null,
         brandName: products?.brand?.name ?? null,
-        channel: row.channel as string,
+        channel: nameOf(row.channel as string),
         price: row.price as number,
         storeName: (row.store_name as string) || null,
       };
@@ -212,9 +222,11 @@ async function handleDaily(
     endDate: string;
     targetIds: string[] | null;
     countOnly: boolean;
+    codes: string[];
+    nameOf: (code: string) => string;
   }
 ) {
-  const { startDate, endDate, targetIds, countOnly } = opts;
+  const { startDate, endDate, targetIds, countOnly, codes, nameOf } = opts;
 
   // count는 정확·저렴 (요약 테이블이라 행 수 자체가 작다)
   let count = 0;
@@ -224,6 +236,7 @@ async function handleDaily(
         .from('price_daily')
         .select('product_id', { count: 'exact', head: true })
         .in('product_id', chunk)
+        .in('channel', codes)
         .gte('date', startDate)
         .lte('date', endDate)
         .not('min_price', 'is', null);
@@ -234,6 +247,7 @@ async function handleDaily(
     const { count: c, error } = await supabase
       .from('price_daily')
       .select('product_id', { count: 'exact', head: true })
+      .in('channel', codes)
       .gte('date', startDate)
       .lte('date', endDate)
       .not('min_price', 'is', null);
@@ -262,6 +276,7 @@ async function handleDaily(
           .from('price_daily')
           .select(select)
           .in('product_id', ids)
+          .in('channel', codes)
           .gte('date', startDate)
           .lte('date', endDate)
           .not('min_price', 'is', null)
@@ -275,6 +290,7 @@ async function handleDaily(
         supabase
           .from('price_daily')
           .select(select)
+          .in('channel', codes)
           .gte('date', startDate)
           .lte('date', endDate)
           .not('min_price', 'is', null)
@@ -296,7 +312,7 @@ async function handleDaily(
       productName: r.product?.name || '',
       sabangnetCode: r.product?.sabangnet_code ?? null,
       brandName: r.product?.brand?.name ?? null,
-      channel: r.channel,
+      channel: nameOf(r.channel),
       price: r.min_price as number,
       storeName: r.min_store_name,
     }));

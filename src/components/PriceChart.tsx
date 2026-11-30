@@ -11,11 +11,14 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import type { PriceLog, Channel } from '@/types/database';
+import type { PriceLog, Channel, ChannelInfo } from '@/types/database';
 import { dateKeyKST } from '@/lib/date-utils';
+import { channelColor, channelName } from '@/lib/channel-utils';
 
 interface PriceChartProps {
   data: PriceLog[];
+  /** 그릴 수 있는 채널(노출 채널, 정렬됨) — 선 순서·색·이름의 기준 */
+  channels: ChannelInfo[];
   visibleChannels?: Channel[];
   /** 'combined': 한 차트에 모든 채널 / 'split': 채널마다 별도 작은 차트 */
   mode?: 'combined' | 'split';
@@ -28,20 +31,6 @@ interface PriceChartProps {
   height?: number;
 }
 
-const CHANNEL_COLORS: Record<Channel, string> = {
-  coupang: '#E44232',
-  naver: '#03C75A',
-  danawa: '#0068B7',
-};
-
-const CHANNEL_LABELS: Record<Channel, string> = {
-  coupang: '쿠팡',
-  naver: '네이버',
-  danawa: '다나와',
-};
-
-const CHANNELS: Channel[] = ['coupang', 'naver', 'danawa'];
-
 /** raw 모드용 분 단위 KST 키 — 같은 분에 들어온 다른 채널은 한 점에 합쳐진다 */
 function minuteKeyKST(iso: string): string {
   const t = Date.parse(iso);
@@ -52,6 +41,7 @@ function minuteKeyKST(iso: string): string {
 
 export default function PriceChart({
   data,
+  channels,
   visibleChannels,
   mode = 'combined',
   aggregation = 'daily',
@@ -87,12 +77,12 @@ export default function PriceChart({
   const activeChannels = useMemo(() => {
     const set = new Set<Channel>();
     for (const log of data) set.add(log.channel);
-    const ordered = CHANNELS.filter((c) => set.has(c));
+    const ordered = channels.map((c) => c.code).filter((c) => set.has(c));
     if (visibleChannels) {
       return ordered.filter((c) => visibleChannels.includes(c));
     }
     return ordered;
-  }, [data, visibleChannels]);
+  }, [data, channels, visibleChannels]);
 
   if (data.length === 0) {
     return (
@@ -115,13 +105,15 @@ export default function PriceChart({
           <div key={channel}>
             <div
               className="text-xs font-semibold mb-1 px-1"
-              style={{ color: CHANNEL_COLORS[channel] }}
+              style={{ color: channelColor(channels, channel) }}
             >
-              ● {CHANNEL_LABELS[channel]}
+              ● {channelName(channels, channel)}
             </div>
             <SingleChannelChart
               data={chartData}
               channel={channel}
+              name={channelName(channels, channel)}
+              color={channelColor(channels, channel)}
               height={Math.round(height * 0.7)}
             />
           </div>
@@ -162,8 +154,8 @@ export default function PriceChart({
             key={channel}
             type="monotone"
             dataKey={channel}
-            name={CHANNEL_LABELS[channel]}
-            stroke={CHANNEL_COLORS[channel]}
+            name={channelName(channels, channel)}
+            stroke={channelColor(channels, channel)}
             strokeWidth={2}
             dot={{ r: aggregation === 'daily' ? 3 : 2 }}
             activeDot={{ r: 5 }}
@@ -178,10 +170,12 @@ export default function PriceChart({
 interface SingleChannelChartProps {
   data: Array<Record<string, number | string>>;
   channel: Channel;
+  name: string;
+  color: string;
   height: number;
 }
 
-function SingleChannelChart({ data, channel, height }: SingleChannelChartProps) {
+function SingleChannelChart({ data, channel, name, color, height }: SingleChannelChartProps) {
   return (
     <ResponsiveContainer width="100%" height={height}>
       <LineChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
@@ -206,8 +200,8 @@ function SingleChannelChart({ data, channel, height }: SingleChannelChartProps) 
         <Line
           type="monotone"
           dataKey={channel}
-          name={CHANNEL_LABELS[channel]}
-          stroke={CHANNEL_COLORS[channel]}
+          name={name}
+          stroke={color}
           strokeWidth={2}
           dot={{ r: 2 }}
           activeDot={{ r: 5 }}

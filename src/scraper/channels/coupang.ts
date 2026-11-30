@@ -1,9 +1,10 @@
 import { callWebUnlocker } from '../brightdata';
+import type { ScrapeResult } from '../types';
 
-export interface ScrapeResult {
-  price: number;
-  storeName: string | null;
-}
+export type { ScrapeResult };
+
+/** 가격 파싱 결과 — 판매 상태는 페이지 전체를 보고 따로 붙인다 */
+type PriceOnly = Omit<ScrapeResult, 'stockStatus'>;
 
 /**
  * 쿠팡 상품 페이지에서 최저가를 수집한다.
@@ -89,18 +90,23 @@ export async function scrapeCoupang(
     return null;
   }
 
+  const soldOut = isSoldOut(html);
+  // 구매 버튼이 품절을 렌더하지 않으면 판매중 — 버튼 앵커 판정이라 i18n 사전 오탐이 없다
+  const stockStatus = soldOut ? 'sold_out' : 'in_stock';
+
   // 1순위: JSON-LD Schema.org Product
   const ldResult = parseFromJsonLd(html);
-  if (ldResult) return ldResult;
+  if (ldResult) return { ...ldResult, stockStatus };
 
   // 2순위: 렌더된 DOM의 최종 가격 요소
   console.warn('[coupang] JSON-LD 파싱 실패 — DOM 폴백 시도');
   const domResult = parseFromDom(html);
-  if (domResult) return domResult;
+  if (domResult) return { ...domResult, stockStatus };
 
   // 가격을 못 찾은 경우, 품절이면 구체 사유로 throw 한다 (상위 collectAll이 error_message로 기록).
   // 품절 페이지는 JSON-LD Product도 final-price 요소도 없어 여기까지 떨어진다.
-  if (isSoldOut(html)) {
+  // 대시보드는 이 사유를 "품절" 상태로 읽고 마지막 수집가를 함께 보여준다.
+  if (soldOut) {
     throw new Error('쿠팡 품절');
   }
 
@@ -120,7 +126,7 @@ function isSoldOut(html: string): boolean {
  * HTML 내 `<script type="application/ld+json">` 태그에서 Product 스키마를 찾아
  * offers.price를 실제 판매가로 사용한다. 취소선(strikethrough) 원가는 무시.
  */
-function parseFromJsonLd(html: string): ScrapeResult | null {
+function parseFromJsonLd(html: string): PriceOnly | null {
   const scriptRegex =
     /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g;
 
@@ -147,7 +153,7 @@ function parseFromJsonLd(html: string): ScrapeResult | null {
  * DOM 폴백: `.price-amount.final-price-amount` 요소의 텍스트에서 가격 추출.
  * JSON-LD가 없거나 offers.price 필드 누락 시 사용.
  */
-function parseFromDom(html: string): ScrapeResult | null {
+function parseFromDom(html: string): PriceOnly | null {
   const match = html.match(
     /class="[^"]*\bfinal-price-amount\b[^"]*"[^>]*>([^<]+)</
   );

@@ -1,15 +1,15 @@
 import { notFound } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase';
 import ProductDetailClient, { type Period } from '@/components/ProductDetailClient';
+import { daysAgoKeyKST } from '@/lib/date-utils';
 import type { PriceLog, Product } from '@/types/database';
 
 const DEFAULT_PERIOD: Period = '30d';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** 클라이언트(getStartDate)와 같은 KST 날짜 기준 — 기간 경계가 서버·클라이언트에서 어긋나지 않게 */
 function startDateFor(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().split('T')[0];
+  return daysAgoKeyKST(days);
 }
 
 /**
@@ -50,8 +50,15 @@ export default async function ProductDetailPage({
       .order('collected_at', { ascending: false }),
   ]);
 
-  if (productRes.error || !productRes.data) {
+  // 조회 실패를 "없는 상품"이나 "기록 없음"으로 바꾸면 장애가 화면에서 사라진다 — error.tsx로 보낸다
+  if (productRes.error) {
+    throw new Error(`상품 조회 실패: ${productRes.error.message}`);
+  }
+  if (!productRes.data) {
     notFound();
+  }
+  if (historyRes.error) {
+    throw new Error(`가격 이력 조회 실패: ${historyRes.error.message}`);
   }
 
   const raw = productRes.data as Product & { brand: { id: string; name: string } | null };
@@ -62,13 +69,16 @@ export default async function ProductDetailPage({
   let initialHistory: PriceLog[] | undefined = defaultHistory;
   let autoExpandedFrom: Period | null = null;
   if (defaultHistory.length === 0) {
-    const { data: latest } = await supabase
+    const { data: latest, error: latestErr } = await supabase
       .from('price_daily')
       .select('date')
       .eq('product_id', id)
       .order('date', { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (latestErr) {
+      throw new Error(`최근 기록 조회 실패: ${latestErr.message}`);
+    }
     if (latest?.date) {
       initialPeriod = periodCovering(latest.date);
       autoExpandedFrom = DEFAULT_PERIOD;

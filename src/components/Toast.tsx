@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from 'react';
 
@@ -62,28 +63,53 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [items.length]);
 
+  // value를 고정해야 토스트가 뜨고 사라질 때마다 useToast를 쓰는 화면 전체가 다시 그려지지 않는다
+  const value = useMemo(() => ({ show, success, error }), [show, success, error]);
+  const dismiss = useCallback(
+    (id: number) => setItems((prev) => prev.filter((x) => x.id !== id)),
+    []
+  );
+
   return (
-    <ToastContext.Provider value={{ show, success, error }}>
+    <ToastContext.Provider value={value}>
       {children}
-      <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-[90vw] sm:max-w-sm pointer-events-none">
+      {/*
+        live region은 항상 마운트해 둔다 — 새로 마운트되는 요소에 role을 붙이면
+        스크린리더 다수가 읽지 않는다. 안에 들어오는 토스트만 바뀐다.
+      */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-label="알림"
+        className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-[90vw] sm:max-w-sm pointer-events-none"
+      >
         {items.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto rounded-md border px-4 py-3 shadow-md text-sm animate-in fade-in slide-in-from-top-2 ${
+            className={`pointer-events-auto rounded-md border px-4 py-3 shadow-md text-sm ${
               t.kind === 'error'
                 ? 'bg-red-50 border-red-200 text-red-800'
                 : t.kind === 'success'
                   ? 'bg-green-50 border-green-200 text-green-800'
                   : 'bg-blue-50 border-blue-200 text-blue-800'
             }`}
-            role="status"
-            onClick={() => setItems((prev) => prev.filter((x) => x.id !== t.id))}
           >
             <div className="flex items-start gap-2">
-              <span>
+              <span aria-hidden="true">
                 {t.kind === 'error' ? '⚠' : t.kind === 'success' ? '✓' : 'ℹ'}
               </span>
-              <span className="flex-1 whitespace-pre-line">{t.message}</span>
+              <span className="flex-1 whitespace-pre-line">
+                {t.kind === 'error' && <span className="sr-only">오류: </span>}
+                {t.message}
+              </span>
+              <button
+                type="button"
+                onClick={() => dismiss(t.id)}
+                aria-label="알림 닫기"
+                className="-m-1 shrink-0 rounded p-1 opacity-60 hover:opacity-100 focus-visible:opacity-100"
+              >
+                <span aria-hidden="true">✕</span>
+              </button>
             </div>
           </div>
         ))}

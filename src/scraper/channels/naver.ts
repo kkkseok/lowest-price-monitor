@@ -1,9 +1,8 @@
 import { callWebUnlocker } from '../brightdata';
+import type { ScrapeResult as ChannelScrapeResult } from '../types';
 
-export interface ScrapeResult {
-  price: number;
-  storeName: string | null;
-}
+/** 내부 파서 결과 — 판매 상태는 scrapeNaver가 붙인다 */
+type ScrapeResult = Omit<ChannelScrapeResult, 'stockStatus'>;
 
 /**
  * 네이버 쇼핑 카탈로그 페이지에서 최저가를 수집한다.
@@ -17,6 +16,15 @@ export interface ScrapeResult {
  * _page 파라미터는 공용 시그니처 호환용이며 사용하지 않음 (fetch 기반).
  */
 export async function scrapeNaver(
+  url: string,
+  productName?: string
+): Promise<ChannelScrapeResult | null> {
+  const result = await scrapeNaverPrice(url, productName);
+  // 카탈로그 최저가는 판매 중인 판매처가 있을 때만 노출된다 — 가격이 잡히면 판매중
+  return result ? { ...result, stockStatus: 'in_stock' } : null;
+}
+
+async function scrapeNaverPrice(
   url: string,
   productName?: string
 ): Promise<ScrapeResult | null> {

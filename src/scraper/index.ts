@@ -1,5 +1,13 @@
-import type { Channel, Product, CollectResult } from '@/types/database';
+import type {
+  Channel,
+  ChannelInfo,
+  CollectorKind,
+  Product,
+  CollectResult,
+  StockStatus,
+} from '@/types/database';
 import { createServiceClient } from '@/lib/supabase';
+import { getChannels } from '@/lib/channels';
 import { cleanupStaleRequests } from '@/lib/collect-cleanup';
 import { dateKeyKST, daysAgoKeyKST } from '@/lib/date-utils';
 import { delay } from './utils';
@@ -13,11 +21,8 @@ import { selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
 import { scrapeCoupang } from './channels/coupang';
 import { scrapeNaver } from './channels/naver';
 import { scrapeDanawa } from './channels/danawa';
-
-interface ScrapeResult {
-  price: number;
-  storeName: string | null;
-}
+import { scrapeGeneric } from './channels/generic';
+import type { ScrapeResult } from './types';
 
 /** hints: 채널별 선택적 수집 파라미터 (현재 쿠팡 재시도 상한만 사용). */
 type Scraper = (
@@ -26,11 +31,20 @@ type Scraper = (
   hints?: { maxAttempts?: number }
 ) => Promise<ScrapeResult | null>;
 
-const CHANNEL_SCRAPERS: Record<Channel, Scraper> = {
+/** 전용 파서가 있는 채널. 레지스트리의 나머지 채널은 공통 추출기(scrapeGeneric)로 수집한다. */
+const CHANNEL_SCRAPERS: Record<string, Scraper> = {
   coupang: (url, _productName, hints) => scrapeCoupang(url, hints),
   naver: (url, productName) => scrapeNaver(url, productName),
-  danawa: (url) => scrapeDanawa(url),
+  // 다나와는 022부터 수집 제외(is_collected=false) — 레지스트리에서 다시 켤 때를 위해 남겨 둔다
+  danawa: async (url) => {
+    const r = await scrapeDanawa(url);
+    return r ? { ...r, stockStatus: null } : null;
+  },
 };
+
+function scraperFor(channel: Channel): Scraper {
+  return CHANNEL_SCRAPERS[channel] ?? ((url) => scrapeGeneric(url));
+}
 
 /**
  * 쿠팡 재시도 상한을 등급별로 차등한다 — 안정(WARM/COLD) 상품은 특가 감시 우선순위가 낮아
@@ -134,16 +148,7 @@ export function computeDominantPrice(prices: number[]): number {
 }
 
 function getChannelUrl(product: Product, channel: Channel): string | null {
-  switch (channel) {
-    case 'coupang':
-      return product.coupang_url;
-    case 'naver':
-      return product.naver_url;
-    case 'danawa':
-      return product.danawa_url;
-    default:
-      return null;
-  }
+  return product.channel_urls?.[channel]?.trim() || null;
 }
 
 function productChannelKey(productId: string, channel: Channel): string {
@@ -450,6 +455,11 @@ export async function collectAll(
     shard?: { index: number; total: number };
     /** 이 시각(epoch ms)을 넘기면 새 상품을 집지 않고 정상 마무리 — GH 강제 kill 방지 */
     deadlineMs?: number;
+    /**
+     * 이 수집 방식의 채널만 수집. GitHub Actions는 'brightdata'(쿠팡), 로컬은 'crawler'.
+     * 미지정이면 수집 대상 채널 전부.
+     */
+    collector?: CollectorKind;
   }
 ): Promise<CollectSummary> {
   const isManual = options?.isManual ?? false;
@@ -457,6 +467,7 @@ export async function collectAll(
   const onProgress = options?.onProgress;
   const shard = options?.shard;
   const deadlineMs = options?.deadlineMs;
+  const collector = options?.collector;
   // 저빈도 차등은 크론 전역 수집에만 적용 — 즉시 수집(버튼)·상품 지정 수집은 신선도 우선으로 항상 매일 수집
   const applyLowFreqGate = !isManual && !(productIds && productIds.length > 0);
   // zone 장애 서킷브레이커는 실행 단위 상태 — 이전 실행의 트립이 새지 않도록 시작 시 리셋.
@@ -464,6 +475,18 @@ export async function collectAll(
   const supabase = createServiceClient();
   const results: CollectResult[] = [];
   const errors: string[] = [];
+
+  const registry: ChannelInfo[] = await getChannels(supabase, { fresh: true });
+  const channels: Channel[] = registry
+    .filter((c) => c.is_collected && (!collector || c.collector === collector))
+    .map((c) => c.code);
+  if (channels.length === 0) {
+    console.log(
+      `수집 대상 채널이 없습니다${collector ? ` (collector=${collector})` : ''} — channels 레지스트리 확인`
+    );
+    return { success: 0, failed: 0, errors: [], unprocessed: 0, deadlineHit: false };
+  }
+  console.log(`[collectAll] 수집 채널: ${channels.join(', ')}${collector ? ` (collector=${collector})` : ''}`);
 
   let products: Product[] | null;
   if (productIds && productIds.length > 0) {
@@ -554,8 +577,6 @@ export async function collectAll(
       console.warn('[collectAll] onProgress(start) 실패:', e);
     }
   }
-
-  const channels: Channel[] = ['danawa', 'coupang', 'naver'];
 
   // 이상치 감지용 baseline.
   //
@@ -680,6 +701,7 @@ export async function collectAll(
     store_name: string | null;
     is_manual: boolean;
     is_suspicious: boolean;
+    stock_status: StockStatus | null;
   };
   type ErrorRow = { product_id: string; channel: Channel; error_message: string };
 
@@ -770,7 +792,7 @@ export async function collectAll(
 
       try {
         console.log(`[${channel}] ${product.name} 수집 중...`);
-        const scraper = CHANNEL_SCRAPERS[channel];
+        const scraper = scraperFor(channel);
         const hints =
           channel === 'coupang'
             ? { maxAttempts: coupangAttempts(channelTier.get('coupang')) }
@@ -781,6 +803,7 @@ export async function collectAll(
           const baseline = baselineMap.get(`${product.id}:${channel}`);
           let finalPrice = firstScrape.price;
           let finalStore = firstScrape.storeName;
+          let finalStock = firstScrape.stockStatus;
           let suspicious = false;
 
           // 쿠팡의 "비싼 쪽 이상치"는 재수집을 생략한다 — 어차피 최저가 후보가 아니라
@@ -832,6 +855,7 @@ export async function collectAll(
               // 2차가 baseline 안으로 회복 → 일시적 노출 흔들림으로 보고 2차 값 채택
               finalPrice = secondScrape.price;
               finalStore = secondScrape.storeName;
+              finalStock = secondScrape.stockStatus;
               suspicious = false;
               console.log(
                 `[collectAll] 재수집 회복 [${channel}] ${product.name}: 1차=${firstScrape.price}, 2차=${secondScrape.price} → 2차 채택`
@@ -847,6 +871,7 @@ export async function collectAll(
               ) {
                 finalPrice = secondScrape.price;
                 finalStore = secondScrape.storeName;
+                finalStock = secondScrape.stockStatus;
               }
               suspicious = true;
               console.warn(
@@ -865,6 +890,7 @@ export async function collectAll(
             store_name: finalStore,
             is_manual: isManual,
             is_suspicious: suspicious,
+            stock_status: finalStock,
           });
         } else {
           result.error = '가격 추출 실패';

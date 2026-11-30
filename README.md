@@ -1,6 +1,7 @@
 # 최저가 모니터링 시스템
 
-쿠팡, 네이버, 다나와 3개 채널의 상품 가격을 자동 수집하고 대시보드에서 모니터링하는 시스템.
+쿠팡을 기준으로 네이버·기타 판매처의 가격을 자동 수집해, 채널별 가격과 쿠팡 대비 차액을 대시보드에서 모니터링하는 시스템.
+채널은 `channels` 테이블(레지스트리)로 관리하며, 업로드 엑셀에 채널 열을 추가하면 늘어난다.
 
 ## 아키텍처
 
@@ -15,17 +16,50 @@ Vercel (대시보드)  ──→  GitHub Actions (수집)  ──→  Supabase (
 | **Next.js (Vercel)** | 대시보드 UI, API 라우트 |
 | **Supabase** | 상품/가격/수집요청/사용량 데이터 저장 |
 | **GitHub Actions** | 가격 수집 워크플로우 (cron + workflow_dispatch) |
-| **Bright Data Web Unlocker** | 봇 차단 우회된 HTML 응답 (3개 채널 모두 사용) |
+| **Bright Data Web Unlocker** | 봇 차단 우회된 HTML 응답 (`collector='brightdata'` 채널 — 쿠팡) |
+
+## 채널 레지스트리 (`channels`, 022)
+
+| 컬럼 | 의미 |
+|------|------|
+| `code` | 불변 식별자 (`price_logs.channel` 등이 FK로 참조) |
+| `name` | 화면 표시명 = 업로드 엑셀 헤더 |
+| `sort_order` | 화면 순서. 쿠팡 1, 네이버 2, 업로드로 추가된 채널은 10부터 |
+| `is_baseline` | 가격 비교 기준 채널 (1개만, 쿠팡) |
+| `is_visible` / `is_collected` | 화면 노출 / 수집 대상. 다나와는 둘 다 false (이력·URL은 보존) |
+| `collector` | `brightdata`(GitHub Actions) 또는 `crawler`(로컬 실행) |
+
+상품 URL은 `products.channel_urls` (jsonb `{채널코드: URL}`). 구 컬럼(`coupang_url` 등)은 트리거로 동기화만 되며 새 코드는 읽지 않는다.
 
 ## 채널별 수집 방식
 
 | 채널 | 방식 | 구현 |
 |------|------|------|
-| **쿠팡** | Web Unlocker → Schema.org JSON-LD `offers.price` (+ DOM 폴백) | `src/scraper/channels/coupang.ts` |
-| **네이버** | Web Unlocker → `product_is_lowest_price__` modifier 행에서 가격·판매처 페어링 추출 (+ 검색 API 폴백) | `src/scraper/channels/naver.ts` |
-| **다나와** | Web Unlocker → `.box__price.lowest` modifier가 붙은 `li.list-item`에서 가격·판매처 페어링 추출 | `src/scraper/channels/danawa.ts` |
+| **쿠팡** (기준) | Web Unlocker → Schema.org JSON-LD `offers.price` (+ DOM 폴백). 구매 버튼으로 품절 판정 | `src/scraper/channels/coupang.ts` |
+| **네이버** | Web Unlocker → `product_is_lowest_price__` modifier 행에서 가격·판매처 페어링 추출. 자체 크롤러 준비 후 `collector='crawler'`로 전환 예정 | `src/scraper/channels/naver.ts` |
+| **그 외 (업로드로 추가)** | 직접 요청 → JSON-LD Product / 가격 메타 태그 공통 추출. 실패하면 "전용 파서 필요"로 기록 | `src/scraper/channels/generic.ts` |
+| 다나와 | 수집 중단 (`is_collected=false`) | `src/scraper/channels/danawa.ts` |
 
-세 채널 모두 fetch 기반이라 서버리스/CI 환경에서 동작합니다. 한 상품의 3채널은 동시에 호출(`Promise.all`)되며, 채널 간 결과는 `price_logs`에 bulk insert로 저장됩니다.
+수집 방식별 실행 위치:
+
+```bash
+# GitHub Actions (워크플로가 자동 지정)
+COLLECT_COLLECTOR=brightdata npm run collect:ci
+# 로컬 PC — 국내 IP가 필요한 크롤러 채널
+npm run collect:crawler
+```
+
+### 운영 체크리스트 — 수집이 돌아야 가격·판매 상태가 갱신된다
+
+| 항목 | 확인 위치 | 조치 |
+|---|---|---|
+| GitHub Actions 워크플로 활성 | 상단 경고 배너 / Actions 탭 | 60일 무활동이면 GitHub가 끈다 → `Collect Prices`·`Daily Maintenance` Enable |
+| Bright Data 토큰·잔액 | 상단 경고 배너 / `API 사용량` | 토큰 401이면 Bright Data에서 키 확인 후 GitHub Secrets `BRIGHTDATA_API_TOKEN` 갱신 |
+| 크롤러 채널 로컬 수집 | `logs/collect-crawler.log` | 최초 1회 `.\scripts\register-local-collect-task.ps1` (매일 08:30, PC 켜져 있어야 함) |
+| 네이버 자체 크롤러 전환 | `channels.collector` | 크롤러 준비 후 `UPDATE channels SET collector='crawler' WHERE code='naver'` |
+| URL 정리 | 대시보드 `URL 확인 필요` 카드 | 쿠팡과 ±50% 이상 어긋난 채널 URL을 같은 수량·구성 페이지로 교체 |
+
+판매 상태(`price_logs.stock_status`: `in_stock`/`sold_out`)는 가격과 따로 기록한다 — 품절이어도 가격을 노출하는 사이트가 있어서다.
 
 ## 시작하기
 
@@ -95,13 +129,14 @@ npm run collect
 
 ### 메인 페이지 (`/`)
 
-- **KPI 카드**: 총 상품 / 가격 변동 상품 / 평균 변동률 / 수집 실패 4개
-- **검색·필터·정렬**: 상품명 검색, 변동/대폭 하락/실패 필터 칩, 컬럼 정렬
-- **컴팩트 테이블 뷰**: 한 행에 상품명·최저가·변동률·7일 sparkline + 최저가 채널 👑 뱃지. 행 클릭 시 채널별 카드 펼침
-- **카드 뷰** (default): 모바일·태블릿 친화적, 상품당 카드 1개
-- **채널 카드 클릭 영역**: 가격·판매처·외부 링크가 한 영역으로 묶여 카드 어디를 클릭해도 해당 채널 페이지로 이동
+- **필터 카드 = 요약 숫자**: 전체 / 품절 채널 있음 / 수집 실패 / 가격 변동 / URL 확인 필요(쿠팡과 ±50% 이상) / 쿠팡가 없음. 카드를 누르면 그 상품만
+- **URL 확인 표시**: 쿠팡과 ±50% 이상 차이 나는 채널 셀에 "⚠ URL 확인" — 수량·묶음이 다른 페이지가 등록된 경우가 대부분이라, 가격 차이로 오독하지 않게 구분한다
+- **비교 표 (데스크톱)**: 한 상품 = 한 줄. 상품("브랜드 - 상품명", 왼쪽 고정) · 쿠팡(기준) [가격·상태·전일 대비] · 채널마다 [가격·쿠팡 대비·상태] · 쿠팡 7일 추이. 채널이 많으면 가로 스크롤. 행을 펼치면 판매처·수집 시각
+- **카드 (모바일)**: 쿠팡 기준가 + 채널마다 한 줄(가격·차액)
+- **셀 규칙**: 가격은 항상 표시(오늘·어제 값이 없으면 마지막 수집가를 날짜와 함께 회색으로), 상태(판매중/품절/수집 실패 원인/지난 가격/수집 전)를 함께. 차액은 싸면 파랑(−), 비싸면 빨강(+), 어느 한쪽이 지난 가격이면 회색
+- **정렬**: 쿠팡과 가격 차이 큰 순 / 쿠팡 가격·변동 / 이름
 - **즉시 수집** 버튼 + 진행률 바 + 자동 폴링 복원
-- **Excel 내보내기**: 현재 화면(필터 적용) 스냅샷을 .xlsx로 저장
+- **Excel 내보내기**: 현재 화면(필터·정렬 적용) 스냅샷 — 채널마다 가격·상태·쿠팡 대비 차액(원, 숫자)·판매처·링크 열
 
 ### 상품 관리 페이지 (`/products/manage`)
 
@@ -111,19 +146,22 @@ npm run collect
 - **행 ⋯ 메뉴**: 수정 / 활성·비활성 / 영구 삭제 (cascade)
 - **체크박스 다중 선택 + 일괄 작업 바**: 일괄 활성/비활성/삭제
 - **Excel 일괄 등록**:
-  - **양식 다운로드** (.xlsx, 300px 열 너비, 헤더 bold + 음영)
+  - **양식 다운로드** — 헤더: `상품명 / 브랜드 / 사방넷코드 / (현재 채널 이름들)`
+  - 상품명·브랜드·사방넷코드 외의 열은 모두 채널. 열 이름은 채널 이름 그대로 (`쿠팡`, `쿠팡 URL`, `coupang_url` 모두 인식)
+  - 없는 채널 이름 열은 미리보기에서 "신규"로 표시되고, 승인하면 새 채널로 등록(`collector='crawler'`)
   - 업로드 → **미리보기** (신규/URL중복/이름유사/오류 4분류)
   - URL 중복은 자동 차단, 이름 유사는 체크박스로 등록 여부 선택
 
 ### 상품 상세 페이지 (`/products/[id]`)
 
-- **헤더**: 상품명·뒤로가기·상품 관리 버튼·현재 최저가·변동률·3채널 인라인 카드(URL 링크)
+- **헤더**: 상품명·뒤로가기·상품 관리 버튼·쿠팡 기준가·판매 상태 + 채널별 현재가·쿠팡 대비 차액·판매 상태·판매처·수집 시각 (`GET /api/products/[id]/current` — 대시보드와 같은 계산)
+- **수집 로그**에 기록 당시 판매 상태 열
 - **KPI 카드 5개**: 기간 내 최저/최고/평균/시작 대비 변동/수집 횟수
 - **차트 카드**:
   - 카드 헤더에 기간 토글(7일/30일/90일/전체) + 모드 토글(통합/분리)
   - 채널 토글 칩 — 라인 ON/OFF
   - 통합 모드: 한 차트, Y축 dataMin~dataMax 도메인
-  - 분리 모드: 채널마다 작은 차트 3개
+  - 분리 모드: 채널마다 작은 차트
 - **수집 로그**:
   - 채널 필터 칩 / "변동만 보기" 토글
   - 클릭 페이지네이션 (25건/페이지)
@@ -141,8 +179,9 @@ npm run collect
 
 | 테이블 | 용도 |
 |--------|------|
-| `products` | 상품 정보 (이름, 채널별 URL, 활성 여부) |
-| `price_logs` | 가격 수집 로그 (채널, 가격, 판매처, 수집일시). FK ON DELETE CASCADE |
+| `channels` | 채널 레지스트리 (표시명·순서·비교 기준·노출·수집 방식) |
+| `products` | 상품 정보 (이름, `channel_urls` jsonb, 활성 여부) |
+| `price_logs` | 가격 수집 로그 (채널, 가격, 판매처, 판매 상태, 수집일시). FK ON DELETE CASCADE |
 | `scrape_errors` | 수집 실패 로그. FK ON DELETE CASCADE |
 | `collect_requests` | 즉시 수집 요청 큐 (status / progress_done / progress_total / result_success / result_failed / error_message) |
 | `brightdata_usage_logs` | Bright Data 호출 사용량 (채널 / 상태 / 응답 바이트 / 소요 시간) |

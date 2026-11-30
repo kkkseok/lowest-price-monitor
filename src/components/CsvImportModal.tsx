@@ -2,6 +2,15 @@
 
 import { useState, useRef } from 'react';
 import Modal from './Modal';
+import { useChannels, primeChannels } from '@/hooks/useChannels';
+import {
+  channelDisplayName,
+  matchChannelByHeader,
+  productFieldOf,
+  visibleChannels,
+} from '@/lib/channel-utils';
+import { normalizeUrl, validateUrl } from '@/lib/url-rules';
+import type { ChannelInfo, ChannelUrlsInput, ChannelsResponse } from '@/types/database';
 
 // xlsx-js-style은 약 1MB로 모든 페이지 초기 번들에 포함하지 않도록 사용 시점에만 동적 로드.
 type XlsxModule = typeof import('xlsx-js-style');
@@ -13,14 +22,31 @@ function loadXlsx(): Promise<XlsxModule> {
   return xlsxPromise;
 }
 
+/**
+ * 업로드 헤더 해석 결과. 상품명·브랜드·사방넷코드 외의 헤더는 모두 채널이다.
+ * existing: 레지스트리에 있는 채널 / isNew: 등록 승인이 필요한 새 채널명
+ */
+interface ChannelColumn {
+  header: string;
+  name: string;
+  existing: ChannelInfo | null;
+  isNew: boolean;
+}
+
+interface HeaderPlan {
+  nameHeader: string | null;
+  brandHeader: string | null;
+  sabangnetHeader: string | null;
+  channels: ChannelColumn[];
+}
+
 interface ParsedRow {
   rowIndex: number;
   name: string;
   sabangnet_code: string | null;
   brand_name: string | null;
-  coupang_url: string | null;
-  naver_url: string | null;
-  danawa_url: string | null;
+  /** 헤더 → URL (채널 코드는 새 채널 등록 후에 정해진다) */
+  urlsByHeader: Record<string, string>;
   error?: string;
 }
 
@@ -39,7 +65,7 @@ interface DupResult {
     kind: 'urlMatch' | 'nameSimilar' | 'sabangnetMatch';
     productId: string;
     productName: string;
-    matchedField?: 'coupang_url' | 'naver_url' | 'danawa_url' | 'sabangnet_code';
+    matchedField?: string;
   }>;
   brand: {
     status: BrandStatus;
@@ -51,58 +77,62 @@ interface DupResult {
 
 type Step = 'upload' | 'preview' | 'submitting' | 'done';
 
-/** sheet의 행 객체 → ParsedRow 형태로 정규화. SheetJS json_to_sheet 출력 사용. */
-function normalizeSheetRow(
-  raw: Record<string, unknown>,
-  rowIndex: number
-): ParsedRow {
-  const get = (keys: string[]): string => {
-    for (const k of keys) {
-      const v = raw[k];
-      if (v !== undefined && v !== null && String(v).trim() !== '') {
-        return String(v).trim();
-      }
+function planHeaders(headers: string[], registry: ChannelInfo[]): HeaderPlan {
+  const plan: HeaderPlan = { nameHeader: null, brandHeader: null, sabangnetHeader: null, channels: [] };
+  const seenChannel = new Set<string>();
+  for (const raw of headers) {
+    const header = raw.trim();
+    // 빈 헤더 칸은 SheetJS가 __EMPTY로 채운다 — 데이터 없는 열이라 무시
+    if (!header || header.startsWith('__EMPTY')) continue;
+    const field = productFieldOf(header);
+    if (field === 'name') {
+      plan.nameHeader ??= raw;
+      continue;
     }
-    return '';
-  };
+    if (field === 'brand') {
+      plan.brandHeader ??= raw;
+      continue;
+    }
+    if (field === 'sabangnet') {
+      plan.sabangnetHeader ??= raw;
+      continue;
+    }
+    const existing = matchChannelByHeader(registry, header);
+    const name = existing?.name ?? channelDisplayName(header);
+    const key = existing?.code ?? name.toLowerCase();
+    if (seenChannel.has(key)) continue; // 같은 채널을 가리키는 헤더가 둘이면 첫 열만
+    seenChannel.add(key);
+    plan.channels.push({ header: raw, name, existing, isNew: !existing });
+  }
+  return plan;
+}
 
-  const name = get(['name', '상품명', 'product']);
-  const sabangnet = get([
-    'sabangnet_code',
-    'sabangnet',
-    '사방넷코드',
-    '사방넷',
-    '사방넷 코드',
-  ]);
-  const brand = get(['brand', 'brand_name', '브랜드', '브랜드명', '제조사']);
-  const coupang = get(['coupang_url', 'coupang', '쿠팡', '쿠팡url']);
-  const naver = get(['naver_url', 'naver', '네이버', '네이버url']);
-  const danawa = get(['danawa_url', 'danawa', '다나와', '다나와url']);
-
+function parseRow(
+  raw: Record<string, unknown>,
+  rowIndex: number,
+  plan: HeaderPlan
+): ParsedRow {
+  const get = (h: string | null) => (h ? String(raw[h] ?? '').trim() : '');
   const row: ParsedRow = {
     rowIndex,
-    name,
-    sabangnet_code: sabangnet || null,
-    brand_name: brand || null,
-    coupang_url: coupang || null,
-    naver_url: naver || null,
-    danawa_url: danawa || null,
+    name: get(plan.nameHeader),
+    sabangnet_code: get(plan.sabangnetHeader) || null,
+    brand_name: get(plan.brandHeader) || null,
+    urlsByHeader: {},
   };
-
-  if (!row.name) {
-    row.error = '상품명 누락';
-  } else {
-    for (const [field, value] of [
-      ['coupang_url', row.coupang_url],
-      ['naver_url', row.naver_url],
-      ['danawa_url', row.danawa_url],
-    ] as const) {
-      if (value && !/^https?:\/\//i.test(value)) {
-        row.error = `${field} 형식 오류`;
-        break;
-      }
+  for (const col of plan.channels) {
+    const v = get(col.header);
+    if (!v) continue;
+    // 전용 규칙이 있는 기존 채널은 등록 폼과 같은 검증·정규화를 거친다
+    const code = col.existing?.code ?? '';
+    const check = validateUrl(code, v);
+    if (!check.ok) {
+      row.error ??= `${col.name}: ${check.error}`;
+      continue;
     }
+    row.urlsByHeader[col.header] = code ? normalizeUrl(code, v) : v;
   }
+  if (!row.name) row.error = '상품명 누락';
   return row;
 }
 
@@ -111,36 +141,39 @@ export default function CsvImportModal({
   onClose,
   onImported,
 }: CsvImportModalProps) {
+  const { channels: registry } = useChannels();
   const [step, setStep] = useState<Step>('upload');
+  const [plan, setPlan] = useState<HeaderPlan | null>(null);
   const [rows, setRows] = useState<ParsedRow[]>([]);
   const [dupResults, setDupResults] = useState<Map<number, DupResult>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [includeSimilar, setIncludeSimilar] = useState(true);
   const [includeSabangnetConflict, setIncludeSabangnetConflict] = useState(false);
   const [createMissingBrands, setCreateMissingBrands] = useState(true);
+  const [createNewChannels, setCreateNewChannels] = useState(true);
   const [createdCount, setCreatedCount] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const shownChannels = visibleChannels(registry ?? []);
+
   const downloadTemplate = async () => {
     const XLSX = await loadXlsx();
-    const headers = ['name', 'brand', 'sabangnet_code', 'coupang_url', 'naver_url', 'danawa_url'];
+    // 채널 열은 현재 노출 채널 — 새 채널은 오른쪽에 헤더(채널 이름)만 추가하면 된다
+    const headers = ['상품명', '브랜드', '사방넷코드', ...shownChannels.map((c) => c.name)];
+    const exampleUrl: Record<string, string> = {
+      coupang: 'https://www.coupang.com/vp/products/123456789?itemId=987654321&vendorItemId=87654321',
+      naver: 'https://search.shopping.naver.com/catalog/12345678',
+    };
     const example = [
       '예시 상품 (이 행은 삭제하고 사용하세요)',
       '예시브랜드',
       'SB-12345',
-      'https://www.coupang.com/vp/products/123456789?itemId=987654321&vendorItemId=87654321',
-      'https://search.shopping.naver.com/catalog/12345678',
-      'https://prod.danawa.com/info/?pcode=1234567',
+      ...shownChannels.map((c) => exampleUrl[c.code] ?? ''),
     ];
 
     const ws = XLSX.utils.aoa_to_sheet([headers, example]);
+    ws['!cols'] = headers.map((_, i) => (i === 0 ? { wpx: 300 } : i < 3 ? { wpx: 120 } : { wpx: 300 }));
 
-    // 열 너비 — 사방넷코드/브랜드 150, 나머지 300
-    ws['!cols'] = headers.map((h) =>
-      h === 'sabangnet_code' || h === 'brand' ? { wpx: 150 } : { wpx: 300 }
-    );
-
-    // 헤더 셀(A1~D1) bold + 음영
     const headerStyle = {
       font: { bold: true, color: { rgb: '1F2937' } },
       fill: { patternType: 'solid', fgColor: { rgb: 'E5E7EB' } },
@@ -152,39 +185,31 @@ export default function CsvImportModal({
         right: { style: 'thin', color: { rgb: '9CA3AF' } },
       },
     };
-
     for (let c = 0; c < headers.length; c++) {
       const addr = XLSX.utils.encode_cell({ r: 0, c });
-      if (ws[addr]) {
-        (ws[addr] as { s?: unknown }).s = headerStyle;
-      }
+      if (ws[addr]) (ws[addr] as { s?: unknown }).s = headerStyle;
     }
-
-    // 예시 행 — 약간 흐린 텍스트
-    const exampleStyle = {
-      font: { color: { rgb: '9CA3AF' }, italic: true },
-    };
+    const exampleStyle = { font: { color: { rgb: '9CA3AF' }, italic: true } };
     for (let c = 0; c < example.length; c++) {
       const addr = XLSX.utils.encode_cell({ r: 1, c });
-      if (ws[addr]) {
-        (ws[addr] as { s?: unknown }).s = exampleStyle;
-      }
+      if (ws[addr]) (ws[addr] as { s?: unknown }).s = exampleStyle;
     }
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'products');
-
     XLSX.writeFile(wb, 'products-template.xlsx');
   };
 
   const reset = () => {
     setStep('upload');
+    setPlan(null);
     setRows([]);
     setDupResults(new Map());
     setError(null);
     setIncludeSimilar(true);
     setIncludeSabangnetConflict(false);
     setCreateMissingBrands(true);
+    setCreateNewChannels(true);
     setCreatedCount(0);
     if (fileRef.current) fileRef.current.value = '';
   };
@@ -196,26 +221,40 @@ export default function CsvImportModal({
 
   const handleFile = async (file: File) => {
     setError(null);
+    if (!registry) {
+      setError('채널 목록을 아직 불러오지 못했습니다. 잠시 후 다시 시도하세요.');
+      return;
+    }
 
     const XLSX = await loadXlsx();
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: 'array' });
     const sheet = wb.Sheets[wb.SheetNames[0]];
+    const headerRow =
+      XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false })[0] ?? [];
+    const nextPlan = planHeaders(headerRow.map((h) => String(h ?? '')), registry);
+    if (!nextPlan.nameHeader) {
+      setError('첫 줄 헤더에 상품명(또는 name) 열이 있어야 합니다.');
+      return;
+    }
+    if (nextPlan.channels.length === 0) {
+      setError('채널 열이 없습니다. 상품명·브랜드·사방넷코드 외의 열 이름을 채널 이름으로 적어 주세요.');
+      return;
+    }
+
     const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
       defval: '',
       raw: false,
     });
-    const parsed = json.map((row, i) => normalizeSheetRow(row, i + 1));
-
+    const parsed = json.map((row, i) => parseRow(row, i + 1, nextPlan));
     if (parsed.length === 0) {
-      setError(
-        '파일에서 유효한 행을 찾지 못했습니다. 첫 줄 헤더에 name(또는 상품명) 컬럼이 있어야 합니다.'
-      );
+      setError('파일에서 데이터 행을 찾지 못했습니다.');
       return;
     }
+    setPlan(nextPlan);
     setRows(parsed);
 
-    // 중복 확인 API 호출 (오류 행은 제외)
+    // 중복 확인 — 서버는 URL만 색인하므로 새 채널 URL도 헤더 이름 키로 함께 검사된다
     const checkItems = parsed
       .filter((r) => !r.error)
       .map((r) => ({
@@ -223,9 +262,7 @@ export default function CsvImportModal({
         name: r.name,
         sabangnet_code: r.sabangnet_code,
         brand_name: r.brand_name,
-        coupang_url: r.coupang_url,
-        naver_url: r.naver_url,
-        danawa_url: r.danawa_url,
+        channel_urls: r.urlsByHeader,
       }));
 
     if (checkItems.length > 0) {
@@ -235,19 +272,25 @@ export default function CsvImportModal({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ items: checkItems }),
         });
-        const json = await res.json();
-        if (res.ok && Array.isArray(json.results)) {
+        const body = await res.json();
+        if (res.ok && Array.isArray(body.results)) {
           const map = new Map<number, DupResult>();
-          for (const r of json.results as DupResult[]) map.set(r.rowIndex, r);
+          for (const r of body.results as DupResult[]) map.set(r.rowIndex, r);
           setDupResults(map);
+        } else {
+          // 중복 검사 없이 넘어가면 같은 상품이 두 번 등록될 수 있다 — 보이게 알린다
+          setError(`중복 확인 실패: ${body.error ?? res.statusText}. 등록 전에 다시 업로드해 보세요.`);
         }
       } catch {
-        /* 중복 확인 실패는 무시하고 미리보기로 진행 */
+        setError('중복 확인 요청 중 오류가 발생했습니다. 등록 전에 다시 업로드해 보세요.');
       }
     }
 
     setStep('preview');
   };
+
+  const newChannelCols = plan?.channels.filter((c) => c.isNew) ?? [];
+  const hiddenChannelCols = plan?.channels.filter((c) => c.existing && !c.existing.is_visible) ?? [];
 
   const summary = (() => {
     let newCount = 0;
@@ -258,7 +301,7 @@ export default function CsvImportModal({
     let brandMatched = 0;
     let brandNew = 0;
     let brandEmpty = 0;
-    const newBrandKeys = new Map<string, string>(); // 정규화 키 → 표기
+    const newBrandKeys = new Map<string, string>();
     for (const r of rows) {
       if (r.error) {
         errors++;
@@ -299,7 +342,49 @@ export default function CsvImportModal({
     (includeSabangnetConflict ? summary.sabangnetConflict : 0);
 
   const handleSubmit = async () => {
+    if (!plan) return;
     setStep('submitting');
+    setError(null);
+
+    // 1) 새 채널 등록 — 승인하지 않으면 그 열은 버린다
+    let current: ChannelInfo[] = registry ?? [];
+    if (newChannelCols.length > 0 && createNewChannels) {
+      try {
+        const res = await fetch('/api/channels', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ names: newChannelCols.map((c) => c.name) }),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          setError(body.error || '새 채널 등록 실패');
+          setStep('preview');
+          return;
+        }
+        current = (body as ChannelsResponse).channels;
+        primeChannels(current);
+      } catch {
+        setError('새 채널 등록 중 오류가 발생했습니다.');
+        setStep('preview');
+        return;
+      }
+    }
+
+    // 2) 헤더 → 채널 코드
+    const codeByHeader = new Map<string, string>();
+    for (const col of plan.channels) {
+      const ch = col.existing ?? (createNewChannels ? matchChannelByHeader(current, col.name) : null);
+      if (ch) codeByHeader.set(col.header, ch.code);
+    }
+    if (newChannelCols.length > 0 && createNewChannels) {
+      const missing = newChannelCols.filter((c) => !codeByHeader.has(c.header));
+      if (missing.length > 0) {
+        setError(`새 채널 코드를 찾지 못했습니다: ${missing.map((c) => c.name).join(', ')}`);
+        setStep('preview');
+        return;
+      }
+    }
+
     const items = rows
       .filter((r) => !r.error)
       .filter((r) => {
@@ -309,14 +394,19 @@ export default function CsvImportModal({
         if (dup.status === 'sabangnet_conflict') return includeSabangnetConflict;
         return false;
       })
-      .map((r) => ({
-        name: r.name,
-        sabangnet_code: r.sabangnet_code,
-        brand_name: r.brand_name,
-        coupang_url: r.coupang_url,
-        naver_url: r.naver_url,
-        danawa_url: r.danawa_url,
-      }));
+      .map((r) => {
+        const channel_urls: ChannelUrlsInput = {};
+        for (const [header, url] of Object.entries(r.urlsByHeader)) {
+          const code = codeByHeader.get(header);
+          if (code) channel_urls[code] = url;
+        }
+        return {
+          name: r.name,
+          sabangnet_code: r.sabangnet_code,
+          brand_name: r.brand_name,
+          channel_urls,
+        };
+      });
 
     if (items.length === 0) {
       setError('등록할 항목이 없습니다.');
@@ -350,52 +440,52 @@ export default function CsvImportModal({
       {step === 'upload' && (
         <div className="space-y-4">
           <p className="text-sm text-gray-600">
-            Excel(.xlsx) 파일을 업로드하세요. 첫 줄은 헤더이며, 다음 컬럼을 인식합니다:
+            Excel(.xlsx) 파일을 업로드하세요. 첫 줄은 헤더입니다.
           </p>
-          <ul className="text-xs text-gray-500 list-disc pl-5 space-y-0.5">
+          <ul className="text-xs text-gray-500 list-disc pl-5 space-y-1">
             <li>
-              <code className="bg-gray-100 px-1 rounded">name</code> 또는{' '}
-              <code className="bg-gray-100 px-1 rounded">상품명</code> (필수)
-            </li>
-            <li>
-              <code className="bg-gray-100 px-1 rounded">brand</code> /{' '}
-              <code className="bg-gray-100 px-1 rounded">브랜드</code> (선택)
-            </li>
-            <li>
-              <code className="bg-gray-100 px-1 rounded">sabangnet_code</code> /{' '}
+              <code className="bg-gray-100 px-1 rounded">상품명</code> (필수) ·{' '}
+              <code className="bg-gray-100 px-1 rounded">브랜드</code> ·{' '}
               <code className="bg-gray-100 px-1 rounded">사방넷코드</code> (선택)
             </li>
             <li>
-              <code className="bg-gray-100 px-1 rounded">coupang_url</code> /{' '}
-              <code className="bg-gray-100 px-1 rounded">쿠팡</code>
+              그 외의 열은 모두 <strong>채널</strong>입니다. 열 이름을 채널 이름 그대로 적으세요.
+              현재 채널:{' '}
+              {shownChannels.length > 0
+                ? shownChannels.map((c) => (
+                    <code key={c.code} className="bg-gray-100 px-1 rounded mr-1">
+                      {c.name}
+                    </code>
+                  ))
+                : '불러오는 중…'}
             </li>
             <li>
-              <code className="bg-gray-100 px-1 rounded">naver_url</code> /{' '}
-              <code className="bg-gray-100 px-1 rounded">네이버</code>
-            </li>
-            <li>
-              <code className="bg-gray-100 px-1 rounded">danawa_url</code> /{' '}
-              <code className="bg-gray-100 px-1 rounded">다나와</code>
+              없는 채널 이름(예: <code className="bg-gray-100 px-1 rounded">11번가</code>)을 열로
+              추가하면 미리보기에서 확인한 뒤 새 채널로 등록됩니다.
             </li>
           </ul>
           <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
             <strong>⚠ 쿠팡 URL 주의:</strong> 상품 페이지에서 <em>옵션(수량/색상 등)을 한 번 클릭</em>한
             뒤 주소창의 URL을 복사하세요. <code className="bg-white px-1 rounded">vendorItemId</code>{' '}
-            파라미터가 포함되어야 가격이 정상 수집됩니다. 옵션 미선택 URL은 가격 추출이 실패합니다.
+            파라미터가 포함되어야 가격이 정상 수집됩니다.
           </div>
           <div className="flex items-center justify-between gap-2 pt-1">
             <button
               type="button"
               onClick={downloadTemplate}
-              className="text-sm text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1"
+              disabled={!registry}
+              className="text-sm text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1 disabled:opacity-50"
             >
               📄 양식 다운로드 (.xlsx)
             </button>
-            <span className="text-xs text-gray-400">스타일 · 한글 헤더 포함</span>
+            <span className="text-xs text-gray-400">현재 채널 열 포함</span>
           </div>
           <input
             ref={fileRef}
             type="file"
+            name="import_file"
+            aria-label="업로드할 Excel 양식 파일"
+            aria-describedby={error ? 'csv-import-error' : undefined}
             accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -403,18 +493,65 @@ export default function CsvImportModal({
             }}
             className="block w-full text-sm border border-gray-300 rounded-md p-2"
           />
-          {error && <div className="text-sm text-red-600">{error}</div>}
+          {error && (
+            <div id="csv-import-error" role="alert" className="text-sm text-red-600">
+              {error}
+            </div>
+          )}
         </div>
       )}
 
-      {step === 'preview' && (
+      {step === 'preview' && plan && (
         <div className="space-y-4">
+          {/* 채널 열 해석 결과 — 헤더가 어떤 채널로 읽혔는지 등록 전에 보여준다 */}
+          <div className="rounded border border-gray-200 bg-gray-50 p-3 space-y-2">
+            <div className="text-xs font-semibold text-gray-700">채널 열</div>
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {plan.channels.map((c) => (
+                <span
+                  key={c.header}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${
+                    c.isNew
+                      ? 'border-blue-200 bg-blue-50 text-blue-700'
+                      : c.existing && !c.existing.is_visible
+                        ? 'border-gray-200 bg-white text-gray-400'
+                        : 'border-green-200 bg-green-50 text-green-700'
+                  }`}
+                  title={c.header !== c.name ? `열 이름: ${c.header}` : undefined}
+                >
+                  {c.name}
+                  <span className="opacity-70">
+                    {c.isNew ? '신규' : c.existing && !c.existing.is_visible ? '숨김 채널' : '기존'}
+                  </span>
+                </span>
+              ))}
+            </div>
+            {newChannelCols.length > 0 && (
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={createNewChannels}
+                  onChange={(e) => setCreateNewChannels(e.target.checked)}
+                />
+                <span>
+                  새 채널 {newChannelCols.length}개(
+                  {newChannelCols.map((c) => c.name).join(', ')})를 추가 — 해제하면 그 열은 무시합니다.
+                  새 채널은 자체 크롤러로 수집합니다.
+                </span>
+              </label>
+            )}
+            {hiddenChannelCols.length > 0 && (
+              <p className="text-[11px] text-gray-500">
+                {hiddenChannelCols.map((c) => c.name).join(', ')}은(는) 숨긴 채널이라 URL은 저장되지만
+                화면·수집에는 쓰이지 않습니다.
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-5 gap-2 text-center text-xs">
             <div className="bg-green-50 border border-green-200 rounded p-2">
               <div className="font-semibold text-green-700">신규</div>
-              <div className="text-xl font-bold text-green-700">
-                {summary.newCount}
-              </div>
+              <div className="text-xl font-bold text-green-700">{summary.newCount}</div>
             </div>
             <div className="bg-red-50 border border-red-200 rounded p-2">
               <div className="font-semibold text-red-700">URL 중복</div>
@@ -422,15 +559,11 @@ export default function CsvImportModal({
             </div>
             <div className="bg-orange-50 border border-orange-200 rounded p-2">
               <div className="font-semibold text-orange-700">사방넷 중복</div>
-              <div className="text-xl font-bold text-orange-700">
-                {summary.sabangnetConflict}
-              </div>
+              <div className="text-xl font-bold text-orange-700">{summary.sabangnetConflict}</div>
             </div>
             <div className="bg-yellow-50 border border-yellow-200 rounded p-2">
               <div className="font-semibold text-yellow-700">이름 유사</div>
-              <div className="text-xl font-bold text-yellow-700">
-                {summary.similar}
-              </div>
+              <div className="text-xl font-bold text-yellow-700">{summary.similar}</div>
             </div>
             <div className="bg-gray-100 border border-gray-300 rounded p-2">
               <div className="font-semibold text-gray-700">오류</div>
@@ -438,7 +571,6 @@ export default function CsvImportModal({
             </div>
           </div>
 
-          {/* 브랜드 처리 요약 */}
           <div className="rounded border border-gray-200 bg-gray-50 p-3 space-y-2">
             <div className="text-xs font-semibold text-gray-700">브랜드 처리</div>
             <div className="flex flex-wrap gap-3 text-xs text-gray-700">
@@ -504,6 +636,7 @@ export default function CsvImportModal({
                   <th className="px-2 py-1 text-left">#</th>
                   <th className="px-2 py-1 text-left">상품명</th>
                   <th className="px-2 py-1 text-left">브랜드</th>
+                  <th className="px-2 py-1 text-center">채널 URL</th>
                   <th className="px-2 py-1 text-center">상태</th>
                   <th className="px-2 py-1 text-left">비고</th>
                 </tr>
@@ -522,10 +655,7 @@ export default function CsvImportModal({
                     badge = { text: 'URL 중복', color: 'bg-red-100 text-red-700' };
                     note = `기존: ${dup.duplicates[0]?.productName ?? ''}`;
                   } else if (dup.status === 'sabangnet_conflict') {
-                    badge = {
-                      text: '사방넷 중복',
-                      color: 'bg-orange-100 text-orange-700',
-                    };
+                    badge = { text: '사방넷 중복', color: 'bg-orange-100 text-orange-700' };
                     const hit = dup.duplicates.find((d) => d.kind === 'sabangnetMatch');
                     note = `기존: ${hit?.productName ?? ''} (사방넷코드)`;
                   } else {
@@ -545,11 +675,15 @@ export default function CsvImportModal({
                       : brandStatus === 'new'
                         ? 'text-blue-700'
                         : 'text-gray-400';
+                  const urlCount = Object.keys(r.urlsByHeader).length;
                   return (
                     <tr key={r.rowIndex} className="border-t border-gray-100">
                       <td className="px-2 py-1 text-gray-400">{r.rowIndex}</td>
                       <td className="px-2 py-1 text-gray-800">{r.name || '-'}</td>
                       <td className={`px-2 py-1 ${brandClass}`}>{brandLabel}</td>
+                      <td className="px-2 py-1 text-center text-gray-600 tabular-nums">
+                        {urlCount}/{plan.channels.length}
+                      </td>
                       <td className="px-2 py-1 text-center">
                         <span
                           className={`inline-block px-1.5 py-0.5 rounded text-xs font-semibold ${badge.color}`}
@@ -582,13 +716,14 @@ export default function CsvImportModal({
               className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
             >
               {willInsertCount}건 등록
+              {newChannelCols.length > 0 && createNewChannels ? ` · 채널 ${newChannelCols.length}개 추가` : ''}
             </button>
           </div>
         </div>
       )}
 
       {step === 'submitting' && (
-        <div className="text-center py-12 text-gray-500 text-sm">등록 중...</div>
+        <div className="text-center py-12 text-gray-500 text-sm">등록 중…</div>
       )}
 
       {step === 'done' && (

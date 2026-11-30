@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Brand } from '@/types/database';
 
 interface Props {
@@ -34,6 +34,8 @@ export default function BrandFilter({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = `${useId()}-panel`;
 
   useEffect(() => {
     if (brandsProp) return;
@@ -57,6 +59,19 @@ export default function BrandFilter({
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
+
+  // Esc로 닫고 트리거로 포커스 복귀 — 마우스 바깥 클릭만으로는 키보드 사용자가 닫을 수 없다
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -85,30 +100,48 @@ export default function BrandFilter({
   })();
 
   return (
-    <div ref={wrapRef} className="relative">
+    <div
+      ref={wrapRef}
+      className="relative"
+      onBlur={(e) => {
+        // Tab으로 패널 밖으로 나가면 닫는다
+        if (open && !wrapRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-controls={panelId}
         className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
           selected.size > 0
             ? 'bg-blue-600 text-white border-blue-600'
             : 'bg-white text-gray-700 border-gray-300 hover:border-blue-400'
         }`}
       >
-        {label} ▾
+        {label} <span aria-hidden="true">▾</span>
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-64 max-h-80 overflow-hidden bg-white border border-gray-200 rounded-md shadow-lg flex flex-col">
+        <div
+          id={panelId}
+          className="absolute right-0 z-30 mt-1 w-64 max-h-80 overflow-hidden bg-white border border-gray-200 rounded-md shadow-lg flex flex-col"
+        >
           <div className="p-2 border-b border-gray-100">
             <input
-              type="text"
+              type="search"
+              name="brand_query"
+              aria-label="브랜드 검색"
+              autoComplete="off"
+              spellCheck={false}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="브랜드 검색..."
+              placeholder="브랜드 검색…"
               className="w-full px-2 py-1 text-xs border border-gray-200 rounded"
             />
           </div>
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto overscroll-contain">
             {selected.size > 0 && (
               <button
                 type="button"
@@ -126,7 +159,9 @@ export default function BrandFilter({
                   onChange={() => toggle(UNCATEGORIZED)}
                 />
                 <span className="flex-1 text-gray-500 italic">미분류</span>
-                <span className="text-xs text-gray-400">{uncategorizedCount}</span>
+                <span className="text-xs text-gray-400 tabular-nums">
+                  {uncategorizedCount.toLocaleString('ko-KR')}
+                </span>
               </label>
             )}
             {filtered.length === 0 ? (
@@ -144,11 +179,14 @@ export default function BrandFilter({
                     checked={selected.has(b.id)}
                     onChange={() => toggle(b.id)}
                   />
-                  <span className="flex-1 text-gray-800 truncate" title={b.name}>
+                  {/* 잘린 이름을 title로만 보여주면 터치에서 볼 수 없다 — 두 줄까지 보여준다 */}
+                  <span className="flex-1 min-w-0 text-gray-800 line-clamp-2 break-words" translate="no">
                     {b.name}
                   </span>
                   {counts && (
-                    <span className="text-xs text-gray-400">{counts[b.id] ?? 0}</span>
+                    <span className="text-xs text-gray-400 tabular-nums">
+                      {(counts[b.id] ?? 0).toLocaleString('ko-KR')}
+                    </span>
                   )}
                 </label>
               ))

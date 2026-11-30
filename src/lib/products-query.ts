@@ -1,5 +1,6 @@
 import {
-  PRODUCT_OPS_FILTERS,
+  isProductOpsFilter,
+  type ChannelInfo,
   type ProductOpsFilter,
   type ProductSortKey,
   type ProductStatusFilter,
@@ -37,7 +38,7 @@ export function parseProductListFilters(searchParams: URLSearchParams): ProductL
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
-    ops: PRODUCT_OPS_FILTERS.includes(ops as ProductOpsFilter) ? (ops as ProductOpsFilter) : 'none',
+    ops: isProductOpsFilter(ops) ? ops : 'none',
     sort: sort === 'name' || sort === 'status' ? sort : 'created',
     dir: dir === 'asc' ? 'asc' : 'desc',
   };
@@ -77,15 +78,20 @@ export async function resolveSearchBrandIds(
   return (data ?? []).map((b) => b.id as string);
 }
 
+/** PostgREST JSON 경로 — 채널 코드는 DB CHECK로 [a-z0-9_]만 허용돼 그대로 넣어도 안전 */
+const urlPath = (code: string) => `channel_urls->>${code}`;
+
 /**
  * 필터를 쿼리 빌더에 적용. searchBrandIds는 resolveSearchBrandIds() 결과.
+ * URL 필터는 화면 노출 채널만 본다 — 숨긴 채널(다나와) URL 때문에 "URL 없음"이 가려지지 않게.
  * 빌더 제네릭이 복잡해 any를 쓰되 이 모듈 내부로 한정한다.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function applyProductFilters<T extends { or: any; eq: any; is: any; in: any }>(
   query: T,
   filters: ProductListFilters,
-  searchBrandIds: string[]
+  searchBrandIds: string[],
+  channels: ChannelInfo[]
 ): T {
   let q = query;
 
@@ -118,21 +124,23 @@ export function applyProductFilters<T extends { or: any; eq: any; is: any; in: a
     }
   }
 
+  const visibleCodes = channels.filter((c) => c.is_visible).map((c) => c.code);
   if (filters.ops === 'noUrl') {
-    q = q.is('coupang_url', null).is('naver_url', null).is('danawa_url', null);
+    for (const code of visibleCodes) q = q.is(urlPath(code), null);
   } else if (filters.ops === 'partialUrl') {
     // 하나 이상 누락 AND 하나 이상 존재 — .or() 두 번은 AND로 결합된다
-    q = q
-      .or('coupang_url.is.null,naver_url.is.null,danawa_url.is.null')
-      .or('coupang_url.not.is.null,naver_url.not.is.null,danawa_url.not.is.null');
+    if (visibleCodes.length > 0) {
+      q = q
+        .or(visibleCodes.map((c) => `${urlPath(c)}.is.null`).join(','))
+        .or(visibleCodes.map((c) => `${urlPath(c)}.not.is.null`).join(','));
+    }
   } else if (filters.ops === 'noBrand') {
     q = q.is('brand_id', null);
-  } else if (filters.ops === 'missingCoupang') {
-    q = q.is('coupang_url', null);
-  } else if (filters.ops === 'missingNaver') {
-    q = q.is('naver_url', null);
-  } else if (filters.ops === 'missingDanawa') {
-    q = q.is('danawa_url', null);
+  } else if (filters.ops.startsWith('missing:')) {
+    const code = filters.ops.slice('missing:'.length);
+    // 레지스트리에 없는 코드는 결과 0건 — 모든 상품이 "누락"으로 잡히는 오해를 막는다
+    if (visibleCodes.includes(code)) q = q.is(urlPath(code), null);
+    else q = q.eq('id', '00000000-0000-0000-0000-000000000000');
   }
 
   return q;

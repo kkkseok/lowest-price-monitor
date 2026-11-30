@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { ChangeFilterKey, DashboardResponse, DashboardSortKey } from '@/types/database';
+import type { DashboardFilterKey, DashboardResponse, DashboardSortKey } from '@/types/database';
 
 const CACHE_TTL_MS = 30_000;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -10,7 +10,7 @@ export interface DashboardQuery {
   pageSize?: number;
   q?: string;
   brandIds?: string[];
-  filter?: ChangeFilterKey;
+  filter?: DashboardFilterKey;
   sort?: DashboardSortKey;
 }
 
@@ -65,9 +65,9 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
 }
 
 /**
- * 메인 대시보드 훅 (v2 — 서버 필터/페이지네이션).
- * 검색·브랜드·변동 필터·페이지가 전부 서버 쿼리 파라미터로 나가고,
- * 응답의 집계(summary/filter_counts/panel/brand_counts)는 전체 필터셋 기준이다.
+ * 메인 대시보드 훅 (v3 — 비교 기준 채널 중심).
+ * 검색·브랜드·필터·페이지가 전부 서버 쿼리 파라미터로 나가고,
+ * 응답의 집계(counts/brand_counts)는 전체 필터셋 기준이다.
  */
 export function useDashboard(query: DashboardQuery) {
   const debouncedQ = useDebouncedValue(query.q ?? '', SEARCH_DEBOUNCE_MS);
@@ -143,9 +143,9 @@ export function useDashboard(query: DashboardQuery) {
     items: data?.items ?? [],
     sparklines: data?.sparklines ?? {},
     total: data?.total ?? 0,
-    summary: data?.summary ?? null,
-    filterCounts: data?.filter_counts ?? null,
-    panel: data?.panel ?? null,
+    channels: data?.channels ?? [],
+    baseline: data?.baseline ?? null,
+    counts: data?.counts ?? null,
     brandCounts: data?.brand_counts ?? { byId: {}, uncategorized: 0 },
     lastCollectedAt: data?.lastCollectedAt ?? null,
     loading,

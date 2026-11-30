@@ -1,20 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { Channel } from '@/types/database';
-import { normalizeUrl, validateUrl } from './ProductForm';
+import { normalizeUrl, urlPlaceholder, validateUrl } from '@/lib/url-rules';
 import { useToast } from './Toast';
-
-const PLACEHOLDERS: Record<Channel, string> = {
-  coupang: 'https://www.coupang.com/vp/products/...',
-  naver: 'https://search.shopping.naver.com/catalog/...',
-  danawa: 'https://prod.danawa.com/info/?pcode=...',
-};
 
 interface InlineUrlEditorProps {
   productId: string;
   productName: string;
   channel: Channel;
+  channelName: string;
   onSaved: () => void;
 }
 
@@ -27,24 +22,31 @@ export default function InlineUrlEditor({
   productId,
   productName,
   channel,
+  channelName,
   onSaved,
 }: InlineUrlEditorProps) {
   const toast = useToast();
+  const msgId = useId();
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
+  // 중복·저장 실패는 입력칸 바로 아래에 — 토스트는 사라지면 어느 칸의 문제였는지 남지 않는다
+  const [serverError, setServerError] = useState<string | null>(null);
   const check = validateUrl(channel, value);
+  const message = serverError ?? check.error ?? check.warning ?? null;
+  const isError = !!serverError || !!check.error;
 
   const save = async () => {
     const url = normalizeUrl(channel, value);
     if (!url || !check.ok) return;
     setSaving(true);
+    setServerError(null);
     try {
       const dupRes = await fetch('/api/products/check-duplicates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           items: [
-            { rowIndex: 0, name: productName, [`${channel}_url`]: url, excludeId: productId },
+            { rowIndex: 0, name: productName, channel_urls: { [channel]: url }, excludeId: productId },
           ],
         }),
       });
@@ -54,25 +56,26 @@ export default function InlineUrlEditor({
         };
         const hit = json.results?.[0]?.duplicates.find((d) => d.kind === 'urlMatch');
         if (hit) {
-          toast.error(`이 URL은 이미 "${hit.productName}"에 등록돼 있습니다.`);
+          setServerError(`이 URL은 이미 "${hit.productName}"에 등록돼 있습니다. 다른 URL을 입력하세요.`);
           return;
         }
       }
       const res = await fetch(`/api/products/${productId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [`${channel}_url`]: url }),
+        // 부분 패치 — 이 채널만 바꾸고 나머지 URL은 서버가 보존한다
+        body: JSON.stringify({ channel_urls: { [channel]: url } }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        toast.error(body.error || 'URL 저장 실패');
+        setServerError(`${body.error || `저장 실패 (HTTP ${res.status})`}. 다시 시도하세요.`);
         return;
       }
       toast.success('URL을 저장했습니다. 다음 수집부터 반영됩니다.');
       setValue('');
       onSaved();
     } catch {
-      toast.error('URL 저장 중 오류가 발생했습니다.');
+      setServerError('저장 중 오류가 발생했습니다. 연결을 확인하고 다시 시도하세요.');
     } finally {
       setSaving(false);
     }
@@ -89,12 +92,20 @@ export default function InlineUrlEditor({
       >
         <input
           type="url"
+          name={`url_${channel}`}
+          autoComplete="off"
+          spellCheck={false}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={PLACEHOLDERS[channel]}
-          aria-label={`${productName} ${channel} URL 입력`}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setServerError(null);
+          }}
+          placeholder={urlPlaceholder(channel)}
+          aria-label={`${productName} ${channelName} URL 입력`}
+          aria-invalid={isError || undefined}
+          aria-describedby={message ? msgId : undefined}
           className={`flex-1 min-w-0 px-2 py-1 text-xs border rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-            check.ok ? 'border-gray-300' : 'border-red-400'
+            isError ? 'border-red-400' : 'border-gray-300'
           }`}
         />
         <button
@@ -102,14 +113,16 @@ export default function InlineUrlEditor({
           disabled={saving || !value.trim() || !check.ok}
           className="shrink-0 px-2 py-1 text-xs rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40"
         >
-          {saving ? '저장 중' : '저장'}
+          {saving ? '저장 중…' : '저장'}
         </button>
       </form>
-      {(check.error || check.warning) && (
-        <p className={`mt-1 text-[11px] ${check.error ? 'text-red-600' : 'text-amber-700'}`}>
-          {check.error ?? check.warning}
-        </p>
-      )}
+      <p
+        id={msgId}
+        aria-live="polite"
+        className={`text-[11px] ${message ? 'mt-1' : ''} ${isError ? 'text-red-600' : 'text-amber-700'}`}
+      >
+        {message}
+      </p>
     </div>
   );
 }

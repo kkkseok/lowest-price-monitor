@@ -21,14 +21,17 @@ import { useToast } from '@/components/Toast';
 import type {
   Product,
   Brand,
+  ChannelInfo,
   CreateProductInput,
-  Channel,
   ProductIdsResponse,
   ProductOpsFilter,
 } from '@/types/database';
-import { PRODUCT_OPS_FILTERS } from '@/types/database';
+import { isProductOpsFilter } from '@/types/database';
 import ChannelBadges from '@/components/ChannelBadges';
 import InlineUrlEditor from '@/components/InlineUrlEditor';
+import { useChannels } from '@/hooks/useChannels';
+import { channelColor, visibleChannels } from '@/lib/channel-utils';
+import { dateKeyKST } from '@/lib/date-utils';
 
 // xlsx-js-style을 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
 // open=true가 될 때까지 코드 다운로드를 미룬다.
@@ -42,7 +45,11 @@ type SortKey = 'name' | 'created' | 'status';
 type SortDir = 'asc' | 'desc';
 
 const STATUS_CODEC = enumCodec<StatusFilter>(['all', 'active', 'inactive'], 'all');
-const OPS_CODEC = enumCodec<OpsPreset>(PRODUCT_OPS_FILTERS, 'none');
+// missing:<채널코드>는 채널 수만큼 늘어나 고정 enum으로 못 묶는다 — 형식 검사로 대신
+const OPS_CODEC = {
+  parse: (raw: string | null): OpsPreset => (isProductOpsFilter(raw) ? raw : 'none'),
+  format: (v: OpsPreset) => (v === 'none' ? null : v),
+};
 // 페이지 번호 URL 동기화 — 1이 기본이라 1일 땐 query에서 제거
 const PAGE_CODEC = {
   parse: (raw: string | null) => {
@@ -54,22 +61,10 @@ const PAGE_CODEC = {
 
 const PAGE_SIZE = 50;
 
-const CHANNEL_COLORS: Record<Channel, string> = {
-  coupang: '#E44232',
-  naver: '#03C75A',
-  danawa: '#0068B7',
-};
-
-const CHANNEL_LABELS: Record<Channel, string> = {
-  coupang: '쿠팡',
-  naver: '네이버',
-  danawa: '다나와',
-};
-
-const CHANNELS: Channel[] = ['coupang', 'naver', 'danawa'];
-
 export default function ManageProductsPage() {
   const toast = useToast();
+  const { channels: registry } = useChannels();
+  const channels = useMemo(() => visibleChannels(registry ?? []), [registry]);
   const searchParams = useSearchParams();
   const focusId = searchParams.get('id');
 
@@ -148,6 +143,20 @@ export default function ManageProductsPage() {
   } | null>(null);
   const [actionMenu, setActionMenu] = useState<string | null>(null);
 
+  // 작업 메뉴는 바깥 클릭으로만 닫혀 키보드로는 닫을 수 없었다 — Esc로 닫고 트리거로 포커스 복귀
+  useEffect(() => {
+    if (!actionMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      const id = actionMenu;
+      setActionMenu(null);
+      document.querySelector<HTMLButtonElement>(`[data-menu-trigger="${id}"]`)?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [actionMenu]);
+
   // 상품 상세 → '상품 관리' 진입 시 해당 상품만 보여주는 포커스 모드 (단건 조회)
   const [focusedProduct, setFocusedProduct] = useState<Product | null>(null);
   const [focusLoading, setFocusLoading] = useState(false);
@@ -221,16 +230,17 @@ export default function ManageProductsPage() {
         onRemove: () => setStatusFilter('all'),
       });
     if (opsPreset !== 'none') {
-      const opsLabel: Record<Exclude<OpsPreset, 'none'>, string> = {
+      const baseLabels: Record<string, string> = {
         noUrl: 'URL 미등록',
         partialUrl: 'URL 일부 누락',
         noBrand: '브랜드 미분류',
-        missingCoupang: '쿠팡 URL 없음',
-        missingNaver: '네이버 URL 없음',
-        missingDanawa: '다나와 URL 없음',
       };
+      const missingCode = opsPreset.startsWith('missing:') ? opsPreset.slice('missing:'.length) : null;
+      const label = missingCode
+        ? `${channels.find((c) => c.code === missingCode)?.name ?? missingCode} URL 없음`
+        : baseLabels[opsPreset] ?? opsPreset;
       items.push({
-        label: opsLabel[opsPreset],
+        label,
         tone: 'filter',
         onRemove: () => setOpsPreset('none'),
       });
@@ -254,7 +264,7 @@ export default function ManageProductsPage() {
     return items;
     // setter들은 useUrlState의 안정 참조 + setPage 조합이라 deps 불필요
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, statusFilter, brandSelection, opsPreset, brands]);
+  }, [search, statusFilter, brandSelection, opsPreset, brands, channels]);
 
   const clearAllFilters = () => {
     setSearch('');
@@ -410,63 +420,94 @@ export default function ManageProductsPage() {
     refetchAll();
   };
 
+  // 진행 중인 일괄 작업 — 요청이 끝나기 전 재클릭으로 같은 요청(특히 DELETE)이 중복 전송되지 않게
+  const [pendingAction, setPendingAction] = useState<'delete' | 'activate' | 'deactivate' | null>(
+    null
+  );
+
   const handleDelete = async (ids: string[]) => {
-    if (ids.length === 1) {
-      const res = await fetch(`/api/products/${ids[0]}`, { method: 'DELETE' });
+    if (pendingAction) return;
+    setPendingAction('delete');
+    try {
+      const res =
+        ids.length === 1
+          ? await fetch(`/api/products/${ids[0]}`, { method: 'DELETE' })
+          : await fetch('/api/products/bulk-action', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ids, action: 'delete' }),
+            });
       if (!res.ok) {
-        toast.error('삭제 실패');
+        const body = await res.json().catch(() => ({}));
+        toast.error(`삭제 실패: ${body.error ?? res.statusText}. 잠시 후 다시 시도하세요.`);
         return;
       }
-    } else {
-      const res = await fetch('/api/products/bulk-action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids, action: 'delete' }),
-      });
-      if (!res.ok) {
-        toast.error('일괄 삭제 실패');
-        return;
-      }
+      toast.success(`${ids.length.toLocaleString('ko-KR')}개 상품 삭제됨`);
+      setConfirmDelete(null);
+      setSelected(new Set());
+      refetchAll();
+    } catch {
+      toast.error('삭제 중 네트워크 오류가 났습니다. 연결을 확인하고 다시 시도하세요.');
+    } finally {
+      setPendingAction(null);
     }
-    toast.success(`${ids.length}개 상품 삭제됨`);
-    setConfirmDelete(null);
-    setSelected(new Set());
-    refetchAll();
   };
 
   const handleBulkAction = async (action: 'activate' | 'deactivate') => {
     const ids = [...selected];
-    if (ids.length === 0) return;
-    const res = await fetch('/api/products/bulk-action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids, action }),
-    });
-    if (!res.ok) {
-      toast.error('일괄 작업 실패');
-      return;
+    if (ids.length === 0 || pendingAction) return;
+    setPendingAction(action);
+    try {
+      const res = await fetch('/api/products/bulk-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, action }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        toast.error(`일괄 작업 실패: ${body.error ?? res.statusText}. 잠시 후 다시 시도하세요.`);
+        return;
+      }
+      toast.success(
+        `${ids.length.toLocaleString('ko-KR')}개 상품 ${action === 'activate' ? '활성화' : '비활성화'}됨`
+      );
+      setSelected(new Set());
+      refetchAll();
+    } catch {
+      toast.error('일괄 작업 중 네트워크 오류가 났습니다. 연결을 확인하고 다시 시도하세요.');
+    } finally {
+      setPendingAction(null);
     }
-    toast.success(
-      `${ids.length}개 상품 ${action === 'activate' ? '활성화' : '비활성화'}됨`
-    );
-    setSelected(new Set());
-    refetchAll();
   };
 
   const openEditModal = (product: Product) => {
     setEditingProduct(product);
+    setFormDirty(false);
     setFormOpen(true);
     setActionMenu(null);
   };
 
   const openCreateModal = () => {
     setEditingProduct(null);
+    setFormDirty(false);
     setFormOpen(true);
   };
 
-  const closeFormModal = () => {
+  // 저장 안 한 입력이 있으면 Esc·배경 클릭·취소로 닫을 때 한 번 묻는다
+  const [formDirty, setFormDirty] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const forceCloseFormModal = () => {
+    setConfirmDiscard(false);
+    setFormDirty(false);
     setFormOpen(false);
     setEditingProduct(null);
+  };
+  const closeFormModal = () => {
+    if (formDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    forceCloseFormModal();
   };
 
   return (
@@ -554,21 +595,18 @@ export default function ManageProductsPage() {
             }
           />
           {missingByChannel &&
-            (
-              [
-                ['missingCoupang', '쿠팡 없음', missingByChannel.coupang],
-                ['missingNaver', '네이버 없음', missingByChannel.naver],
-                ['missingDanawa', '다나와 없음', missingByChannel.danawa],
-              ] as const
-            ).map(([key, label, count]) => (
-              <OpsChip
-                key={key}
-                label={label}
-                count={count}
-                active={opsPreset === key}
-                onClick={() => setOpsPreset(opsPreset === key ? 'none' : key)}
-              />
-            ))}
+            channels.map((ch) => {
+              const key: OpsPreset = `missing:${ch.code}`;
+              return (
+                <OpsChip
+                  key={key}
+                  label={`${ch.name} 없음`}
+                  count={missingByChannel[ch.code] ?? 0}
+                  active={opsPreset === key}
+                  onClick={() => setOpsPreset(opsPreset === key ? 'none' : key)}
+                />
+              );
+            })}
           <OpsChip
             label="브랜드 미분류"
             count={opsCounts.noBrand}
@@ -600,7 +638,7 @@ export default function ManageProductsPage() {
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
             {selectingAll
-              ? '선택 중...'
+              ? '선택 중…'
               : `필터 결과 ${total.toLocaleString('ko-KR')}개 모두 선택`}
           </button>
           {selected.size > 0 && (
@@ -619,16 +657,20 @@ export default function ManageProductsPage() {
           </span>
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
               onClick={() => handleBulkAction('activate')}
-              className="min-h-9 px-3 py-1.5 text-xs bg-green-600 text-white rounded hover:bg-green-700"
+              disabled={pendingAction !== null}
+              className="min-h-9 px-3 py-1.5 text-xs bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
             >
-              활성화
+              {pendingAction === 'activate' ? '활성화 중…' : '활성화'}
             </button>
             <button
+              type="button"
               onClick={() => handleBulkAction('deactivate')}
-              className="min-h-9 px-3 py-1.5 text-xs bg-gray-500 text-white rounded hover:bg-gray-600"
+              disabled={pendingAction !== null}
+              className="min-h-9 px-3 py-1.5 text-xs bg-gray-500 text-white rounded hover:bg-gray-600 disabled:opacity-50"
             >
-              비활성화
+              {pendingAction === 'deactivate' ? '비활성화 중…' : '비활성화'}
             </button>
             <button
               onClick={() =>
@@ -660,9 +702,7 @@ export default function ManageProductsPage() {
             ))}
           </div>
         )}
-        {error && (
-          <div className="text-center py-12 text-red-500">오류: {error}</div>
-        )}
+        {error && <ListError message={error} onRetry={refetchAll} />}
         {!listLoading && !error && displayItems.length === 0 && (
           <div className="bg-white rounded-lg border border-gray-200 text-center py-12 text-gray-400">
             {counts.all === 0
@@ -679,6 +719,7 @@ export default function ManageProductsPage() {
                 <ProductCardMobile
                   key={product.id}
                   product={product}
+                  channels={channels}
                   isSelected={isSelected}
                   isExpanded={isExpanded}
                   onToggleSelect={() => toggleSelect(product.id)}
@@ -708,9 +749,7 @@ export default function ManageProductsPage() {
             ))}
           </div>
         )}
-        {error && (
-          <div className="text-center py-12 text-red-500">오류: {error}</div>
-        )}
+        {error && <ListError message={error} onRetry={refetchAll} />}
         {!listLoading && !error && displayItems.length === 0 && (
           <div className="text-center py-12 text-gray-400">
             {counts.all === 0
@@ -730,7 +769,9 @@ export default function ManageProductsPage() {
                     aria-label="전체 선택"
                   />
                 </th>
-                <th className="w-8 px-2 py-2"></th>
+                <th scope="col" className="w-8 px-2 py-2">
+                  <span className="sr-only">채널 URL 펼치기</span>
+                </th>
                 <SortableHeader
                   label="상품명"
                   active={sortKey === 'name'}
@@ -754,7 +795,9 @@ export default function ManageProductsPage() {
                   onClick={() => handleSort('created')}
                   align="center"
                 />
-                <th className="w-12"></th>
+                <th scope="col" className="w-12">
+                  <span className="sr-only">작업</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -765,6 +808,7 @@ export default function ManageProductsPage() {
                   <ProductRow
                     key={product.id}
                     product={product}
+                    channels={channels}
                     isExpanded={isExpanded}
                     isSelected={isSelected}
                     onToggleExpand={() => toggleExpand(product.id)}
@@ -831,7 +875,38 @@ export default function ManageProductsPage() {
           initialData={editingProduct || undefined}
           onSubmit={editingProduct ? handleUpdate : handleCreate}
           onCancel={closeFormModal}
+          onDirtyChange={setFormDirty}
         />
+      </Modal>
+
+      {/* 저장 안 한 입력 버리기 확인 */}
+      <Modal
+        open={confirmDiscard}
+        onClose={() => setConfirmDiscard(false)}
+        title="저장하지 않고 닫을까요?"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-700">
+            입력한 내용이 저장되지 않았습니다. 닫으면 변경 사항이 사라집니다.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmDiscard(false)}
+              className="min-h-9 px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
+            >
+              계속 입력
+            </button>
+            <button
+              type="button"
+              onClick={forceCloseFormModal}
+              className="min-h-9 px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700"
+            >
+              변경 사항 버리기
+            </button>
+          </div>
+        </div>
       </Modal>
 
       {/* CSV 가져오기 모달 */}
@@ -858,16 +933,20 @@ export default function ManageProductsPage() {
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <button
+              type="button"
               onClick={() => setConfirmDelete(null)}
-              className="px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
+              disabled={pendingAction === 'delete'}
+              className="px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50 disabled:opacity-50"
             >
               취소
             </button>
             <button
+              type="button"
               onClick={() => confirmDelete && handleDelete(confirmDelete.ids)}
-              className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700"
+              disabled={pendingAction !== null}
+              className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
             >
-              영구 삭제
+              {pendingAction === 'delete' ? '삭제 중…' : '영구 삭제'}
             </button>
           </div>
         </div>
@@ -970,8 +1049,24 @@ function SortableHeader({
   );
 }
 
+function ListError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="py-12 text-center">
+      <p className="text-red-600">상품 목록을 불러오지 못했습니다: {message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-3 min-h-9 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+      >
+        다시 불러오기
+      </button>
+    </div>
+  );
+}
+
 interface ProductRowProps {
   product: Product;
+  channels: ChannelInfo[];
   isExpanded: boolean;
   isSelected: boolean;
   onToggleExpand: () => void;
@@ -986,6 +1081,7 @@ interface ProductRowProps {
 
 function ProductRow({
   product,
+  channels,
   isExpanded,
   isSelected,
   onToggleExpand,
@@ -1021,10 +1117,10 @@ function ProductRow({
               onToggleExpand();
             }}
             aria-expanded={isExpanded}
-            aria-label={isExpanded ? '채널 URL 닫기' : '채널 URL 펼치기'}
-            className="text-gray-400 hover:text-blue-600 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+            aria-label={`${product.name} 채널 URL ${isExpanded ? '닫기' : '펼치기'}`}
+            className="w-7 h-7 inline-flex items-center justify-center text-gray-400 hover:text-blue-600 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
           >
-            {isExpanded ? '▼' : '▶'}
+            <span aria-hidden="true">{isExpanded ? '▼' : '▶'}</span>
           </button>
         </td>
         <td
@@ -1034,7 +1130,10 @@ function ProductRow({
           <div className="flex flex-col">
             <div className="flex items-center gap-1.5 flex-wrap">
               {product.brand_name && (
-                <span className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
+                <span
+                  className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5"
+                  translate="no"
+                >
                   {product.brand_name}
                 </span>
               )}
@@ -1048,13 +1147,7 @@ function ProductRow({
           </div>
         </td>
         <td className="px-3 py-2 text-center" onClick={onToggleExpand}>
-          <ChannelBadges
-            urls={{
-              coupang: product.coupang_url,
-              naver: product.naver_url,
-              danawa: product.danawa_url,
-            }}
-          />
+          <ChannelBadges urls={product.channel_urls} channels={channels} />
         </td>
         <td className="px-3 py-2 text-center" onClick={onToggleExpand}>
           <span
@@ -1067,17 +1160,20 @@ function ProductRow({
             {product.is_active ? '활성' : '비활성'}
           </span>
         </td>
-        <td className="px-3 py-2 text-center text-xs text-gray-500" onClick={onToggleExpand}>
-          {new Date(product.created_at).toLocaleDateString('ko-KR')}
+        <td className="px-3 py-2 text-center text-xs text-gray-500 tabular-nums" onClick={onToggleExpand}>
+          {dateKeyKST(new Date(product.created_at))}
         </td>
         <td className="px-2 py-2 relative">
           <button
             type="button"
             onClick={onActionMenuToggle}
-            className="px-2 py-1 text-gray-500 hover:bg-gray-100 rounded"
-            aria-label="작업 메뉴"
+            data-menu-trigger={product.id}
+            className="w-8 h-8 inline-flex items-center justify-center text-gray-500 hover:bg-gray-100 rounded"
+            aria-label={`${product.name} 작업 메뉴`}
+            aria-haspopup="true"
+            aria-expanded={actionMenuOpen}
           >
-            ⋯
+            <span aria-hidden="true">⋯</span>
           </button>
           {actionMenuOpen && (
             <div
@@ -1085,23 +1181,27 @@ function ProductRow({
               onClick={(e) => e.stopPropagation()}
             >
               <button
+                type="button"
                 onClick={onEdit}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 text-gray-700"
               >
-                ✏ 수정
+                <span aria-hidden="true">✏ </span>수정
               </button>
               <button
+                type="button"
                 onClick={onToggleActive}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 text-gray-700"
               >
-                {product.is_active ? '🚫 비활성화' : '✅ 활성화'}
+                <span aria-hidden="true">{product.is_active ? '🚫 ' : '✅ '}</span>
+                {product.is_active ? '비활성화' : '활성화'}
               </button>
               <div className="border-t border-gray-100 my-1" />
               <button
+                type="button"
                 onClick={onDelete}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-red-50 text-red-600"
               >
-                🗑 삭제
+                <span aria-hidden="true">🗑 </span>삭제
               </button>
             </div>
           )}
@@ -1110,9 +1210,10 @@ function ProductRow({
       {isExpanded && (
         <tr className="bg-gray-50/60 border-b border-gray-100">
           <td colSpan={7} className="px-4 py-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-              {CHANNELS.map((ch) => {
-                const url = product[`${ch}_url` as const];
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 text-xs">
+              {channels.map((c) => {
+                const ch = c.code;
+                const url = product.channel_urls[ch];
                 return (
                   <div
                     key={ch}
@@ -1120,10 +1221,10 @@ function ProductRow({
                   >
                     <span
                       className="inline-block w-2 h-2 rounded-full flex-shrink-0"
-                      style={{ backgroundColor: CHANNEL_COLORS[ch] }}
+                      style={{ backgroundColor: channelColor(channels, ch) }}
                     />
-                    <span className="text-gray-500 w-12 flex-shrink-0">
-                      {CHANNEL_LABELS[ch]}
+                    <span className="text-gray-500 w-14 flex-shrink-0 truncate" title={c.name}>
+                      {c.name}
                     </span>
                     {url ? (
                       <a
@@ -1140,6 +1241,7 @@ function ProductRow({
                         productId={product.id}
                         productName={product.name}
                         channel={ch}
+                        channelName={c.name}
                         onSaved={onUrlSaved}
                       />
                     )}
@@ -1156,6 +1258,7 @@ function ProductRow({
 
 interface ProductCardMobileProps {
   product: Product;
+  channels: ChannelInfo[];
   isSelected: boolean;
   isExpanded: boolean;
   onToggleSelect: () => void;
@@ -1168,6 +1271,7 @@ interface ProductCardMobileProps {
 
 function ProductCardMobile({
   product,
+  channels,
   isSelected,
   isExpanded,
   onToggleSelect,
@@ -1195,12 +1299,16 @@ function ProductCardMobile({
           <button
             type="button"
             onClick={onToggleExpand}
+            aria-expanded={isExpanded}
             className="flex-1 text-left min-w-0"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap flex-1">
                 {product.brand_name && (
-                  <span className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
+                  <span
+                    className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5"
+                    translate="no"
+                  >
                     {product.brand_name}
                   </span>
                 )}
@@ -1208,7 +1316,7 @@ function ProductCardMobile({
                   {product.name}
                 </span>
               </div>
-              <span className="text-gray-400 text-xs shrink-0">
+              <span className="text-gray-400 text-xs shrink-0" aria-hidden="true">
                 {isExpanded ? '▼' : '▶'}
               </span>
             </div>
@@ -1218,13 +1326,7 @@ function ProductCardMobile({
               </div>
             )}
             <div className="mt-1.5 flex items-center gap-2 text-xs text-gray-500">
-              <ChannelBadges
-                urls={{
-                  coupang: product.coupang_url,
-                  naver: product.naver_url,
-                  danawa: product.danawa_url,
-                }}
-              />
+              <ChannelBadges urls={product.channel_urls} channels={channels} />
               <span
                 className={`inline-block px-1.5 py-0.5 text-[11px] rounded-full ${
                   product.is_active
@@ -1234,8 +1336,8 @@ function ProductCardMobile({
               >
                 {product.is_active ? '활성' : '비활성'}
               </span>
-              <span className="text-[11px]">
-                {new Date(product.created_at).toLocaleDateString('ko-KR')}
+              <span className="text-[11px] tabular-nums">
+                {dateKeyKST(new Date(product.created_at))}
               </span>
             </div>
           </button>
@@ -1243,8 +1345,9 @@ function ProductCardMobile({
 
         {isExpanded && (
           <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
-            {CHANNELS.map((ch) => {
-              const url = product[`${ch}_url` as const];
+            {channels.map((c) => {
+              const ch = c.code;
+              const url = product.channel_urls[ch];
               return (
                 <div
                   key={ch}
@@ -1252,10 +1355,10 @@ function ProductCardMobile({
                 >
                   <span
                     className="inline-block w-2 h-2 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: CHANNEL_COLORS[ch] }}
+                    style={{ backgroundColor: channelColor(channels, ch) }}
                   />
-                  <span className="text-gray-500 w-10 shrink-0">
-                    {CHANNEL_LABELS[ch]}
+                  <span className="text-gray-500 w-12 shrink-0 truncate" title={c.name}>
+                    {c.name}
                   </span>
                   {url ? (
                     <a
@@ -1272,6 +1375,7 @@ function ProductCardMobile({
                       productId={product.id}
                       productName={product.name}
                       channel={ch}
+                      channelName={c.name}
                       onSaved={onUrlSaved}
                     />
                   )}

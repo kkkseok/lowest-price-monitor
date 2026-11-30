@@ -1,14 +1,11 @@
 import type {
   Channel,
   ChannelPrice,
+  DashboardFilterCounts,
+  DashboardFilterKey,
   DashboardSortKey,
-  PanelEntry,
-  PanelGroups,
   PriceWithChange,
-  SummaryStats,
 } from '@/types/database';
-
-export type { SummaryStats } from '@/types/database';
 
 /**
  * 변동률 계산 — 어제 가격이 없거나 0이면 null.
@@ -22,113 +19,141 @@ export function changePercent(price: ChannelPrice): number | null {
   return (price.change / yesterday) * 100;
 }
 
-/** 상품의 채널 중 가격이 0보다 큰 것만 */
-export function activePrices(item: PriceWithChange): ChannelPrice[] {
-  return item.prices.filter((p) => p.price > 0);
-}
-
-/** 상품의 최저가 채널 (없으면 null) */
-export function cheapestChannel(item: PriceWithChange): ChannelPrice | null {
-  const valid = activePrices(item);
-  if (valid.length === 0) return null;
-  return valid.reduce((min, curr) => (curr.price < min.price ? curr : min));
-}
-
-/**
- * 현재가가 하나도 없을 때 표시할 "마지막으로 알려진 최저가" (표시 전용).
- * 현재가가 하나라도 있으면 null — 오래된 값이 현재 최저가와 섞여 비교되지 않게 한다.
- */
-export function lastKnownCheapest(
-  item: PriceWithChange
-): { channel: Channel; price: number; store_name: string | null; date: string } | null {
-  if (activePrices(item).length > 0) return null;
-  let best: { channel: Channel; price: number; store_name: string | null; date: string } | null =
-    null;
-  for (const p of item.prices) {
-    const lk = p.last_known;
-    if (!lk) continue;
-    if (!best || lk.price < best.price) {
-      best = { channel: p.channel, price: lk.price, store_name: lk.store_name, date: lk.date };
-    }
-  }
-  return best;
-}
-
 /** 'YYYY-MM-DD' → 'M/D' */
 export function shortDate(dateKey: string): string {
   const [, m, d] = dateKey.split('-');
   return m && d ? `${Number(m)}/${Number(d)}` : dateKey;
 }
 
-/** 상품의 최고가 채널 (없으면 null) */
-export function maxPrice(item: PriceWithChange): number | null {
-  const valid = activePrices(item);
-  if (valid.length === 0) return null;
-  return Math.max(...valid.map((p) => p.price));
+export function channelPrice(item: PriceWithChange, channel: Channel | null): ChannelPrice | null {
+  if (!channel) return null;
+  return item.prices.find((p) => p.channel === channel) ?? null;
 }
 
-/** 어제 대비 변동이 있는 채널이 하나라도 있는가 */
+/**
+ * 셀에 보여줄 가격 — "가격은 항상 보여준다". 오늘·어제 값이 없으면 마지막 수집가(날짜 표시 대상).
+ * stale=true면 화면에서 날짜를 함께 표시해야 한다.
+ */
+export function shownPrice(cp: ChannelPrice | null): { price: number; stale: boolean; date?: string } | null {
+  if (!cp) return null;
+  if (cp.price > 0) return { price: cp.price, stale: false };
+  if (cp.last_known) return { price: cp.last_known.price, stale: true, date: cp.last_known.date };
+  return null;
+}
+
+/** 비교 기준가 — 기준 채널(쿠팡)의 보이는 가격. 품절·실패여도 마지막 가격이 있으면 기준으로 쓴다 */
+export function baselineShown(item: PriceWithChange, baseline: Channel | null) {
+  return shownPrice(channelPrice(item, baseline));
+}
+
+/**
+ * 화면에 보이는 두 가격의 차이 (채널 − 기준). diff < 0 이면 기준(쿠팡)보다 싸다.
+ * 어느 한쪽이라도 지난 가격이면 stale=true — 날짜가 다른 가격끼리의 차이라 화면에서 흐리게 표시한다.
+ */
+export function vsBaseline(
+  cp: ChannelPrice | null,
+  base: { price: number; stale: boolean } | null
+): { diff: number; pct: number; stale: boolean } | null {
+  const own = shownPrice(cp);
+  if (!own || !base || base.price <= 0) return null;
+  const diff = own.price - base.price;
+  return { diff, pct: (diff / base.price) * 100, stale: own.stale || base.stale };
+}
+
+/** 이 비율 이상 쿠팡과 차이 나면 화면에서 굵게 — 훑어볼 때 눈에 걸리도록 */
+export const GAP_ALERT_PCT = 10;
+/**
+ * 이 비율 이상이면 가격 차이라기보다 다른 구성(수량·묶음)의 페이지가 등록됐을 가능성이 크다
+ * (실측: x18개 상품의 네이버 URL이 단품 카탈로그라 −94%). 수집 이상치 판정(±50%)과 같은 폭.
+ */
+export const GAP_SUSPECT_PCT = 50;
+
+/**
+ * 쿠팡과 가장 크게 벌어진 채널의 차이(%, 절댓값). 같은 날짜끼리의 비교를 우선하고,
+ * 현재가 비교가 하나도 없을 때만 지난 가격 차이를 쓴다. 비교할 채널이 없으면 null.
+ */
+export function maxBaselineGapPct(item: PriceWithChange, baseline: Channel | null): number | null {
+  const base = baselineShown(item, baseline);
+  if (!base) return null;
+  let fresh: number | null = null;
+  let stale: number | null = null;
+  for (const p of item.prices) {
+    if (p.channel === baseline) continue;
+    const cmp = vsBaseline(p, base);
+    if (!cmp) continue;
+    const abs = Math.abs(cmp.pct);
+    if (cmp.stale) stale = stale === null ? abs : Math.max(stale, abs);
+    else fresh = fresh === null ? abs : Math.max(fresh, abs);
+  }
+  return fresh ?? stale;
+}
+
 export function hasAnyChange(item: PriceWithChange): boolean {
   return item.prices.some((p) => p.change !== null && p.change !== 0);
 }
 
-/** 상품 단위 변동률 — 최저가 채널 기준 (없으면 null) */
-export function productChangePercent(item: PriceWithChange): number | null {
-  const cheapest = cheapestChannel(item);
-  if (!cheapest) return null;
-  return changePercent(cheapest);
-}
-
-/** 5% 이상 하락한 채널이 있는가 */
-export function hasBigDrop(item: PriceWithChange, thresholdPct = 5): boolean {
-  return item.prices.some((p) => {
-    const pct = changePercent(p);
-    return pct !== null && pct <= -thresholdPct;
-  });
-}
-
-/** 수집 실패 경고가 하나라도 있는가 */
-export function hasFailure(item: PriceWithChange): boolean {
-  return !!item.warnings && item.warnings.length > 0;
-}
-
 export function hasAnyUrl(item: PriceWithChange): boolean {
-  return !!item.urls.coupang || !!item.urls.naver || !!item.urls.danawa;
+  return Object.values(item.urls).some(Boolean);
 }
 
-/** URL이 하나도 없거나 모든 채널 가격이 0 — ActionPanels의 'URL 누락 / 미수집'과 동일 조건 */
-export function hasMissing(item: PriceWithChange): boolean {
-  const noPrice = item.prices.every((p) => p.price <= 0);
-  return !hasAnyUrl(item) || noPrice;
+export function matchesFilter(
+  item: PriceWithChange,
+  filter: DashboardFilterKey,
+  baseline: Channel | null
+): boolean {
+  switch (filter) {
+    case 'soldOut':
+      return item.prices.some((p) => p.status === 'sold_out');
+    case 'failed':
+      return item.prices.some((p) => p.status === 'failed');
+    case 'changed':
+      return hasAnyChange(item);
+    case 'suspect': {
+      const base = baselineShown(item, baseline);
+      return item.prices.some((p) => {
+        if (p.channel === baseline) return false;
+        const cmp = vsBaseline(p, base);
+        return !!cmp && Math.abs(cmp.pct) >= GAP_SUSPECT_PCT;
+      });
+    }
+    case 'noBaseline':
+      return baselineShown(item, baseline) === null;
+    default:
+      return true;
+  }
 }
 
-/** 가격 하락 (1% 이상) — ActionPanels '가격 하락 Top'과 동일 조건 */
-export function hasDrop(item: PriceWithChange, thresholdPct = 1): boolean {
-  const pct = productChangePercent(item);
-  return pct !== null && pct <= -thresholdPct;
-}
+const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed', 'suspect', 'noBaseline'];
 
-/** 가격 급등 (1% 이상) — ActionPanels '가격 급등 Top'과 동일 조건 */
-export function hasRise(item: PriceWithChange, thresholdPct = 1): boolean {
-  const pct = productChangePercent(item);
-  return pct !== null && pct >= thresholdPct;
+export function computeFilterCounts(
+  items: PriceWithChange[],
+  baseline: Channel | null
+): DashboardFilterCounts {
+  const counts = Object.fromEntries(FILTER_KEYS.map((k) => [k, 0])) as DashboardFilterCounts;
+  for (const item of items) {
+    for (const k of FILTER_KEYS) if (matchesFilter(item, k, baseline)) counts[k]++;
+  }
+  return counts;
 }
 
 /**
- * 목록 정렬 (제자리 정렬 아님 — 새 배열 반환). 값이 없는 상품은 방향과 무관하게 항상 뒤로.
- * 'default'는 입력 순서(서버의 등록 최신순)를 그대로 둔다.
+ * 목록 정렬 (새 배열 반환). 값이 없는 상품은 방향과 무관하게 항상 뒤로.
+ * 'default'는 입력 순서(서버의 등록 최신순)를 그대로 둔다. 가격·변동은 모두 기준 채널 기준.
  */
-export function sortItems(items: PriceWithChange[], key: DashboardSortKey): PriceWithChange[] {
+export function sortItems(
+  items: PriceWithChange[],
+  key: DashboardSortKey,
+  baseline: Channel | null
+): PriceWithChange[] {
   if (key === 'default') return items;
   const value = (item: PriceWithChange): number | string | null => {
     if (key === 'name') return item.product_name;
-    // 화면에 보이는 가격 기준 — 현재가가 없으면 카드에 표시되는 마지막 수집가로 정렬
-    if (key === 'price_asc' || key === 'price_desc') {
-      return cheapestChannel(item)?.price ?? lastKnownCheapest(item)?.price ?? null;
-    }
-    return productChangePercent(item);
+    if (key === 'spread') return maxBaselineGapPct(item, baseline);
+    if (key === 'price_asc' || key === 'price_desc') return baselineShown(item, baseline)?.price ?? null;
+    const cp = channelPrice(item, baseline);
+    return cp ? changePercent(cp) : null;
   };
-  const desc = key === 'price_desc' || key === 'rise';
+  const desc = key === 'price_desc' || key === 'rise' || key === 'spread';
   return [...items].sort((a, b) => {
     const va = value(a);
     const vb = value(b);
@@ -139,66 +164,4 @@ export function sortItems(items: PriceWithChange[], key: DashboardSortKey): Pric
     const diff = (va as number) - (vb as number);
     return desc ? -diff : diff;
   });
-}
-
-export function computeSummary(items: PriceWithChange[]): SummaryStats {
-  const totalProducts = items.length;
-  const changedProducts = items.filter(hasAnyChange).length;
-
-  const pcts = items
-    .map(productChangePercent)
-    .filter((p): p is number => p !== null);
-  const averageChangePct =
-    pcts.length > 0 ? pcts.reduce((sum, v) => sum + v, 0) / pcts.length : null;
-
-  const failedChannels = items.reduce(
-    (acc, item) => acc + (item.warnings?.length ?? 0),
-    0
-  );
-
-  return { totalProducts, changedProducts, averageChangePct, failedChannels };
-}
-
-/**
- * ActionPanels 4-패널 그룹핑 — Top N + 전체 카운트.
- * 원래 ActionPanels 컴포넌트 내부 useMemo였으나, 서버 페이지네이션 전환으로
- * "전체 상품 기준" 집계를 서버(api/dashboard)가 계산해야 해서 공용 모듈로 이동.
- */
-export function computePanelGroups(
-  items: PriceWithChange[],
-  topN: number = 5
-): PanelGroups {
-  const drops: PanelEntry[] = [];
-  const rises: PanelEntry[] = [];
-  const failed: PriceWithChange[] = [];
-  const missing: PriceWithChange[] = [];
-
-  for (const item of items) {
-    const pct = productChangePercent(item);
-    if (pct !== null && pct <= -1) drops.push({ item, pct });
-    if (pct !== null && pct >= 1) rises.push({ item, pct });
-    if (hasFailure(item)) failed.push(item);
-    if (hasMissing(item)) missing.push(item);
-  }
-
-  const missingNoUrl = missing.filter((i) => !hasAnyUrl(i)).length;
-
-  drops.sort((a, b) => a.pct - b.pct); // 가장 큰 하락 먼저 (음수 작은 값)
-  rises.sort((a, b) => b.pct - a.pct);
-  failed.sort((a, b) => (b.warnings?.length ?? 0) - (a.warnings?.length ?? 0));
-
-  return {
-    drops: drops.slice(0, topN),
-    rises: rises.slice(0, topN),
-    failed: failed.slice(0, topN),
-    missing: missing.slice(0, topN),
-    counts: {
-      drops: drops.length,
-      rises: rises.length,
-      failed: failed.length,
-      missing: missing.length,
-      missing_no_url: missingNoUrl,
-      missing_not_collected: missing.length - missingNoUrl,
-    },
-  };
 }

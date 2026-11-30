@@ -63,3 +63,6 @@ debug-*.html
 debug-*.ts
 *-debug.html
 *-debug.mjs
+
+# 로컬 크롤러 수집 로그 (scripts/register-local-collect-task.ps1)
+/logs/

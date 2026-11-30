@@ -8,26 +8,23 @@ import {
   stringSetCodec,
   enumCodec,
 } from '@/hooks/useUrlState';
-import PriceTable from '@/components/PriceTable';
-import PriceCardList from '@/components/PriceCardList';
-import SummaryCards from '@/components/SummaryCards';
-import ActionPanels from '@/components/ActionPanels';
+import ComparisonTable from '@/components/ComparisonTable';
+import ComparisonCardList from '@/components/ComparisonCardList';
+import DashboardFilterCards from '@/components/DashboardFilterCards';
 import ActiveFilterChips from '@/components/ActiveFilterChips';
 import SearchInput from '@/components/SearchInput';
-import FilterChips, { type ChangeFilter } from '@/components/FilterChips';
 import BrandFilter, { UNCATEGORIZED_BRAND_ID } from '@/components/BrandFilter';
-import ViewToggle, { type ViewMode } from '@/components/ViewToggle';
-import SortSelect from '@/components/SortSelect';
+import SortSelect, { sortLabels } from '@/components/SortSelect';
 import Pagination from '@/components/Pagination';
 import { saveDashboardContext } from '@/lib/dashboard-nav';
 import { exportSnapshotToExcel } from '@/lib/export';
 import { DashboardSkeleton } from '@/components/Skeleton';
 import { useToast } from '@/components/Toast';
-import { classifyHealth } from '@/lib/collection-health';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import Modal from '@/components/Modal';
 import type {
   Brand,
+  DashboardFilterKey,
   DashboardResponse,
   DashboardSortKey,
   ProductIdsResponse,
@@ -35,14 +32,12 @@ import type {
 import { buildDashboardParams } from '@/hooks/useDashboard';
 
 // useUrlState용 안정 codec 참조 — 모듈 레벨로 빼두면 useEffect deps가 흔들리지 않음
-// drops/rises/missing 은 ActionPanels 카드 클릭으로 진입하는 숨은 필터 — codec에는 포함해 URL 양방향 동기화
-const FILTER_CODEC = enumCodec<ChangeFilter>(
-  ['all', 'changed', 'bigDrop', 'failed', 'drops', 'rises', 'missing'],
+const FILTER_CODEC = enumCodec<DashboardFilterKey>(
+  ['all', 'soldOut', 'failed', 'changed', 'suspect', 'noBaseline'],
   'all'
 );
-const VIEW_CODEC = enumCodec<ViewMode>(['card', 'table'], 'card');
 const SORT_CODEC = enumCodec<DashboardSortKey>(
-  ['default', 'drop', 'rise', 'price_asc', 'price_desc', 'name'],
+  ['default', 'spread', 'drop', 'rise', 'price_asc', 'price_desc', 'name'],
   'default'
 );
 const PAGE_CODEC = {
@@ -93,7 +88,7 @@ function formatRelative(iso: string | null): { relative: string; absolute: strin
 
 export default function Home() {
   const [search, setSearchRaw] = useUrlState('q', '', stringCodec);
-  const [filter, setFilterRaw] = useUrlState<ChangeFilter>(
+  const [filter, setFilterRaw] = useUrlState<DashboardFilterKey>(
     'filter',
     'all',
     FILTER_CODEC
@@ -103,7 +98,6 @@ export default function Home() {
     new Set<string>(),
     stringSetCodec
   );
-  const [view, setView] = useUrlState<ViewMode>('view', 'card', VIEW_CODEC);
   const [page, setPage] = useUrlState('page', 1, PAGE_CODEC);
   const [sort, setSortRaw] = useUrlState<DashboardSortKey>('sort', 'default', SORT_CODEC);
   const setSort = useCallback(
@@ -123,7 +117,7 @@ export default function Home() {
     [setSearchRaw, setPage]
   );
   const setFilter = useCallback(
-    (next: ChangeFilter) => {
+    (next: DashboardFilterKey) => {
       setFilterRaw(next);
       setPage(1);
     },
@@ -142,9 +136,9 @@ export default function Home() {
     items,
     sparklines: sparklineMap,
     total,
-    summary,
-    filterCounts,
-    panel,
+    channels,
+    baseline,
+    counts: filterCounts,
     brandCounts,
     lastCollectedAt,
     loading,
@@ -297,12 +291,12 @@ export default function Home() {
     switch (collectStatus.status) {
       case 'pending':
         return progressTotal > 0
-          ? `수집 대기 중... (${progressDone}/${progressTotal} 상품)`
-          : '수집 대기 중... GitHub Actions 시작을 기다리는 중';
+          ? `수집 대기 중… (${progressDone}/${progressTotal} 상품)`
+          : '수집 대기 중… GitHub Actions 시작을 기다리는 중';
       case 'running':
         return progressTotal > 0
-          ? `수집 진행 중... ${progressDone} / ${progressTotal} 상품 완료`
-          : '수집 진행 중...';
+          ? `수집 진행 중… ${progressDone} / ${progressTotal} 상품 완료`
+          : '수집 진행 중…';
       case 'completed':
         return `수집 완료: ${collectStatus.result_success ?? 0}건 성공, ${collectStatus.result_failed ?? 0}건 실패`;
       case 'failed':
@@ -375,12 +369,7 @@ export default function Home() {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const listTopRef = useRef<HTMLDivElement>(null);
-
-  const collectionStale = useMemo(() => {
-    if (!lastCollectedAt) return true;
-    const hours = Math.floor((Date.now() - Date.parse(lastCollectedAt)) / 3_600_000);
-    return classifyHealth(hours) !== 'ok';
-  }, [lastCollectedAt]);
+  const baseName = channels.find((c) => c.code === baseline)?.name ?? '기준';
 
   // 검색/변동필터/브랜드 중 하나라도 적용돼 부분집합을 보고 있는지
   const isFiltered =
@@ -446,8 +435,15 @@ export default function Home() {
     }
   }, [isActive, search, brandIdsArr, filter, toast, pollStatus]);
 
-  // 필터 칩 카운트 — 서버가 검색+브랜드 적용 후 전체 기준으로 계산
-  const counts = filterCounts ?? { all: 0, changed: 0, bigDrop: 0, failed: 0 };
+  // 필터 카운트 — 서버가 검색+브랜드 적용 후 전체 기준으로 계산
+  const counts = filterCounts ?? {
+    all: 0,
+    soldOut: 0,
+    failed: 0,
+    changed: 0,
+    suspect: 0,
+    noBaseline: 0,
+  };
 
   // 엑셀 스냅샷 — 필터 결과 전체를 별도 요청 (페이지 슬라이스가 아닌 전량)
   const [exporting, setExporting] = useState(false);
@@ -471,7 +467,7 @@ export default function Home() {
       }
       const body = (await res.json()) as DashboardResponse;
       const today = new Date().toISOString().split('T')[0];
-      await exportSnapshotToExcel(body.items, `현재최저가_${today}`);
+      await exportSnapshotToExcel(body.items, body.channels, body.baseline, `가격비교_${today}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '내보내기 실패');
     } finally {
@@ -493,19 +489,25 @@ export default function Home() {
         onRemove: () => setSearch(''),
       });
     if (filter !== 'all') {
-      const labels: Record<ChangeFilter, string> = {
+      const labels: Record<DashboardFilterKey, string> = {
         all: '전체',
-        changed: '가격 변동',
-        bigDrop: '5% 이상 하락',
+        soldOut: '품절 채널 있음',
         failed: '수집 실패',
-        drops: '가격 하락',
-        rises: '가격 급등',
-        missing: 'URL 누락 / 미수집',
+        changed: '가격 변동',
+        suspect: 'URL 확인 필요',
+        noBaseline: `${baseName}가 없음`,
       };
       items.push({
         label: labels[filter],
         tone: 'filter',
         onRemove: () => setFilter('all'),
+      });
+    }
+    if (sort !== 'default') {
+      items.push({
+        label: `정렬: ${sortLabels(baseName)[sort]}`,
+        tone: 'filter',
+        onRemove: () => setSort('default'),
       });
     }
     if (brandSelection.size > 0) {
@@ -529,18 +531,22 @@ export default function Home() {
   }, [
     search,
     filter,
+    sort,
+    baseName,
     brandSelection,
     brands,
     setSearch,
     setFilter,
+    setSort,
     setBrandSelection,
   ]);
 
   const clearAllFilters = useCallback(() => {
     setSearch('');
     setFilter('all');
+    setSort('default');
     setBrandSelection(new Set());
-  }, [setSearch, setFilter, setBrandSelection]);
+  }, [setSearch, setFilter, setSort, setBrandSelection]);
 
   // 수집을 막을 것이 확실한 원인 — 확인 단계에서 미리 알려 헛클릭과 실패 토스트를 줄인다
   const blockingCauses = (health?.causes ?? []).filter(
@@ -561,8 +567,8 @@ export default function Home() {
               {confirmCollect.kind === 'all' ? (
                 <>
                   <strong>활성 상품 전체</strong>
-                  {!isFiltered && summary
-                    ? ` (${summary.totalProducts.toLocaleString('ko-KR')}개)`
+                  {!isFiltered && filterCounts
+                    ? ` (${filterCounts.all.toLocaleString('ko-KR')}개)`
                     : ''}
                   를 GitHub Actions에서 수집합니다.
                 </>
@@ -574,7 +580,8 @@ export default function Home() {
               )}
             </p>
             <p className="text-gray-500">
-              채널 호출마다 Bright Data 사용량이 발생하고, 상품 수에 따라 끝나기까지 시간이 걸립니다.
+              Bright Data를 쓰는 채널({baseName} 등)은 호출마다 사용량이 발생하고, 상품 수에
+              따라 끝나기까지 시간이 걸립니다. 자체 크롤러 채널은 로컬 수집에서 따로 돕니다.
               진행률은 이 화면 상단에 표시됩니다.
             </p>
             {blockingCauses.length > 0 && (
@@ -614,7 +621,9 @@ export default function Home() {
 
       <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl sm:text-2xl font-bold text-gray-900">현재 최저가 요약</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
+            가격 비교 <span className="text-base font-medium text-gray-500">· {baseName} 기준</span>
+          </h1>
           {(() => {
             const fmt = formatRelative(lastCollectedAt);
             return fmt ? (
@@ -633,7 +642,7 @@ export default function Home() {
             disabled={collecting || isActive}
             className="flex-1 sm:flex-none min-h-9 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 text-sm"
           >
-            {collecting ? '요청 중...' : isActive ? '수집 중...' : '즉시 수집'}
+            {collecting ? '요청 중…' : isActive ? '수집 중…' : '즉시 수집'}
           </button>
           <button
             onClick={handleExportSnapshot}
@@ -641,46 +650,63 @@ export default function Home() {
             title="지금 화면의 검색·필터·정렬 결과를 현재가 기준으로 내려받습니다. 기간별 이력은 '이력 내보내기' 메뉴에서."
             className="flex-1 sm:flex-none min-h-9 px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 text-sm"
           >
-            {exporting ? '내보내는 중...' : '현재가 Excel'}
+            {exporting ? '내보내는 중…' : '현재가 Excel'}
           </button>
         </div>
       </div>
 
-      {collectStatus && collectStatus.status !== 'idle' && (
-        <div
-          className={`mb-4 p-3 rounded-lg border text-sm ${
-            collectStatus.status === 'completed'
-              ? 'bg-green-50 border-green-200 text-green-700'
-              : collectStatus.status === 'failed'
-                ? 'bg-red-50 border-red-200 text-red-700'
-                : 'bg-blue-50 border-blue-200 text-blue-700'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {isActive && (
-                <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      {/* 수집 진행·완료는 비동기로 바뀌는 안내 — 영역을 항상 두고 내용만 바꿔야 스크린리더가 읽는다 */}
+      <div role="status" aria-live="polite">
+        {collectStatus && collectStatus.status !== 'idle' && (
+          <div
+            className={`mb-4 p-3 rounded-lg border text-sm ${
+              collectStatus.status === 'completed'
+                ? 'bg-green-50 border-green-200 text-green-700'
+                : collectStatus.status === 'failed'
+                  ? 'bg-red-50 border-red-200 text-red-700'
+                  : 'bg-blue-50 border-blue-200 text-blue-700'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {isActive && (
+                  <div
+                    className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{statusMessage()}</span>
+              </div>
+              {isActive && progressTotal > 0 && (
+                <span className="text-xs text-blue-600 font-medium tabular-nums">{progressPct}%</span>
               )}
-              <span>{statusMessage()}</span>
             </div>
             {isActive && progressTotal > 0 && (
-              <span className="text-xs text-blue-600 font-medium">{progressPct}%</span>
+              <div className="mt-2 w-full bg-blue-100 rounded-full h-1.5 overflow-hidden" aria-hidden="true">
+                <div
+                  className="bg-blue-500 h-1.5 transition-[width] duration-500"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
             )}
           </div>
-          {isActive && progressTotal > 0 && (
-            <div className="mt-2 w-full bg-blue-100 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-blue-500 h-1.5 transition-all duration-500"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       {loading && <DashboardSkeleton />}
 
-      {error && <div className="text-center py-12 text-red-500">오류: {error}</div>}
+      {error && (
+        <div role="alert" className="mx-auto max-w-md py-12 text-center">
+          <p className="text-red-600">대시보드를 불러오지 못했습니다: {error}</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="mt-3 min-h-9 rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          >
+            다시 불러오기
+          </button>
+        </div>
+      )}
 
       {!loading && !error && !isFiltered && total === 0 && (
         <div className="text-center py-12 text-gray-400">
@@ -688,35 +714,26 @@ export default function Home() {
         </div>
       )}
 
-      {!loading && !error && summary && panel && (isFiltered || total > 0) && (
+      {!loading && !error && filterCounts && (isFiltered || total > 0) && (
         <>
-          <SummaryCards
-            stats={summary}
-            collectionStale={collectionStale}
-            isFiltered={search.trim() !== '' || brandSelection.size > 0}
-          />
+          {!baseline && (
+            <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              비교 기준 채널이 지정되지 않았습니다. channels 테이블에서 기준 채널(is_baseline)을 하나
+              지정해야 채널별 가격 차이가 표시됩니다.
+            </div>
+          )}
 
-          {/* 상품 행은 상세로 이동(ActionPanels 기본 링크). 목록 필터는 "전체 보기 →"로만 건다 —
-              행 클릭이 검색어를 바꾸면 상세로 갈 줄 안 사용자가 목록이 줄어든 이유를 모른다. */}
-          <ActionPanels
-            panel={panel}
-            onSelectFilter={(next) => {
-              setFilter(next);
-              // 필터로 진입하면 검색어는 충돌하므로 비우고, 사용자가 결과를 바로 보도록 스크롤
-              setSearch('');
-              if (typeof window !== 'undefined') {
-                window.scrollTo({
-                  top: window.innerHeight * 0.5,
-                  behavior: 'smooth',
-                });
-              }
-            }}
+          <DashboardFilterCards
+            value={filter}
+            onChange={setFilter}
+            counts={counts}
+            baseName={baseName}
+            isScoped={search.trim() !== '' || brandSelection.size > 0}
           />
 
           <div className="mb-4 flex flex-wrap items-center gap-3 justify-between">
             <div className="flex flex-wrap items-center gap-3 flex-1 w-full">
               <SearchInput value={search} onChange={setSearch} />
-              <FilterChips value={filter} onChange={setFilter} counts={counts} />
               <BrandFilter
                 selected={brandSelection}
                 onChange={setBrandSelection}
@@ -724,13 +741,7 @@ export default function Home() {
                 uncategorizedCount={brandCounts.uncategorized}
               />
             </div>
-            <div className="flex items-center gap-2">
-              <SortSelect value={sort} onChange={setSort} />
-              {/* 모바일에서는 카드 뷰만, 데스크톱에서는 토글 노출 */}
-              <div className="hidden md:block">
-                <ViewToggle value={view} onChange={setView} />
-              </div>
-            </div>
+            <SortSelect value={sort} onChange={setSort} baseName={baseName} />
           </div>
 
           <ActiveFilterChips
@@ -750,7 +761,7 @@ export default function Home() {
                 className="inline-flex items-center gap-1.5 min-h-9 px-3 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 disabled:opacity-50 text-sm font-medium"
               >
                 {isActive
-                  ? '수집 중...'
+                  ? '수집 중…'
                   : `필터된 ${total.toLocaleString('ko-KR')}개 수집`}
               </button>
             </div>
@@ -774,39 +785,29 @@ export default function Home() {
             </div>
           ) : (
             <>
-              {/* 모바일은 항상 카드 뷰 */}
+              {/* 모바일은 카드, 데스크톱은 표 — 비교는 표가 가장 빨리 읽혀 토글을 두지 않는다 */}
               <div className="md:hidden">
-                <PriceCardList
+                <ComparisonCardList
                   data={items}
-                  sparklineMap={sparklineMap}
+                  channels={channels}
+                  baseline={baseline}
                   collectingIds={collectingIds}
                   globalCollecting={isActive}
                   onCollectProduct={handleCollectProduct}
                 />
               </div>
-              {/* 데스크톱은 토글에 따라 */}
-              <div className="hidden md:block">
-                {view === 'table' ? (
-                  <div className="bg-white rounded-lg shadow-sm border">
-                    <PriceTable
-                      data={items}
-                      sparklineMap={sparklineMap}
-                      collectingIds={collectingIds}
-                      globalCollecting={isActive}
-                      onCollectProduct={handleCollectProduct}
-                      sort={sort}
-                      onSortChange={setSort}
-                    />
-                  </div>
-                ) : (
-                  <PriceCardList
-                    data={items}
-                    sparklineMap={sparklineMap}
-                    collectingIds={collectingIds}
-                    globalCollecting={isActive}
-                    onCollectProduct={handleCollectProduct}
-                  />
-                )}
+              <div className="hidden md:block bg-white rounded-lg shadow-sm border border-gray-200">
+                <ComparisonTable
+                  data={items}
+                  channels={channels}
+                  baseline={baseline}
+                  sparklineMap={sparklineMap}
+                  collectingIds={collectingIds}
+                  globalCollecting={isActive}
+                  onCollectProduct={handleCollectProduct}
+                  sort={sort}
+                  onSortChange={setSort}
+                />
               </div>
 
               {/* 페이지네이션 — 서버 페이지 단위 */}
