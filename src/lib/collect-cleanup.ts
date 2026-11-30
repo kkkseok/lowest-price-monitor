@@ -2,7 +2,7 @@ import { createServiceClient } from '@/lib/supabase';
 
 /**
  * 함수 타임아웃·job 강제 종료 등으로 collect_requests가 'pending'/'running' 상태에
- * 영구히 박히는 케이스 방어. 즉시수집 API와 collectAll 내부 충돌 체크 직전에 호출.
+ * 영구히 박히는 케이스 방어. collectAll 내부 충돌 체크 직전에 호출.
  *
  * 판정 기준 (created_at 일괄 5분 룰 금지 — 전역 수집은 수 시간짜리 정상 실행이라
  * 그 룰이 진행 중인 수집을 오살하고 중복 수집까지 허용했다):

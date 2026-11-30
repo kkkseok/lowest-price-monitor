@@ -1,13 +1,12 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { usePriceHistory } from '@/hooks/usePriceHistory';
 import ProductCurrentPanel from '@/components/ProductCurrentPanel';
 import { StatusBadge } from '@/components/ChannelPriceCell';
 import { ChartSkeleton } from '@/components/Skeleton';
-import { useToast } from '@/components/Toast';
 import { loadDashboardUrl, loadNeighbors } from '@/lib/dashboard-nav';
 import { dateKeyKST, daysAgoKeyKST, formatKstDateTime } from '@/lib/date-utils';
 import { useChannels } from '@/hooks/useChannels';
@@ -33,6 +32,16 @@ const PERIOD_LABELS: Record<Period, string> = {
 };
 
 const PAGE_SIZE = 25;
+
+/** 대시보드로 돌아가기·이전/다음 상품 (sessionStorage의 대시보드 맥락) */
+interface DashboardNav {
+  backHref: string;
+  prev: { id: string; name: string } | null;
+  next: { id: string; name: string } | null;
+}
+const SERVER_NAV_SNAPSHOT = JSON.stringify({ backHref: '/', prev: null, next: null } satisfies DashboardNav);
+/** sessionStorage는 다른 탭 변경 알림이 이 화면에 필요 없어 구독하지 않는다 */
+const subscribeNoop = () => () => {};
 
 function getStartDate(period: Period): string | undefined {
   if (period === 'all') return undefined;
@@ -67,17 +76,14 @@ export default function ProductDetailClient({
   const [period, setPeriod] = useState<Period>(initialPeriod);
   // 사용자가 기간을 직접 고르면 자동 확장 안내는 더 이상 맞지 않으므로 숨긴다
   const [showAutoExpandNote, setShowAutoExpandNote] = useState(!!autoExpandedFrom);
-  const toast = useToast();
-  const [collecting, setCollecting] = useState(false);
-  // sessionStorage는 클라이언트 전용이라 마운트 후에 읽는다 (SSR 결과와 첫 렌더를 맞추기 위해)
-  const [nav, setNav] = useState<{
-    backHref: string;
-    prev: { id: string; name: string } | null;
-    next: { id: string; name: string } | null;
-  }>({ backHref: '/', prev: null, next: null });
-  useEffect(() => {
-    setNav({ backHref: loadDashboardUrl(), ...loadNeighbors(productId) });
-  }, [productId]);
+  // sessionStorage는 클라이언트 전용 — 서버 렌더·하이드레이션은 기본값으로 맞추고 그 뒤 실제 값을 읽는다.
+  // 스냅샷을 문자열로 받아 값이 같으면 같은 스냅샷으로 취급되게 한다 (객체면 매번 새 값이라 무한 렌더).
+  const navSnapshot = useSyncExternalStore(
+    subscribeNoop,
+    () => JSON.stringify({ backHref: loadDashboardUrl(), ...loadNeighbors(productId) }),
+    () => SERVER_NAV_SNAPSHOT
+  );
+  const nav = useMemo(() => JSON.parse(navSnapshot) as DashboardNav, [navSnapshot]);
   const [chartMode, setChartMode] = useState<ChartMode>('combined');
   const [aggregation, setAggregation] = useState<Aggregation>('daily');
   // 끈 채널만 기억한다 — 채널 목록이 비동기로 와도 기본값(전부 켬)이 맞게 동작
@@ -88,7 +94,7 @@ export default function ProductDetailClient({
 
   const startDate = useMemo(() => getStartDate(period), [period]);
 
-  const { data: rawData, loading, error, refetch } = usePriceHistory(
+  const { data: rawData, loading, error } = usePriceHistory(
     productId,
     { startDate },
     initialHistory
@@ -127,37 +133,6 @@ export default function ProductDetailClient({
       cancelled = true;
     };
   }, [productId, currentVersion]);
-
-  const handleCollect = async () => {
-    if (collecting) return;
-    setCollecting(true);
-    try {
-      const res = await fetch(`/api/collect/product/${productId}`, { method: 'POST' });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(body.error || '수집 요청 실패');
-        return;
-      }
-      const ok = body.success ?? 0;
-      const failed = body.failed ?? 0;
-      if (ok > 0 && failed === 0) toast.success(`수집 완료: ${ok}개 채널 성공`);
-      else if (ok > 0) toast.show(`수집 완료: ${ok}개 성공, ${failed}개 실패`, 'info');
-      else toast.error(`수집 실패: ${failed}개 채널 모두 실패`);
-      // 새 값이 보이도록 이력·채널 에러를 다시 읽는다. 기간이 넓혀져 있었다면 최신 기록이
-      // 기본 기간에 들어오므로 기본 기간으로 되돌린다.
-      if (autoExpandedFrom && ok > 0) {
-        setShowAutoExpandNote(false);
-        setPeriod(autoExpandedFrom);
-      } else {
-        refetch();
-      }
-      setCurrentVersion((v) => v + 1);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : '수집 요청 중 오류');
-    } finally {
-      setCollecting(false);
-    }
-  };
 
   // 채널별 최신/이전 가격 (헤더용)
   const channelLatest = useMemo(() => {
@@ -400,21 +375,6 @@ export default function ProductDetailClient({
             </h1>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCollect}
-              disabled={collecting}
-              className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              {collecting ? (
-                <>
-                  <span className="inline-block w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  수집 중…
-                </>
-              ) : (
-                '↻ 지금 수집'
-              )}
-            </button>
             <Link
               href={`/products/manage?id=${productId}`}
               className="min-h-9 inline-flex items-center px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50"

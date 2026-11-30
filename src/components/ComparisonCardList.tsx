@@ -6,7 +6,6 @@ import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import ChannelDetailList from './ChannelDetailList';
 import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
 import PriceChangeIndicator from './PriceChangeIndicator';
-import CollectProductButton from './CollectProductButton';
 import { channelColor } from '@/lib/channel-utils';
 import { baselineShown, changePercent, channelPrice, shownPrice } from '@/lib/price-utils';
 
@@ -14,9 +13,6 @@ interface ComparisonCardListProps {
   data: PriceWithChange[];
   channels: ChannelInfo[];
   baseline: Channel | null;
-  collectingIds?: Set<string>;
-  globalCollecting?: boolean;
-  onCollectProduct?: (id: string) => void;
 }
 
 /**
@@ -27,9 +23,6 @@ export default function ComparisonCardList({
   data,
   channels,
   baseline,
-  collectingIds,
-  globalCollecting,
-  onCollectProduct,
 }: ComparisonCardListProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const base = channels.find((c) => c.code === baseline) ?? null;
@@ -62,15 +55,6 @@ export default function ComparisonCardList({
                   {item.product_name}
                 </Link>
               </div>
-              {onCollectProduct && (
-                <CollectProductButton
-                  productId={item.product_id}
-                  collecting={collectingIds?.has(item.product_id) ?? false}
-                  disabled={globalCollecting ?? false}
-                  onClick={onCollectProduct}
-                  size="sm"
-                />
-              )}
             </div>
 
             {/* 기준가 */}

@@ -57,36 +57,14 @@ export default function ErrorsPage() {
   const { health } = useCollectionHealth();
   const toast = useToast();
   // 같은 상품이 여러 채널 카드로 나뉘어 보이므로 조치 상태는 상품 단위로 묶는다
-  const [busyById, setBusyById] = useState<Record<string, 'recollect' | 'deactivate'>>({});
-  const setBusy = (id: string, v: 'recollect' | 'deactivate' | null) =>
+  const [busyById, setBusyById] = useState<Record<string, 'deactivate'>>({});
+  const setBusy = (id: string, v: 'deactivate' | null) =>
     setBusyById((prev) => {
       const next = { ...prev };
       if (v) next[id] = v;
       else delete next[id];
       return next;
     });
-
-  const handleRecollect = async (productId: string) => {
-    setBusy(productId, 'recollect');
-    try {
-      const res = await fetch(`/api/collect/product/${productId}`, { method: 'POST' });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(body.error || '수집 요청 실패');
-        return;
-      }
-      const ok = body.success ?? 0;
-      const failed = body.failed ?? 0;
-      if (failed === 0 && ok > 0) toast.success(`수집 성공 (${ok}개 채널)`);
-      else if (ok > 0) toast.show(`${ok}개 성공, ${failed}개 실패`, 'info');
-      else toast.error(`다시 실패했습니다 (${failed}개 채널)`);
-      refetch();
-    } catch {
-      toast.error('수집 요청 중 오류가 발생했습니다.');
-    } finally {
-      setBusy(productId, null);
-    }
-  };
 
   const handleDeactivate = async (productId: string) => {
     setBusy(productId, 'deactivate');
@@ -288,7 +266,6 @@ export default function ErrorsPage() {
               row={r}
               channels={channels}
               busy={busyById[r.product_id] ?? null}
-              onRecollect={handleRecollect}
               onDeactivate={setConfirmDeactivate}
             />
           ))}
@@ -302,12 +279,11 @@ interface ErrorGroupCardProps {
   row: ErrorGroupRow;
   channels: ChannelInfo[];
   /** 이 카드의 상품에 진행 중인 조치 */
-  busy: 'recollect' | 'deactivate' | null;
-  onRecollect: (productId: string) => void;
+  busy: 'deactivate' | null;
   onDeactivate: (row: ErrorGroupRow) => void;
 }
 
-function ErrorGroupCard({ row, channels, busy, onRecollect, onDeactivate }: ErrorGroupCardProps) {
+function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardProps) {
   const severe = row.consecutive_failures >= 3;
   const dot = channelColor(channels, row.channel);
   return (
@@ -392,20 +368,6 @@ function ErrorGroupCard({ row, channels, busy, onRecollect, onDeactivate }: Erro
 
       {/* 원인을 본 자리에서 바로 조치하도록 — 상세로 갔다가 관리 화면으로 다시 가는 왕복을 줄인다 */}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onRecollect(row.product_id)}
-          disabled={busy !== null}
-          className="min-h-8 px-2.5 py-1 text-xs rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50"
-        >
-          {busy === 'recollect' ? (
-            '수집 중…'
-          ) : (
-            <>
-              <span aria-hidden="true">↻ </span>다시 수집
-            </>
-          )}
-        </button>
         <Link
           href={`/products/manage?id=${row.product_id}`}
           className="min-h-8 inline-flex items-center px-2.5 py-1 text-xs rounded border border-gray-300 text-gray-700 hover:bg-gray-50"

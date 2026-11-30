@@ -29,7 +29,7 @@
 
 ## 디렉터리 구조
 - `src/app/` — Next.js App Router (페이지 + API 라우트)
-  - `api/products`, `api/prices`, `api/collect`, `api/export`, `api/brightdata`, `api/errors`
+  - `api/products`, `api/prices`, `api/collect/health`, `api/export`, `api/brightdata`, `api/errors`
   - `products/[id]` 상세, `products/manage` 상품 관리, `export` 엑셀
 - `src/components/` — React 컴포넌트 (PriceCardList, PriceTable, PriceChart 등)
 - `src/scraper/` — 수집 로직
@@ -50,7 +50,7 @@
 - **stock_status**: 파서가 판정한 판매 상태(`in_stock`/`sold_out`, 근거 없으면 null). 가격과 독립 — 품절이어도 가격을 기록할 수 있다
 - **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다
 - **price_logs**: 모든 수집 이력 (히스토리). 차트·Export의 원천 데이터
-- **collect_requests**: "즉시 수집" 버튼이 GitHub Actions를 dispatch할 때 진행률(`progress_done/total`) 추적용 큐
+- **collect_requests**: 수집 실행 기록 — 크론 샤드의 진행률(`progress_done/total`)·결과. 화면에서 수집을 시작하는 기능(즉시 수집)은 2026-11-30 제거 — 다시 만들지 말 것 (외부 호출로 과금·차단 유발)
 - **scrape_errors**: 채널별 수집 실패 로그. 연속 3회 이상 실패 시 대시보드 경고(`FailureWarning`)
 - **brightdata_usage**: Web Unlocker 호출 카운트 — 로컬 카운트 + 공식 통계 동기화
 - **ChannelPrice vs PriceLog**: `ChannelPrice`는 대시보드 표시용 계산 결과 (전일 대비 change 포함), `PriceLog`는 DB row. 혼동 금지
