@@ -3,7 +3,14 @@
 import type { ChannelPrice } from '@/types/database';
 import { CHANNEL_STATUS_LABELS, CHANNEL_STATUS_STYLES } from '@/lib/channel-status';
 import { shortFailureLabel } from '@/lib/failure-cause';
-import { shortDate, shownPrice, vsBaseline } from '@/lib/price-utils';
+import { withGwa } from '@/lib/korean';
+import {
+  GAP_ALERT_PCT,
+  GAP_SUSPECT_PCT,
+  shortDate,
+  shownPrice,
+  vsBaseline,
+} from '@/lib/price-utils';
 
 /** 상태 배지 — 판매중은 옅게, 품절·실패만 칩으로 */
 export function StatusBadge({ cp }: { cp: ChannelPrice }) {
@@ -53,14 +60,27 @@ export function BaselineDiff({
       : cmp.diff > 0
         ? 'text-red-600'
         : 'text-gray-500';
+  // 차이가 큰 채널은 굵게 — 표를 훑을 때 가격이 크게 어긋난 곳이 먼저 보이게
+  const weight = Math.abs(cmp.pct) >= GAP_ALERT_PCT ? 'font-bold' : 'font-medium';
+  const suspect = Math.abs(cmp.pct) >= GAP_SUSPECT_PCT;
   return (
-    <span
-      className={`whitespace-nowrap tabular-nums text-xs font-medium ${tone}`}
-      title={`${baseName} 대비 ${amount} (${sign}${Math.abs(cmp.pct).toFixed(1)}%)${
-        cmp.stale ? ' · 수집 날짜가 다른 가격끼리의 차이' : ''
-      }`}
-    >
-      {amount}
+    <span className="inline-flex flex-col items-end">
+      <span
+        className={`whitespace-nowrap tabular-nums text-xs ${weight} ${tone}`}
+        title={`${baseName} 대비 ${amount} (${sign}${Math.abs(cmp.pct).toFixed(1)}%)${
+          cmp.stale ? ' · 수집 날짜가 다른 가격끼리의 차이' : ''
+        }`}
+      >
+        {amount}
+      </span>
+      {suspect && (
+        <span
+          className="whitespace-nowrap text-[11px] text-amber-700"
+          title={`${withGwa(baseName)} ${Math.abs(cmp.pct).toFixed(0)}% 차이 — 수량·묶음 구성이 다른 상품 페이지일 수 있습니다. 상품 관리에서 URL을 확인하세요.`}
+        >
+          ⚠ URL 확인
+        </span>
+      )}
     </span>
   );
 }
@@ -98,6 +118,10 @@ export default function ChannelPriceCell({ cp, base, align = 'right' }: ChannelP
         </span>
       ) : (
         <span className="text-sm text-gray-300">—</span>
+      )}
+      {/* 품절·실패 상태인데 가격이 지난 값이면 상태 칩이 날짜를 대신 못 한다 — 날짜를 따로 */}
+      {shown?.stale && shown.date && cp.status !== 'stale' && (
+        <span className="text-[11px] text-amber-700">{shortDate(shown.date)} 가격</span>
       )}
       {base && <BaselineDiff cp={cp} base={base} />}
       <StatusBadge cp={cp} />

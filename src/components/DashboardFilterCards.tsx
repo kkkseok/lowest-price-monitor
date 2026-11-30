@@ -1,6 +1,7 @@
 'use client';
 
 import type { DashboardFilterCounts, DashboardFilterKey } from '@/types/database';
+import { withGwa } from '@/lib/korean';
 
 interface DashboardFilterCardsProps {
   value: DashboardFilterKey;
@@ -31,8 +32,8 @@ export default function DashboardFilterCards({
     },
     {
       key: 'soldOut',
-      label: `${baseName} 품절`,
-      hint: `${baseName} 최근 수집 결과가 품절`,
+      label: '품절 채널 있음',
+      hint: `가장 최근 수집에서 품절로 확인된 채널이 있음 (${baseName} 포함)`,
       tone: 'text-orange-700',
     },
     {
@@ -48,6 +49,12 @@ export default function DashboardFilterCards({
       tone: 'text-gray-900',
     },
     {
+      key: 'suspect',
+      label: 'URL 확인 필요',
+      hint: `${withGwa(baseName)} 가격이 ±50% 이상 차이 나는 채널이 있음 — 수량·묶음이 다른 페이지가 등록됐을 가능성`,
+      tone: 'text-amber-700',
+    },
+    {
       key: 'noBaseline',
       label: `${baseName}가 없음`,
       hint: `${baseName} URL이 없거나 수집 이력이 없어 비교 불가`,
@@ -56,7 +63,7 @@ export default function DashboardFilterCards({
   ];
 
   return (
-    <div className="mb-4 grid grid-cols-3 gap-2 lg:grid-cols-5" role="group" aria-label="상품 필터">
+    <div className="mb-4 grid grid-cols-3 gap-2 lg:grid-cols-6" role="group" aria-label="상품 필터">
       {cards.map((c) => {
         const active = value === c.key;
         const count = counts[c.key] ?? 0;

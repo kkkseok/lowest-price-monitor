@@ -1,11 +1,13 @@
 'use client';
 
 import type { DashboardSortKey } from '@/types/database';
+import { withGwa } from '@/lib/korean';
 
 /** 가격·변동 정렬은 모두 비교 기준 채널(baseName) 기준 */
 export function sortLabels(baseName: string): Record<DashboardSortKey, string> {
   return {
     default: '최근 등록순',
+    spread: `${withGwa(baseName)} 가격 차이 큰 순`,
     drop: `${baseName} 많이 내린 순`,
     rise: `${baseName} 많이 오른 순`,
     price_asc: `${baseName}가 낮은 순`,

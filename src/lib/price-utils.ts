@@ -60,6 +60,34 @@ export function vsBaseline(
   return { diff, pct: (diff / base.price) * 100, stale: own.stale || base.stale };
 }
 
+/** 이 비율 이상 쿠팡과 차이 나면 화면에서 굵게 — 훑어볼 때 눈에 걸리도록 */
+export const GAP_ALERT_PCT = 10;
+/**
+ * 이 비율 이상이면 가격 차이라기보다 다른 구성(수량·묶음)의 페이지가 등록됐을 가능성이 크다
+ * (실측: x18개 상품의 네이버 URL이 단품 카탈로그라 −94%). 수집 이상치 판정(±50%)과 같은 폭.
+ */
+export const GAP_SUSPECT_PCT = 50;
+
+/**
+ * 쿠팡과 가장 크게 벌어진 채널의 차이(%, 절댓값). 같은 날짜끼리의 비교를 우선하고,
+ * 현재가 비교가 하나도 없을 때만 지난 가격 차이를 쓴다. 비교할 채널이 없으면 null.
+ */
+export function maxBaselineGapPct(item: PriceWithChange, baseline: Channel | null): number | null {
+  const base = baselineShown(item, baseline);
+  if (!base) return null;
+  let fresh: number | null = null;
+  let stale: number | null = null;
+  for (const p of item.prices) {
+    if (p.channel === baseline) continue;
+    const cmp = vsBaseline(p, base);
+    if (!cmp) continue;
+    const abs = Math.abs(cmp.pct);
+    if (cmp.stale) stale = stale === null ? abs : Math.max(stale, abs);
+    else fresh = fresh === null ? abs : Math.max(fresh, abs);
+  }
+  return fresh ?? stale;
+}
+
 export function hasAnyChange(item: PriceWithChange): boolean {
   return item.prices.some((p) => p.change !== null && p.change !== 0);
 }
@@ -75,11 +103,19 @@ export function matchesFilter(
 ): boolean {
   switch (filter) {
     case 'soldOut':
-      return channelPrice(item, baseline)?.status === 'sold_out';
+      return item.prices.some((p) => p.status === 'sold_out');
     case 'failed':
       return item.prices.some((p) => p.status === 'failed');
     case 'changed':
       return hasAnyChange(item);
+    case 'suspect': {
+      const base = baselineShown(item, baseline);
+      return item.prices.some((p) => {
+        if (p.channel === baseline) return false;
+        const cmp = vsBaseline(p, base);
+        return !!cmp && Math.abs(cmp.pct) >= GAP_SUSPECT_PCT;
+      });
+    }
     case 'noBaseline':
       return baselineShown(item, baseline) === null;
     default:
@@ -87,7 +123,7 @@ export function matchesFilter(
   }
 }
 
-const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed', 'noBaseline'];
+const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed', 'suspect', 'noBaseline'];
 
 export function computeFilterCounts(
   items: PriceWithChange[],
@@ -112,11 +148,12 @@ export function sortItems(
   if (key === 'default') return items;
   const value = (item: PriceWithChange): number | string | null => {
     if (key === 'name') return item.product_name;
+    if (key === 'spread') return maxBaselineGapPct(item, baseline);
     if (key === 'price_asc' || key === 'price_desc') return baselineShown(item, baseline)?.price ?? null;
     const cp = channelPrice(item, baseline);
     return cp ? changePercent(cp) : null;
   };
-  const desc = key === 'price_desc' || key === 'rise';
+  const desc = key === 'price_desc' || key === 'rise' || key === 'spread';
   return [...items].sort((a, b) => {
     const va = value(a);
     const vb = value(b);

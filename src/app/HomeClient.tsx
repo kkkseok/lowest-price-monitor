@@ -33,11 +33,11 @@ import { buildDashboardParams } from '@/hooks/useDashboard';
 
 // useUrlState용 안정 codec 참조 — 모듈 레벨로 빼두면 useEffect deps가 흔들리지 않음
 const FILTER_CODEC = enumCodec<DashboardFilterKey>(
-  ['all', 'soldOut', 'failed', 'changed', 'noBaseline'],
+  ['all', 'soldOut', 'failed', 'changed', 'suspect', 'noBaseline'],
   'all'
 );
 const SORT_CODEC = enumCodec<DashboardSortKey>(
-  ['default', 'drop', 'rise', 'price_asc', 'price_desc', 'name'],
+  ['default', 'spread', 'drop', 'rise', 'price_asc', 'price_desc', 'name'],
   'default'
 );
 const PAGE_CODEC = {
@@ -441,6 +441,7 @@ export default function Home() {
     soldOut: 0,
     failed: 0,
     changed: 0,
+    suspect: 0,
     noBaseline: 0,
   };
 
@@ -490,9 +491,10 @@ export default function Home() {
     if (filter !== 'all') {
       const labels: Record<DashboardFilterKey, string> = {
         all: '전체',
-        soldOut: `${baseName} 품절`,
+        soldOut: '품절 채널 있음',
         failed: '수집 실패',
         changed: '가격 변동',
+        suspect: 'URL 확인 필요',
         noBaseline: `${baseName}가 없음`,
       };
       items.push({

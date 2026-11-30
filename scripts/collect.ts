@@ -32,7 +32,11 @@ async function main(): Promise<void> {
     5,
     parseInt(process.env.COLLECT_DEADLINE_MINUTES || '315', 10) || 315
   );
-  const rawCollector = process.env.COLLECT_COLLECTOR?.trim() || '';
+  // --collector=crawler 인자도 받는다 — Windows에서 npm script로 env를 넘기기 번거로워서
+  const argCollector = process.argv
+    .find((a) => a.startsWith('--collector='))
+    ?.slice('--collector='.length);
+  const rawCollector = (argCollector ?? process.env.COLLECT_COLLECTOR ?? '').trim();
   if (rawCollector && rawCollector !== 'brightdata' && rawCollector !== 'crawler') {
     console.error(`COLLECT_COLLECTOR 값이 잘못됐습니다: "${rawCollector}" (brightdata | crawler)`);
     process.exit(1);
@@ -174,7 +178,10 @@ async function main(): Promise<void> {
       }
     }
 
-    if (allDone) {
+    // 새로 쌓인 가격이 없으면 30일 재계산은 헛일이다 (크롤러 채널이 없는 로컬 실행 등)
+    if (allDone && result.success === 0) {
+      console.log('[collect] 새로 수집된 가격이 없어 이상치 마킹·요약 재계산을 건너뜁니다');
+    } else if (allDone) {
       // 수집 직후 이상치 자동 마킹 — 차트·KPI에 즉시 반영.
       // RPC 미적용 환경에서는 무해하게 skip.
       try {

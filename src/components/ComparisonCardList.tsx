@@ -8,7 +8,7 @@ import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
 import PriceChangeIndicator from './PriceChangeIndicator';
 import CollectProductButton from './CollectProductButton';
 import { channelColor } from '@/lib/channel-utils';
-import { baselineShown, changePercent, channelPrice, shownPrice } from '@/lib/price-utils';
+import { baselineShown, changePercent, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
 
 interface ComparisonCardListProps {
   data: PriceWithChange[];
@@ -86,6 +86,11 @@ export default function ComparisonCardList({
                     >
                       {baseShownPrice ? `${baseShownPrice.price.toLocaleString('ko-KR')}원` : '—'}
                     </span>
+                    {baseShownPrice?.stale && baseShownPrice.date && baseCp.status !== 'stale' && (
+                      <span className="text-[11px] text-amber-700">
+                        {shortDate(baseShownPrice.date)} 가격
+                      </span>
+                    )}
                     <StatusBadge cp={baseCp} />
                   </div>
                 ) : (

@@ -264,13 +264,14 @@ export interface FailureWarning {
 }
 
 /**
- * 메인 목록 필터 — 모두 비교 기준 채널(쿠팡) 관점.
- *  soldOut  : 쿠팡 품절
+ * 메인 목록 필터.
+ *  soldOut  : 품절인 채널이 하나라도 있음 (쿠팡 포함)
  *  failed   : 최근 수집이 실패한 채널이 있음
  *  changed  : 어제 대비 가격이 바뀐 채널이 있음
  *  noBaseline : 쿠팡 가격이 없음 (URL 미등록 또는 수집 이력 없음) — 비교 불가
+ *  suspect  : 쿠팡과 ±50% 이상 차이 나는 채널이 있음 — 수량·묶음이 다른 페이지가 등록됐을 가능성
  */
-export type DashboardFilterKey = 'all' | 'soldOut' | 'failed' | 'changed' | 'noBaseline';
+export type DashboardFilterKey = 'all' | 'soldOut' | 'failed' | 'changed' | 'suspect' | 'noBaseline';
 
 /** 필터별 상품 수 — 요약 카드 = 필터 버튼 */
 export type DashboardFilterCounts = Record<DashboardFilterKey, number>;
@@ -278,10 +279,12 @@ export type DashboardFilterCounts = Record<DashboardFilterKey, number>;
 /**
  * 메인 목록 정렬 — 서버가 필터 결과 "전체"를 정렬한 뒤 페이지를 자른다.
  * (클라이언트 정렬은 50개 페이지 안에서만 섞여 "가장 많이 내린 상품"을 놓친다)
+ * spread: 쿠팡과 가격 차이가 가장 큰 채널의 |차이%| 큰 순 (채널별로 가격이 제각각인 상품 먼저)
  * drop·rise·price_*: 쿠팡 가격 기준
  */
 export type DashboardSortKey =
   | 'default'
+  | 'spread'
   | 'drop'
   | 'rise'
   | 'price_asc'
@@ -306,6 +309,13 @@ export interface DashboardResponse {
   counts: DashboardFilterCounts;
   brand_counts: { byId: Record<string, number>; uncategorized: number };
   lastCollectedAt: string | null;
+}
+
+/** GET /api/products/[id]/current — 상품 상세 상단의 채널별 현재가·상태 (대시보드와 같은 계산) */
+export interface ProductCurrentResponse {
+  channels: ChannelInfo[];
+  baseline: Channel | null;
+  item: PriceWithChange;
 }
 
 /** 수집 상태 등급 — ok: 정상 / delayed: 지연 / stopped: 중단 / unknown: 수집 이력 없음 */
