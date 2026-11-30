@@ -35,7 +35,30 @@ const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed'
  * ?ids_only=true → 필터 결과 전체의 { ids, total } ("필터된 N개 수집"용)
  * ?all=true      → 페이지네이션 없이 전체 items (엑셀 스냅샷용, sparklines 제외)
  */
+/**
+ * 단계별 소요를 Server-Timing 헤더로 — 운영 지연이 DB 왕복(리전)인지 계산인지
+ * 브라우저 개발자 도구에서 바로 가를 수 있게. 값은 ms 숫자뿐이라 노출돼도 무해하다.
+ */
+function createTimer() {
+  const start = performance.now();
+  let last = start;
+  const marks: string[] = [];
+  return {
+    mark(name: string) {
+      const now = performance.now();
+      marks.push(`${name};dur=${(now - last).toFixed(0)}`);
+      last = now;
+    },
+    header(): string {
+      return [...marks, `total;dur=${(performance.now() - start).toFixed(0)}`].join(', ');
+    },
+  };
+}
+
 export async function GET(request: NextRequest) {
+  const timer = createTimer();
+  const withTiming = (body: unknown) =>
+    NextResponse.json(body, { headers: { 'Server-Timing': timer.header() } });
   try {
     const { searchParams } = new URL(request.url);
     const days = Math.max(2, Math.min(parseInt(searchParams.get('days') || '7', 10), 30));
@@ -65,6 +88,7 @@ export async function GET(request: NextRequest) {
     const registry = await getChannels(supabase);
     const channels = visibleChannels(registry);
     const baseline = baselineChannel(channels)?.code ?? null;
+    timer.mark('channels');
 
     // 1) 활성 상품 전체 (검색어만 적용 — brand_counts가 "검색 후" 기준이라 브랜드 필터 전 셋도 필요)
     const searchBrandIds = await resolveSearchBrandIds(supabase, q);
@@ -89,6 +113,8 @@ export async function GET(request: NextRequest) {
         .range(from, to);
     });
 
+    timer.mark('products');
+
     // 브랜드 필터 적용 셋 — counts·목록의 기준
     const products =
       brandIds.length === 0
@@ -101,7 +127,7 @@ export async function GET(request: NextRequest) {
     if (products.length === 0) {
       if (idsOnly) {
         const empty: ProductIdsResponse = { ids: [], total: 0 };
-        return NextResponse.json(empty);
+        return withTiming(empty);
       }
       const empty: DashboardResponse = {
         channels,
@@ -115,7 +141,7 @@ export async function GET(request: NextRequest) {
         brand_counts: buildBrandCounts(searchedProducts),
         lastCollectedAt: await buildLastCollectedAt(supabase).catch(() => null),
       };
-      return NextResponse.json(empty);
+      return withTiming(empty);
     }
 
     // 2) 전체 필터셋의 현재가·상태 조립
@@ -123,6 +149,7 @@ export async function GET(request: NextRequest) {
       buildCurrentItems(supabase, products, channels),
       buildLastCollectedAt(supabase),
     ]);
+    timer.mark('current');
 
     // 3) 전체 기준 집계 + 필터
     const counts = computeFilterCounts(allItems, baseline);
@@ -134,7 +161,7 @@ export async function GET(request: NextRequest) {
         ids: filteredItems.map((i) => i.product_id),
         total: filteredItems.length,
       };
-      return NextResponse.json(body);
+      return withTiming(body);
     }
 
     // 4) 정렬 → 페이지 슬라이스 + 페이지 상품만 sparkline
@@ -145,6 +172,7 @@ export async function GET(request: NextRequest) {
     const sparklines = wantAll
       ? {}
       : await buildSparklines(supabase, pageItems.map((i) => i.product_id), days, baseline);
+    timer.mark('sparklines');
 
     const body: DashboardResponse = {
       channels,
@@ -158,7 +186,7 @@ export async function GET(request: NextRequest) {
       brand_counts: brandCounts,
       lastCollectedAt,
     };
-    return NextResponse.json(body);
+    return withTiming(body);
   } catch (err) {
     console.error('[api/dashboard]', err);
     const msg = err instanceof Error ? err.message : 'Internal server error';
