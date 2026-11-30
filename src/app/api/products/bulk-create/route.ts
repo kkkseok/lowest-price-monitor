@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { normalizeBrand } from '@/lib/brand-utils';
+import { getChannels } from '@/lib/channels';
+import { cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
 import type { CreateProductInput } from '@/types/database';
 
 interface BulkCreateBody {
@@ -36,6 +38,16 @@ export async function POST(request: NextRequest) {
     const validItems = body.items.filter((it) => it.name && it.name.trim() !== '');
     if (validItems.length === 0) {
       return NextResponse.json({ error: '등록할 유효한 상품이 없습니다.' }, { status: 400 });
+    }
+
+    // 새 채널은 업로드 모달이 먼저 POST /api/channels로 등록한다 — 여기선 미등록 코드를 거부만
+    const channels = await getChannels(supabase, { fresh: true });
+    const unknown = new Set(validItems.flatMap((it) => unknownChannelCodes(it.channel_urls, channels)));
+    if (unknown.size > 0) {
+      return NextResponse.json(
+        { error: `등록되지 않은 채널입니다: ${[...unknown].join(', ')}` },
+        { status: 400 }
+      );
     }
 
     // 입력 브랜드명을 정규화 키별로 묶기
@@ -82,13 +94,11 @@ export async function POST(request: NextRequest) {
         name: it.name.trim(),
         sabangnet_code: it.sabangnet_code?.trim() || null,
         brand_id: it.brand_id ?? (key ? keyToId.get(key) ?? null : null),
-        coupang_url: it.coupang_url?.trim() || null,
-        naver_url: it.naver_url?.trim() || null,
-        danawa_url: it.danawa_url?.trim() || null,
+        channel_urls: cleanChannelUrls(it.channel_urls),
       };
     });
 
-    const { data, error } = await supabase.from('products').insert(rows).select();
+    const { data, error } = await supabase.from('products').insert(rows).select('id');
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

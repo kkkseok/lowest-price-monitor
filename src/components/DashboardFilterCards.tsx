@@ -1,0 +1,91 @@
+'use client';
+
+import type { DashboardFilterCounts, DashboardFilterKey } from '@/types/database';
+
+interface DashboardFilterCardsProps {
+  value: DashboardFilterKey;
+  onChange: (next: DashboardFilterKey) => void;
+  counts: DashboardFilterCounts;
+  baseName: string;
+  /** 검색·브랜드가 걸려 있으면 "전체"가 아니라 결과 수임을 밝힌다 */
+  isScoped: boolean;
+}
+
+/**
+ * 요약 숫자 = 필터 버튼. 숫자를 보고 바로 눌러 그 상품만 보게 한다 —
+ * 예전의 요약 카드·필터 칩·액션 패널 세 줄이 같은 정보를 반복하던 것을 한 줄로 합쳤다.
+ */
+export default function DashboardFilterCards({
+  value,
+  onChange,
+  counts,
+  baseName,
+  isScoped,
+}: DashboardFilterCardsProps) {
+  const cards: Array<{ key: DashboardFilterKey; label: string; hint: string; tone: string }> = [
+    {
+      key: 'all',
+      label: isScoped ? '검색 결과' : '전체 상품',
+      hint: '활성 상품',
+      tone: 'text-gray-900',
+    },
+    {
+      key: 'cheaper',
+      label: `${baseName}보다 싼 곳 있음`,
+      hint: `다른 채널 현재가가 ${baseName}보다 낮음`,
+      tone: 'text-blue-700',
+    },
+    {
+      key: 'soldOut',
+      label: `${baseName} 품절`,
+      hint: `${baseName} 최근 수집 결과가 품절`,
+      tone: 'text-orange-700',
+    },
+    {
+      key: 'failed',
+      label: '수집 실패',
+      hint: '가장 최근 수집이 실패한 채널이 있음',
+      tone: 'text-purple-700',
+    },
+    {
+      key: 'changed',
+      label: '가격 변동',
+      hint: '어제 대비 가격이 바뀐 채널이 있음',
+      tone: 'text-gray-900',
+    },
+    {
+      key: 'noBaseline',
+      label: `${baseName}가 없음`,
+      hint: `${baseName} URL이 없거나 수집 이력이 없어 비교 불가`,
+      tone: 'text-gray-500',
+    },
+  ];
+
+  return (
+    <div className="mb-4 grid grid-cols-3 gap-2 lg:grid-cols-6" role="group" aria-label="상품 필터">
+      {cards.map((c) => {
+        const active = value === c.key;
+        const count = counts[c.key] ?? 0;
+        return (
+          <button
+            key={c.key}
+            type="button"
+            onClick={() => onChange(active && c.key !== 'all' ? 'all' : c.key)}
+            aria-pressed={active}
+            title={c.hint}
+            className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+              active
+                ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500'
+                : 'border-gray-200 bg-white hover:border-gray-300'
+            } ${count === 0 && !active ? 'opacity-60' : ''}`}
+          >
+            <div className="text-[11px] leading-tight text-gray-500">{c.label}</div>
+            <div className={`mt-0.5 text-xl font-bold tabular-nums ${c.tone}`}>
+              {count.toLocaleString('ko-KR')}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

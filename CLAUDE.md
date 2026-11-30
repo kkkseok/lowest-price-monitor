@@ -42,14 +42,17 @@
 - `.github/workflows/collect-prices.yml` — cron + workflow_dispatch
 
 ## 도메인 용어
-- **Channel**: 수집 채널. `'coupang' | 'naver' | 'danawa'` 3종 고정. 신규 추가 시 `src/types/database.ts`의 `Channel` 타입부터 손댈 것
+- **Channel**: 수집 채널 코드(`string`). `channels` 테이블(레지스트리, 022)이 단일 소스 — 표시명·순서·비교 기준(`is_baseline`=쿠팡)·노출·수집 방식(`collector`). 채널 목록을 코드에 하드코딩하지 말 것 (서버 `getChannels()`, 클라이언트 `useChannels()` / 대시보드 응답의 `channels`)
+- **비교 기준(baseline)**: 대시보드의 모든 비교는 쿠팡 대비. 다른 채널은 "쿠팡보다 싼가"로만 표시하고, 비교는 현재가끼리만 한다 (지난 가격은 표시만)
+- **channel_urls**: `products.channel_urls` jsonb `{채널코드: URL}`. 구 컬럼 `coupang_url/naver_url/danawa_url`은 트리거 동기화용 — 새 코드에서 읽거나 쓰지 말 것
+- **stock_status**: 파서가 판정한 판매 상태(`in_stock`/`sold_out`, 근거 없으면 null). 가격과 독립 — 품절이어도 가격을 기록할 수 있다
 - **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다
 - **price_logs**: 모든 수집 이력 (히스토리). 차트·Export의 원천 데이터
 - **collect_requests**: "즉시 수집" 버튼이 GitHub Actions를 dispatch할 때 진행률(`progress_done/total`) 추적용 큐
 - **scrape_errors**: 채널별 수집 실패 로그. 연속 3회 이상 실패 시 대시보드 경고(`FailureWarning`)
 - **brightdata_usage**: Web Unlocker 호출 카운트 — 로컬 카운트 + 공식 통계 동기화
 - **ChannelPrice vs PriceLog**: `ChannelPrice`는 대시보드 표시용 계산 결과 (전일 대비 change 포함), `PriceLog`는 DB row. 혼동 금지
-- **Web Unlocker**: Bright Data의 차단 우회 HTTP 프록시. 3채널 모두 여기 경유한다 (Playwright/브라우저 없음)
+- **Web Unlocker**: Bright Data의 차단 우회 HTTP 프록시. `collector='brightdata'` 채널(쿠팡)만 경유한다. `crawler` 채널은 자체 수집이며 국내 IP가 필요해 로컬에서 `COLLECT_COLLECTOR=crawler`로 실행
 
 ## 코딩 규칙
 
@@ -100,3 +103,4 @@
 
 ## 변경 이력
 - `2026-04-14`: 초기 작성. 솔로 프로젝트 기준이므로 팀 PR 공유 섹션은 생략
+- `2026-11-30`: 채널 레지스트리·쿠팡 기준 비교·판매 상태 반영 (022). 다나와는 수집·화면 제외

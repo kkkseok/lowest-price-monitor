@@ -2,46 +2,21 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import type { Channel } from '@/types/database';
+import type { Channel, ChannelInfo } from '@/types/database';
 import { useScrapeErrors, type ErrorGroupRow } from '@/hooks/useScrapeErrors';
 import { ErrorsSkeleton } from '@/components/Skeleton';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
+import { useChannels } from '@/hooks/useChannels';
 import { useToast } from '@/components/Toast';
+import { channelColor, channelName, visibleChannels } from '@/lib/channel-utils';
+import {
+  FAILURE_CAUSE_LABELS as CAUSE_LABELS,
+  classifyFailure as classifyCause,
+  type FailureCause as ErrorCause,
+} from '@/lib/failure-cause';
 
 /** api/errors group_by=product_channel의 조회 창과 같아야 한다 */
 const ERROR_WINDOW_DAYS = 14;
-
-/**
- * 실패 사유 분류 — 원인마다 할 일이 다르다(품절: 기다리거나 비활성화 / 차단·시간초과: 재시도 /
- * 가격 추출 실패: URL·파서 점검). 메시지는 스크래퍼가 남긴 문자열이라 키워드로만 묶는다.
- */
-type ErrorCause = 'soldout' | 'blocked' | 'timeout' | 'parse' | 'other';
-const CAUSE_LABELS: Record<ErrorCause, string> = {
-  soldout: '품절',
-  blocked: '차단',
-  timeout: '시간 초과',
-  parse: '가격 추출 실패',
-  other: '기타',
-};
-function classifyCause(message: string): ErrorCause {
-  if (/품절|판매\s*종료/.test(message)) return 'soldout';
-  if (/차단|blocked|403|제한/i.test(message)) return 'blocked';
-  if (/timeout|시간|초과|abort/i.test(message)) return 'timeout';
-  if (/가격 추출 실패|파싱|parse/i.test(message)) return 'parse';
-  return 'other';
-}
-
-const CHANNEL_LABELS: Record<Channel, string> = {
-  coupang: '쿠팡',
-  naver: '네이버',
-  danawa: '다나와',
-};
-
-const CHANNEL_DOTS: Record<Channel, string> = {
-  coupang: '#E44232',
-  naver: '#03C75A',
-  danawa: '#0068B7',
-};
 
 function formatRelative(iso: string | null): string {
   if (!iso) return '없음';
@@ -66,7 +41,13 @@ function formatAbsolute(iso: string): string {
 }
 
 export default function ErrorsPage() {
-  const { rows, loading, error: fetchError, refetch } = useScrapeErrors();
+  const { rows: allRows, loading, error: fetchError, refetch } = useScrapeErrors();
+  const { channels: registry } = useChannels();
+  const channels = visibleChannels(registry ?? []);
+  // 숨긴 채널(다나와)의 과거 실패는 더 할 일이 없으니 보이지 않게
+  const rows = registry
+    ? allRows.filter((r) => channels.some((c) => c.code === r.channel))
+    : allRows;
   const { health } = useCollectionHealth();
   const toast = useToast();
   // 같은 상품이 여러 채널 카드로 나뉘어 보이므로 조치 상태는 상품 단위로 묶는다
@@ -140,12 +121,10 @@ export default function ErrorsPage() {
     return acc;
   }, {});
 
-  const counts = {
-    all: rows.length,
-    coupang: rows.filter((r) => r.channel === 'coupang').length,
-    naver: rows.filter((r) => r.channel === 'naver').length,
-    danawa: rows.filter((r) => r.channel === 'danawa').length,
-  };
+  const countByChannel = rows.reduce<Record<string, number>>((acc, r) => {
+    acc[r.channel] = (acc[r.channel] ?? 0) + 1;
+    return acc;
+  }, {});
 
   return (
     <div>
@@ -156,21 +135,21 @@ export default function ErrorsPage() {
             최근 14일 기준 · 상품 × 채널 그룹 · 연속 실패 많은 순
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <FilterChip
             label="전체"
-            count={counts.all}
+            count={rows.length}
             active={channelFilter === 'all'}
             onClick={() => setChannelFilter('all')}
           />
-          {(['coupang', 'naver', 'danawa'] as Channel[]).map((ch) => (
+          {channels.map((ch) => (
             <FilterChip
-              key={ch}
-              label={CHANNEL_LABELS[ch]}
-              count={counts[ch]}
-              active={channelFilter === ch}
-              onClick={() => setChannelFilter(ch)}
-              dotColor={CHANNEL_DOTS[ch]}
+              key={ch.code}
+              label={ch.name}
+              count={countByChannel[ch.code] ?? 0}
+              active={channelFilter === ch.code}
+              onClick={() => setChannelFilter(ch.code)}
+              dotColor={channelColor(channels, ch.code)}
             />
           ))}
         </div>
@@ -220,7 +199,7 @@ export default function ErrorsPage() {
           <div className="text-center py-12 text-gray-400">
             {channelFilter === 'all'
               ? '최근 14일간 수집 에러가 없습니다.'
-              : `${CHANNEL_LABELS[channelFilter]} 채널의 수집 에러가 없습니다.`}
+              : `${channelName(channels, channelFilter)} 채널의 수집 에러가 없습니다.`}
           </div>
         )
       )}
@@ -231,6 +210,7 @@ export default function ErrorsPage() {
             <ErrorGroupCard
               key={`${r.product_id}:${r.channel}`}
               row={r}
+              channels={channels}
               busy={busyById[r.product_id] ?? null}
               onRecollect={handleRecollect}
               onDeactivate={handleDeactivate}
@@ -244,14 +224,16 @@ export default function ErrorsPage() {
 
 interface ErrorGroupCardProps {
   row: ErrorGroupRow;
+  channels: ChannelInfo[];
   /** 이 카드의 상품에 진행 중인 조치 */
   busy: 'recollect' | 'deactivate' | null;
   onRecollect: (productId: string) => void;
   onDeactivate: (productId: string) => void;
 }
 
-function ErrorGroupCard({ row, busy, onRecollect, onDeactivate }: ErrorGroupCardProps) {
+function ErrorGroupCard({ row, channels, busy, onRecollect, onDeactivate }: ErrorGroupCardProps) {
   const severe = row.consecutive_failures >= 3;
+  const dot = channelColor(channels, row.channel);
   return (
     <div
       className={`rounded-lg border p-4 bg-white ${
@@ -274,13 +256,13 @@ function ErrorGroupCard({ row, busy, onRecollect, onDeactivate }: ErrorGroupCard
         </div>
         <span
           className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
-          style={{ color: CHANNEL_DOTS[row.channel] }}
+          style={{ color: dot }}
         >
           <span
             className="inline-block w-1.5 h-1.5 rounded-full"
-            style={{ backgroundColor: CHANNEL_DOTS[row.channel] }}
+            style={{ backgroundColor: dot }}
           />
-          {CHANNEL_LABELS[row.channel]}
+          {channelName(channels, row.channel)}
         </span>
       </div>
 

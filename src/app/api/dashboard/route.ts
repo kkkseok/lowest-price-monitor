@@ -2,14 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import type {
   Channel,
-  ChangeFilterKey,
+  ChannelInfo,
   ChannelPrice,
+  ChannelStatus,
+  ChannelUrls,
+  DashboardFilterKey,
   DashboardResponse,
   DashboardSortKey,
-  FailureWarning,
   PriceLog,
   PriceWithChange,
   ProductIdsResponse,
+  StockStatus,
 } from '@/types/database';
 import {
   dateKeyKST,
@@ -19,24 +22,17 @@ import {
 } from '@/lib/date-utils';
 import { chunkArray, selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
 import { resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
-import {
-  computePanelGroups,
-  computeSummary,
-  hasAnyChange,
-  hasBigDrop,
-  hasDrop,
-  hasFailure,
-  hasMissing,
-  hasRise,
-  sortItems,
-} from '@/lib/price-utils';
+import { getChannels } from '@/lib/channels';
+import { baselineChannel, visibleChannels } from '@/lib/channel-utils';
+import { classifyFailure } from '@/lib/failure-cause';
+import { computeFilterCounts, matchesFilter, sortItems } from '@/lib/price-utils';
 
 type Supabase = ReturnType<typeof createServiceClient>;
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
-const CHANNELS: Channel[] = ['coupang', 'naver', 'danawa'];
-const SORT_KEYS: DashboardSortKey[] = ['default', 'drop', 'rise', 'price_asc', 'price_desc', 'name'];
+const SORT_KEYS: DashboardSortKey[] = ['default', 'gap', 'drop', 'rise', 'price_asc', 'price_desc', 'name'];
+const FILTER_KEYS: DashboardFilterKey[] = ['all', 'cheaper', 'soldOut', 'failed', 'changed', 'noBaseline'];
 
 interface ProductRow {
   id: string;
@@ -44,19 +40,18 @@ interface ProductRow {
   sabangnet_code: string | null;
   brand_id: string | null;
   brand?: { id: string; name: string } | null;
-  coupang_url: string | null;
-  naver_url: string | null;
-  danawa_url: string | null;
+  channel_urls: ChannelUrls | null;
 }
 
 /**
- * 대시보드 메인 화면용 통합 라우트 (v2 — 서버 필터/집계/페이지네이션).
+ * 대시보드 메인 화면용 통합 라우트 (v3 — 비교 기준 채널 중심).
  *
  * 5,000상품 전체의 latest+sparkline을 한 응답에 담으면 수 MB가 되므로:
- *  - 검색(q)·브랜드·변동 필터를 서버에서 적용
- *  - 집계(SummaryCards/FilterChips/ActionPanels/브랜드 카운트)는 전체 필터셋 기준으로 계산
+ *  - 검색(q)·브랜드·필터를 서버에서 적용
+ *  - 필터별 카운트·브랜드 카운트는 전체 필터셋 기준으로 계산
  *  - items는 페이지 슬라이스만, sparklines는 페이지 내 상품만 조회
  *  - 현재가는 price_daily(오늘/어제 2일 슬라이스)에서 — product .in() 없이 날짜 인덱스 스캔
+ *  - 채널 목록·순서는 channels 레지스트리(노출 채널만) — 응답에 함께 실어 화면이 따로 묻지 않게
  *
  * ?ids_only=true → 필터 결과 전체의 { ids, total } ("필터된 N개 수집"용)
  * ?all=true      → 페이지네이션 없이 전체 items (엑셀 스냅샷용, sparklines 제외)
@@ -71,15 +66,9 @@ export async function GET(request: NextRequest) {
       .map((s) => s.trim())
       .filter(Boolean);
     const rawFilter = searchParams.get('filter');
-    const changeFilter: ChangeFilterKey =
-      rawFilter === 'changed' ||
-      rawFilter === 'bigDrop' ||
-      rawFilter === 'failed' ||
-      rawFilter === 'drops' ||
-      rawFilter === 'rises' ||
-      rawFilter === 'missing'
-        ? rawFilter
-        : 'all';
+    const filter: DashboardFilterKey = FILTER_KEYS.includes(rawFilter as DashboardFilterKey)
+      ? (rawFilter as DashboardFilterKey)
+      : 'all';
     const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
@@ -94,12 +83,16 @@ export async function GET(request: NextRequest) {
 
     const supabase = createServiceClient();
 
+    const registry = await getChannels(supabase);
+    const channels = visibleChannels(registry);
+    const baseline = baselineChannel(channels)?.code ?? null;
+
     // 1) 활성 상품 전체 (검색어만 적용 — brand_counts가 "검색 후" 기준이라 브랜드 필터 전 셋도 필요)
     const searchBrandIds = await resolveSearchBrandIds(supabase, q);
     const searchedProducts = await selectAllRange<ProductRow>((from, to) => {
       let query = supabase
         .from('products')
-        .select('id, name, sabangnet_code, brand_id, brand:brands(id, name), coupang_url, naver_url, danawa_url')
+        .select('id, name, sabangnet_code, brand_id, brand:brands(id, name), channel_urls')
         .eq('is_active', true);
       if (q) {
         const term = q.replace(/[\\%_]/g, (m) => `\\${m}`).replace(/[,()]/g, ' ').trim();
@@ -117,7 +110,7 @@ export async function GET(request: NextRequest) {
         .range(from, to);
     });
 
-    // 브랜드 필터 적용 셋 — summary/filter_counts/panel/목록의 기준
+    // 브랜드 필터 적용 셋 — counts·목록의 기준
     const products =
       brandIds.length === 0
         ? searchedProducts
@@ -132,14 +125,14 @@ export async function GET(request: NextRequest) {
         return NextResponse.json(empty);
       }
       const empty: DashboardResponse = {
+        channels,
+        baseline,
         items: [],
         sparklines: {},
         total: 0,
         page,
         page_size: pageSize,
-        summary: computeSummary([]),
-        filter_counts: { all: 0, changed: 0, bigDrop: 0, failed: 0 },
-        panel: computePanelGroups([]),
+        counts: computeFilterCounts([], baseline),
         brand_counts: buildBrandCounts(searchedProducts),
         lastCollectedAt: await buildLastCollectedAt(supabase).catch(() => null),
       };
@@ -148,33 +141,16 @@ export async function GET(request: NextRequest) {
 
     const productIds = products.map((p) => p.id);
 
-    // 2) 전체 필터셋의 현재가/경고 조립 (price_daily 2일 슬라이스, 폴백: price_logs)
+    // 2) 전체 필터셋의 현재가·상태 조립 (price_daily 2일 슬라이스, 폴백: price_logs)
     const [allItems, lastCollectedAt] = await Promise.all([
-      buildItems(supabase, products, productIds),
+      buildItems(supabase, products, productIds, channels),
       buildLastCollectedAt(supabase),
     ]);
 
-    // 3) 전체 기준 집계
-    const summary = computeSummary(allItems);
-    const filterCounts = {
-      all: allItems.length,
-      changed: allItems.filter(hasAnyChange).length,
-      bigDrop: allItems.filter((i) => hasBigDrop(i)).length,
-      failed: allItems.filter(hasFailure).length,
-    };
-    const panel = computePanelGroups(allItems);
+    // 3) 전체 기준 집계 + 필터
+    const counts = computeFilterCounts(allItems, baseline);
     const brandCounts = buildBrandCounts(searchedProducts);
-
-    // 4) 변동 필터 적용
-    const filteredItems = allItems.filter((item) => {
-      if (changeFilter === 'changed') return hasAnyChange(item);
-      if (changeFilter === 'bigDrop') return hasBigDrop(item);
-      if (changeFilter === 'failed') return hasFailure(item);
-      if (changeFilter === 'drops') return hasDrop(item);
-      if (changeFilter === 'rises') return hasRise(item);
-      if (changeFilter === 'missing') return hasMissing(item);
-      return true;
-    });
+    const filteredItems = allItems.filter((item) => matchesFilter(item, filter, baseline));
 
     if (idsOnly) {
       const body: ProductIdsResponse = {
@@ -185,30 +161,31 @@ export async function GET(request: NextRequest) {
     }
 
     // 5) 정렬 → 페이지 슬라이스 + 페이지 상품만 sparkline
-    const sortedItems = sortItems(filteredItems, sortKey);
+    const sortedItems = sortItems(filteredItems, sortKey, baseline);
     const pageItems = wantAll
       ? sortedItems
       : sortedItems.slice((page - 1) * pageSize, page * pageSize);
     const sparklines = wantAll
       ? {}
-      : await buildSparklines(supabase, pageItems.map((i) => i.product_id), days);
+      : await buildSparklines(supabase, pageItems.map((i) => i.product_id), days, baseline);
 
     const body: DashboardResponse = {
+      channels,
+      baseline,
       items: pageItems,
       sparklines,
       total: filteredItems.length,
       page: wantAll ? 1 : page,
       page_size: wantAll ? filteredItems.length : pageSize,
-      summary,
-      filter_counts: filterCounts,
-      panel,
+      counts,
       brand_counts: brandCounts,
       lastCollectedAt,
     };
     return NextResponse.json(body);
   } catch (err) {
     console.error('[api/dashboard]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Internal server error';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
 
@@ -229,6 +206,50 @@ interface DailySlice {
   latest_price: number;
   latest_store_name: string | null;
   latest_is_suspicious: boolean;
+  latest_stock_status: StockStatus | null;
+  latest_collected_at: string | null;
+}
+
+/** 채널 현재가 원천 — price_daily 행 또는 폴백 price_logs 행을 같은 모양으로 */
+interface CurrentSource {
+  price: number;
+  store_name: string | null;
+  is_suspicious: boolean;
+  stock_status: StockStatus | null;
+  collected_at: string | null;
+}
+
+interface LatestError {
+  product_id: string;
+  channel: Channel;
+  error_message: string;
+  created_at: string;
+}
+
+/**
+ * 채널 상태 판정. "가격은 항상 보여주고 상태를 따로" — 가격 유무와 상태를 분리한다.
+ * 가장 최근 시도가 실패면 그 실패가 상태(품절/수집 실패)이고, 앞서 수집된 가격은 그대로 남긴다.
+ */
+function deriveStatus(
+  current: CurrentSource | undefined,
+  latestError: LatestError | undefined
+): { status: ChannelStatus; failure_message?: string } {
+  const currentAt = current?.collected_at ? Date.parse(current.collected_at) : NaN;
+  const errorAt = latestError ? Date.parse(latestError.created_at) : NaN;
+  const errorIsLatest =
+    !!latestError && (!current || !Number.isFinite(currentAt) || errorAt > currentAt);
+
+  if (errorIsLatest && latestError) {
+    const soldOut = classifyFailure(latestError.error_message) === 'soldout';
+    return { status: soldOut ? 'sold_out' : 'failed', failure_message: latestError.error_message };
+  }
+  if (current) {
+    if (current.stock_status === 'sold_out') return { status: 'sold_out' };
+    if (current.stock_status === 'in_stock') return { status: 'on_sale' };
+    return { status: 'unknown' };
+  }
+  // 오늘·어제 시도가 없다 — 과거 이력 유무는 attachLastKnown이 stale/pending으로 가른다
+  return { status: 'pending' };
 }
 
 /**
@@ -240,21 +261,26 @@ interface DailySlice {
 async function buildItems(
   supabase: Supabase,
   products: ProductRow[],
-  productIds: string[]
+  productIds: string[],
+  channels: ChannelInfo[]
 ): Promise<PriceWithChange[]> {
   const todayStr = dateKeyKST();
   const yesterdayStr = daysAgoKeyKST(1);
+  const codes = channels.map((c) => c.code);
 
   // (product:channel) → { today?: DailySlice; yesterday?: DailySlice }
   const dailyIndex = new Map<string, { today?: DailySlice; yesterday?: DailySlice }>();
   let dailyAvailable = false;
   try {
-    // product .in() 불필요 — 날짜 인덱스 단일 스캔 (5,000상품 × 3채널 × 2일 ≤ 3만 행)
+    // product .in() 불필요 — 날짜 인덱스 단일 스캔 (5,000상품 × 노출 채널 × 2일)
     const slice = await selectAllRange<DailySlice>((from, to) =>
       supabase
         .from('price_daily')
-        .select('product_id, channel, date, latest_price, latest_store_name, latest_is_suspicious')
+        .select(
+          'product_id, channel, date, latest_price, latest_store_name, latest_is_suspicious, latest_stock_status, latest_collected_at'
+        )
         .in('date', [todayStr, yesterdayStr])
+        .in('channel', codes)
         .order('product_id', { ascending: true })
         .order('channel', { ascending: true })
         .order('date', { ascending: true })
@@ -300,68 +326,123 @@ async function buildItems(
     }
   }
 
-  const warningsMap = await buildWarnings(supabase, productIds);
+  const errorIndex = await buildLatestErrors(supabase, productIds, startOfDayKstISO(yesterdayStr));
 
-  const items = products.map((product) => {
-    const prices: ChannelPrice[] = CHANNELS.map((channel) => {
+  const items = products.map((product): PriceWithChange => {
+    const urls: ChannelUrls = product.channel_urls ?? {};
+    const prices: ChannelPrice[] = codes.map((channel) => {
       const key = `${product.id}:${channel}`;
+      if (!urls[channel]) {
+        // URL을 지운 채널의 과거 가격은 보이지 않는다 — 사용자가 일부러 뺀 채널일 수 있다
+        return { channel, price: 0, store_name: null, change: null, status: 'no_url' };
+      }
 
+      let current: CurrentSource | undefined;
+      let change: number | null = null;
       if (dailyAvailable) {
         const entry = dailyIndex.get(key);
         const today = entry?.today;
         const yesterday = entry?.yesterday;
         const source = today ?? yesterday;
-        const change =
-          today && yesterday ? today.latest_price - yesterday.latest_price : null;
-        return {
-          channel,
-          price: source?.latest_price ?? 0,
-          store_name: source?.latest_store_name ?? null,
-          change,
-          is_suspicious: source?.latest_is_suspicious === true ? true : undefined,
-        };
+        change = today && yesterday ? today.latest_price - yesterday.latest_price : null;
+        if (source) {
+          current = {
+            price: source.latest_price,
+            store_name: source.latest_store_name,
+            is_suspicious: source.latest_is_suspicious,
+            stock_status: source.latest_stock_status,
+            collected_at: source.latest_collected_at ?? `${source.date}T00:00:00+09:00`,
+          };
+        }
+      } else {
+        // 폴백 경로 — 기존 findFor(정상 우선) 로직 그대로
+        const channelLogs = logIndex.get(key) ?? [];
+        const normal = channelLogs.filter((l) => !l.is_suspicious);
+        const findFor = (arr: PriceLog[], dayKey: string): PriceLog | undefined =>
+          arr.find((l) => dateKeyKST(l.collected_at) === dayKey);
+        const todayLog = findFor(normal, todayStr) ?? findFor(channelLogs, todayStr);
+        const yesterdayLog = findFor(normal, yesterdayStr) ?? findFor(channelLogs, yesterdayStr);
+        const sourceLog = todayLog ?? yesterdayLog;
+        change = todayLog && yesterdayLog ? todayLog.price - yesterdayLog.price : null;
+        if (sourceLog) {
+          current = {
+            price: sourceLog.price,
+            store_name: sourceLog.store_name,
+            is_suspicious: sourceLog.is_suspicious,
+            stock_status: sourceLog.stock_status ?? null,
+            collected_at: sourceLog.collected_at,
+          };
+        }
       }
 
-      // 폴백 경로 — 기존 findFor(정상 우선) 로직 그대로
-      const channelLogs = logIndex.get(key) ?? [];
-      const normal = channelLogs.filter((l) => !l.is_suspicious);
-      const findFor = (arr: PriceLog[], dayKey: string): PriceLog | undefined =>
-        arr.find((l) => dateKeyKST(l.collected_at) === dayKey);
-      const todayLog = findFor(normal, todayStr) ?? findFor(channelLogs, todayStr);
-      const yesterdayLog =
-        findFor(normal, yesterdayStr) ?? findFor(channelLogs, yesterdayStr);
-      const sourceLog = todayLog ?? yesterdayLog;
+      const { status, failure_message } = deriveStatus(current, errorIndex.get(key));
       return {
         channel,
-        price: sourceLog?.price ?? 0,
-        store_name: sourceLog?.store_name ?? null,
-        change: todayLog && yesterdayLog ? todayLog.price - yesterdayLog.price : null,
-        is_suspicious: sourceLog?.is_suspicious === true ? true : undefined,
+        price: current?.price ?? 0,
+        store_name: current?.store_name ?? null,
+        change,
+        is_suspicious: current?.is_suspicious === true ? true : undefined,
+        status,
+        stock_status: current?.stock_status ?? null,
+        failure_message,
+        collected_at: current?.collected_at ?? null,
       };
     });
 
-    const warnings = warningsMap.get(product.id);
     return {
       product_id: product.id,
       product_name: product.name,
       sabangnet_code: product.sabangnet_code ?? null,
       brand_id: product.brand_id ?? null,
       brand_name: product.brand?.name ?? null,
-      urls: {
-        coupang: product.coupang_url,
-        naver: product.naver_url,
-        danawa: product.danawa_url,
-      },
+      urls,
       prices,
-      warnings: warnings && warnings.length > 0 ? warnings : undefined,
     };
   });
 
-  await attachLastKnown(supabase, items, yesterdayStr);
+  await attachLastKnown(supabase, items, yesterdayStr, codes.length);
   return items;
 }
 
-const LAST_KNOWN_RPC_CHUNK = 300;
+/**
+ * (상품×채널)별 가장 최근 실패 1건 (since 이후). 상태 판정은 "가격 이후에 실패가 있었는가"만 보므로
+ * 최신 1건이면 충분하다. RPC(022) 미적용이면 원본을 훑어 같은 결과를 만든다.
+ */
+async function buildLatestErrors(
+  supabase: Supabase,
+  productIds: string[],
+  sinceIso: string
+): Promise<Map<string, LatestError>> {
+  let rows: LatestError[];
+  try {
+    rows = await selectAllRange<LatestError>((from, to) =>
+      supabase
+        .rpc('latest_scrape_errors_since', { p_since: sinceIso })
+        .range(from, to)
+    );
+  } catch (e) {
+    console.warn('[api/dashboard] latest_scrape_errors_since RPC 실패 — 원본 조회로 폴백:', e);
+    rows = await selectByIdChunks<LatestError>(productIds, (ids, from, to) =>
+      supabase
+        .from('scrape_errors')
+        .select('product_id, channel, error_message, created_at')
+        .in('product_id', ids)
+        .gte('created_at', sinceIso)
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    );
+  }
+  const index = new Map<string, LatestError>();
+  for (const row of rows) {
+    const key = `${row.product_id}:${row.channel}`;
+    const prev = index.get(key);
+    if (!prev || Date.parse(row.created_at) > Date.parse(prev.created_at)) index.set(key, row);
+  }
+  return index;
+}
+
+/** PostgREST 1,000행 상한 — RPC 1회 결과(상품 × 노출 채널)가 이 아래로 들어오게 청크를 정한다 */
+const RPC_ROW_BUDGET = 900;
 /** RPC 미적용 환경 폴백의 조회 창 — price_daily 최신 일자로부터 이 일수만 거슬러 본다 */
 const LAST_KNOWN_FALLBACK_DAYS = 14;
 
@@ -380,18 +461,20 @@ type LastKnownRow = {
 async function attachLastKnown(
   supabase: Supabase,
   items: PriceWithChange[],
-  beforeKey: string
+  beforeKey: string,
+  channelCount: number
 ): Promise<void> {
   const needIds = items
     .filter((item) => item.prices.some((p) => p.price <= 0 && !!item.urls[p.channel]))
     .map((item) => item.product_id);
   if (needIds.length === 0) return;
+  const chunkSize = Math.max(1, Math.floor(RPC_ROW_BUDGET / Math.max(1, channelCount)));
 
   let rows: LastKnownRow[];
   try {
     rows = (
       await Promise.all(
-        chunkArray(needIds, LAST_KNOWN_RPC_CHUNK).map(async (chunk) => {
+        chunkArray(needIds, chunkSize).map(async (chunk) => {
           const { data, error } = await supabase.rpc('latest_price_before', {
             p_product_ids: chunk,
             p_before: beforeKey,
@@ -419,6 +502,8 @@ async function attachLastKnown(
           store_name: row.latest_store_name,
           date: row.date,
         };
+        // 오늘·어제 시도가 없었을 뿐 이력은 있다 — "수집 전"이 아니라 "M/D 기준"
+        if (p.status === 'pending') p.status = 'stale';
       }
     }
   }
@@ -462,136 +547,14 @@ async function lastKnownFallback(
 }
 
 /**
- * 연속 3회 이상 실패한 (상품×채널) 경고 맵.
- * RPC 결과도 PostgREST 1,000행 상한이 있어, 꽉 찬 응답(=절단 의심)이면 청크 전수 조회로 폴백.
- */
-async function buildWarnings(
-  supabase: Supabase,
-  productIds: string[]
-): Promise<Map<string, FailureWarning[]>> {
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  type ErrorRow = { product_id: string; channel: Channel; created_at: string };
-
-  let recentErrors: ErrorRow[] = [];
-  const { data: rpcRows, error: rpcErr } = await supabase.rpc('recent_failures_per_channel', {
-    p_since: sevenDaysAgo,
-    p_product_ids: productIds,
-    p_per_group: 10,
-  });
-  if (!rpcErr && Array.isArray(rpcRows) && rpcRows.length < 1000) {
-    recentErrors = rpcRows as ErrorRow[];
-  } else {
-    recentErrors = await selectByIdChunks<ErrorRow>(productIds, (ids, from, to) =>
-      supabase
-        .from('scrape_errors')
-        .select('product_id, channel, created_at')
-        .in('product_id', ids)
-        .gte('created_at', sevenDaysAgo)
-        .order('created_at', { ascending: false })
-        .range(from, to)
-    );
-  }
-
-  // "연속 실패"는 마지막 성공 수집 이후의 실패만 센다
-  const lastSuccessMap = new Map<string, number>();
-  if (recentErrors.length > 0) {
-    const failingIds = Array.from(new Set(recentErrors.map((r) => r.product_id)));
-    const successRows = await selectByIdChunks<{
-      product_id: string;
-      channel: Channel;
-      collected_at: string;
-    }>(failingIds, (ids, from, to) =>
-      supabase
-        .from('price_logs')
-        .select('product_id, channel, collected_at')
-        .in('product_id', ids)
-        .gte('collected_at', sevenDaysAgo)
-        .order('collected_at', { ascending: false })
-        .range(from, to)
-    );
-    for (const row of successRows) {
-      const key = `${row.product_id}:${row.channel}`;
-      const t = new Date(row.collected_at).getTime();
-      const prev = lastSuccessMap.get(key) ?? 0;
-      if (Number.isFinite(t) && t > prev) lastSuccessMap.set(key, t);
-    }
-  }
-
-  const failureMap = new Map<string, number>();
-  {
-    const grouped = new Map<string, string[]>();
-    for (const err of recentErrors) {
-      const key = `${err.product_id}:${err.channel}`;
-      const arr = grouped.get(key);
-      if (arr) arr.push(err.created_at);
-      else grouped.set(key, [err.created_at]);
-    }
-    for (const [key, timestamps] of grouped) {
-      const latestSuccessTime = lastSuccessMap.get(key) ?? 0;
-      let consecutive = 0;
-      for (const t of timestamps) {
-        if (new Date(t).getTime() > latestSuccessTime) consecutive++;
-      }
-      if (consecutive >= 3) failureMap.set(key, consecutive);
-    }
-  }
-
-  // 실패 셋에 한해 최신 실패 사유/시각 보충
-  const messageMap = new Map<string, { message: string; at: string }>();
-  if (failureMap.size > 0) {
-    const failingProductIds = Array.from(
-      new Set(Array.from(failureMap.keys()).map((k) => k.split(':')[0]))
-    );
-    type MsgRow = {
-      product_id: string;
-      channel: string;
-      error_message: string;
-      created_at: string;
-    };
-    const msgRows = await selectByIdChunks<MsgRow>(failingProductIds, (ids, from, to) =>
-      supabase
-        .from('scrape_errors')
-        .select('product_id, channel, error_message, created_at')
-        .in('product_id', ids)
-        .gte('created_at', sevenDaysAgo)
-        .order('created_at', { ascending: false })
-        .range(from, to)
-    );
-    for (const r of msgRows) {
-      const key = `${r.product_id}:${r.channel}`;
-      // order desc 이므로 키별 첫 등장 = 최신
-      if (!messageMap.has(key)) {
-        messageMap.set(key, { message: r.error_message, at: r.created_at });
-      }
-    }
-  }
-
-  const result = new Map<string, FailureWarning[]>();
-  for (const [key, count] of failureMap) {
-    const [productId, channel] = key.split(':') as [string, Channel];
-    const msg = messageMap.get(key);
-    const warning: FailureWarning = {
-      product_id: productId,
-      channel,
-      consecutive_failures: count,
-      last_failure_message: msg?.message ?? '',
-      last_failure_at: msg?.at ?? '',
-    };
-    const arr = result.get(productId);
-    if (arr) arr.push(warning);
-    else result.set(productId, [warning]);
-  }
-  return result;
-}
-
-/**
- * 페이지 내 상품만의 스파크라인 — price_daily의 min_price(정상 일 최저) 기반.
- * 채널 구분 없이 그날 최저 하나. price_daily가 없으면 기존 price_logs 폴백.
+ * 페이지 내 상품만의 스파크라인 — 비교 기준 채널의 price_daily.min_price(정상 일 최저).
+ * 기준 채널이 없으면 채널 구분 없이 그날 최저. price_daily가 없으면 price_logs 폴백.
  */
 async function buildSparklines(
   supabase: Supabase,
   productIds: string[],
-  days: number
+  days: number,
+  baseline: Channel | null
 ): Promise<Record<string, number[]>> {
   if (productIds.length === 0) return {};
   const sinceKey = daysAgoKeyKST(days - 1);
@@ -604,16 +567,16 @@ async function buildSparklines(
       product_id: string;
       date: string;
       min_price: number | null;
-    }>(productIds, (ids, from, to) =>
-      supabase
+    }>(productIds, (ids, from, to) => {
+      let query = supabase
         .from('price_daily')
         .select('product_id, date, min_price')
         .in('product_id', ids)
         .gte('date', sinceKey)
-        .not('min_price', 'is', null)
-        .order('date', { ascending: true })
-        .range(from, to)
-    );
+        .not('min_price', 'is', null);
+      if (baseline) query = query.eq('channel', baseline);
+      return query.order('date', { ascending: true }).range(from, to);
+    });
     dailyOk = true;
     for (const row of rows) {
       if (row.min_price === null) continue;
@@ -631,15 +594,16 @@ async function buildSparklines(
       product_id: string;
       price: number;
       collected_at: string;
-    }>(productIds, (ids, from, to) =>
-      supabase
+    }>(productIds, (ids, from, to) => {
+      let query = supabase
         .from('price_logs')
         .select('product_id, price, collected_at')
         .in('product_id', ids)
         .eq('is_suspicious', false)
-        .gte('collected_at', startOfDayKstISO(sinceKey))
-        .range(from, to)
-    );
+        .gte('collected_at', startOfDayKstISO(sinceKey));
+      if (baseline) query = query.eq('channel', baseline);
+      return query.range(from, to);
+    });
     for (const log of logs) {
       const day = dateKeyKST(log.collected_at);
       if (!grouped.has(log.product_id)) grouped.set(log.product_id, new Map());

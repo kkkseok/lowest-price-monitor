@@ -21,14 +21,16 @@ import { useToast } from '@/components/Toast';
 import type {
   Product,
   Brand,
+  ChannelInfo,
   CreateProductInput,
-  Channel,
   ProductIdsResponse,
   ProductOpsFilter,
 } from '@/types/database';
-import { PRODUCT_OPS_FILTERS } from '@/types/database';
+import { isProductOpsFilter } from '@/types/database';
 import ChannelBadges from '@/components/ChannelBadges';
 import InlineUrlEditor from '@/components/InlineUrlEditor';
+import { useChannels } from '@/hooks/useChannels';
+import { channelColor, visibleChannels } from '@/lib/channel-utils';
 
 // xlsx-js-style을 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
 // open=true가 될 때까지 코드 다운로드를 미룬다.
@@ -42,7 +44,11 @@ type SortKey = 'name' | 'created' | 'status';
 type SortDir = 'asc' | 'desc';
 
 const STATUS_CODEC = enumCodec<StatusFilter>(['all', 'active', 'inactive'], 'all');
-const OPS_CODEC = enumCodec<OpsPreset>(PRODUCT_OPS_FILTERS, 'none');
+// missing:<채널코드>는 채널 수만큼 늘어나 고정 enum으로 못 묶는다 — 형식 검사로 대신
+const OPS_CODEC = {
+  parse: (raw: string | null): OpsPreset => (isProductOpsFilter(raw) ? raw : 'none'),
+  format: (v: OpsPreset) => (v === 'none' ? null : v),
+};
 // 페이지 번호 URL 동기화 — 1이 기본이라 1일 땐 query에서 제거
 const PAGE_CODEC = {
   parse: (raw: string | null) => {
@@ -54,22 +60,10 @@ const PAGE_CODEC = {
 
 const PAGE_SIZE = 50;
 
-const CHANNEL_COLORS: Record<Channel, string> = {
-  coupang: '#E44232',
-  naver: '#03C75A',
-  danawa: '#0068B7',
-};
-
-const CHANNEL_LABELS: Record<Channel, string> = {
-  coupang: '쿠팡',
-  naver: '네이버',
-  danawa: '다나와',
-};
-
-const CHANNELS: Channel[] = ['coupang', 'naver', 'danawa'];
-
 export default function ManageProductsPage() {
   const toast = useToast();
+  const { channels: registry } = useChannels();
+  const channels = useMemo(() => visibleChannels(registry ?? []), [registry]);
   const searchParams = useSearchParams();
   const focusId = searchParams.get('id');
 
@@ -221,16 +215,17 @@ export default function ManageProductsPage() {
         onRemove: () => setStatusFilter('all'),
       });
     if (opsPreset !== 'none') {
-      const opsLabel: Record<Exclude<OpsPreset, 'none'>, string> = {
+      const baseLabels: Record<string, string> = {
         noUrl: 'URL 미등록',
         partialUrl: 'URL 일부 누락',
         noBrand: '브랜드 미분류',
-        missingCoupang: '쿠팡 URL 없음',
-        missingNaver: '네이버 URL 없음',
-        missingDanawa: '다나와 URL 없음',
       };
+      const missingCode = opsPreset.startsWith('missing:') ? opsPreset.slice('missing:'.length) : null;
+      const label = missingCode
+        ? `${channels.find((c) => c.code === missingCode)?.name ?? missingCode} URL 없음`
+        : baseLabels[opsPreset] ?? opsPreset;
       items.push({
-        label: opsLabel[opsPreset],
+        label,
         tone: 'filter',
         onRemove: () => setOpsPreset('none'),
       });
@@ -254,7 +249,7 @@ export default function ManageProductsPage() {
     return items;
     // setter들은 useUrlState의 안정 참조 + setPage 조합이라 deps 불필요
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, statusFilter, brandSelection, opsPreset, brands]);
+  }, [search, statusFilter, brandSelection, opsPreset, brands, channels]);
 
   const clearAllFilters = () => {
     setSearch('');
@@ -554,21 +549,18 @@ export default function ManageProductsPage() {
             }
           />
           {missingByChannel &&
-            (
-              [
-                ['missingCoupang', '쿠팡 없음', missingByChannel.coupang],
-                ['missingNaver', '네이버 없음', missingByChannel.naver],
-                ['missingDanawa', '다나와 없음', missingByChannel.danawa],
-              ] as const
-            ).map(([key, label, count]) => (
-              <OpsChip
-                key={key}
-                label={label}
-                count={count}
-                active={opsPreset === key}
-                onClick={() => setOpsPreset(opsPreset === key ? 'none' : key)}
-              />
-            ))}
+            channels.map((ch) => {
+              const key: OpsPreset = `missing:${ch.code}`;
+              return (
+                <OpsChip
+                  key={key}
+                  label={`${ch.name} 없음`}
+                  count={missingByChannel[ch.code] ?? 0}
+                  active={opsPreset === key}
+                  onClick={() => setOpsPreset(opsPreset === key ? 'none' : key)}
+                />
+              );
+            })}
           <OpsChip
             label="브랜드 미분류"
             count={opsCounts.noBrand}
@@ -679,6 +671,7 @@ export default function ManageProductsPage() {
                 <ProductCardMobile
                   key={product.id}
                   product={product}
+                  channels={channels}
                   isSelected={isSelected}
                   isExpanded={isExpanded}
                   onToggleSelect={() => toggleSelect(product.id)}
@@ -765,6 +758,7 @@ export default function ManageProductsPage() {
                   <ProductRow
                     key={product.id}
                     product={product}
+                    channels={channels}
                     isExpanded={isExpanded}
                     isSelected={isSelected}
                     onToggleExpand={() => toggleExpand(product.id)}
@@ -972,6 +966,7 @@ function SortableHeader({
 
 interface ProductRowProps {
   product: Product;
+  channels: ChannelInfo[];
   isExpanded: boolean;
   isSelected: boolean;
   onToggleExpand: () => void;
@@ -986,6 +981,7 @@ interface ProductRowProps {
 
 function ProductRow({
   product,
+  channels,
   isExpanded,
   isSelected,
   onToggleExpand,
@@ -1048,13 +1044,7 @@ function ProductRow({
           </div>
         </td>
         <td className="px-3 py-2 text-center" onClick={onToggleExpand}>
-          <ChannelBadges
-            urls={{
-              coupang: product.coupang_url,
-              naver: product.naver_url,
-              danawa: product.danawa_url,
-            }}
-          />
+          <ChannelBadges urls={product.channel_urls} channels={channels} />
         </td>
         <td className="px-3 py-2 text-center" onClick={onToggleExpand}>
           <span
@@ -1110,9 +1100,10 @@ function ProductRow({
       {isExpanded && (
         <tr className="bg-gray-50/60 border-b border-gray-100">
           <td colSpan={7} className="px-4 py-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-              {CHANNELS.map((ch) => {
-                const url = product[`${ch}_url` as const];
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 text-xs">
+              {channels.map((c) => {
+                const ch = c.code;
+                const url = product.channel_urls[ch];
                 return (
                   <div
                     key={ch}
@@ -1120,10 +1111,10 @@ function ProductRow({
                   >
                     <span
                       className="inline-block w-2 h-2 rounded-full flex-shrink-0"
-                      style={{ backgroundColor: CHANNEL_COLORS[ch] }}
+                      style={{ backgroundColor: channelColor(channels, ch) }}
                     />
-                    <span className="text-gray-500 w-12 flex-shrink-0">
-                      {CHANNEL_LABELS[ch]}
+                    <span className="text-gray-500 w-14 flex-shrink-0 truncate" title={c.name}>
+                      {c.name}
                     </span>
                     {url ? (
                       <a
@@ -1140,6 +1131,7 @@ function ProductRow({
                         productId={product.id}
                         productName={product.name}
                         channel={ch}
+                        channelName={c.name}
                         onSaved={onUrlSaved}
                       />
                     )}
@@ -1156,6 +1148,7 @@ function ProductRow({
 
 interface ProductCardMobileProps {
   product: Product;
+  channels: ChannelInfo[];
   isSelected: boolean;
   isExpanded: boolean;
   onToggleSelect: () => void;
@@ -1168,6 +1161,7 @@ interface ProductCardMobileProps {
 
 function ProductCardMobile({
   product,
+  channels,
   isSelected,
   isExpanded,
   onToggleSelect,
@@ -1218,13 +1212,7 @@ function ProductCardMobile({
               </div>
             )}
             <div className="mt-1.5 flex items-center gap-2 text-xs text-gray-500">
-              <ChannelBadges
-                urls={{
-                  coupang: product.coupang_url,
-                  naver: product.naver_url,
-                  danawa: product.danawa_url,
-                }}
-              />
+              <ChannelBadges urls={product.channel_urls} channels={channels} />
               <span
                 className={`inline-block px-1.5 py-0.5 text-[11px] rounded-full ${
                   product.is_active
@@ -1243,8 +1231,9 @@ function ProductCardMobile({
 
         {isExpanded && (
           <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
-            {CHANNELS.map((ch) => {
-              const url = product[`${ch}_url` as const];
+            {channels.map((c) => {
+              const ch = c.code;
+              const url = product.channel_urls[ch];
               return (
                 <div
                   key={ch}
@@ -1252,10 +1241,10 @@ function ProductCardMobile({
                 >
                   <span
                     className="inline-block w-2 h-2 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: CHANNEL_COLORS[ch] }}
+                    style={{ backgroundColor: channelColor(channels, ch) }}
                   />
-                  <span className="text-gray-500 w-10 shrink-0">
-                    {CHANNEL_LABELS[ch]}
+                  <span className="text-gray-500 w-12 shrink-0 truncate" title={c.name}>
+                    {c.name}
                   </span>
                   {url ? (
                     <a
@@ -1272,6 +1261,7 @@ function ProductCardMobile({
                       productId={product.id}
                       productName={product.name}
                       channel={ch}
+                      channelName={c.name}
                       onSaved={onUrlSaved}
                     />
                   )}

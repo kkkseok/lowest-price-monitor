@@ -1,5 +1,50 @@
-/** 수집 채널 */
-export type Channel = 'coupang' | 'naver' | 'danawa';
+/**
+ * 수집 채널 코드 — channels.code. 채널은 업로드 양식 헤더로 늘어나므로 고정 유니온이 아니다.
+ * 표시명·순서·비교 기준 여부는 ChannelInfo(채널 레지스트리)에서 읽는다.
+ */
+export type Channel = string;
+
+/** brightdata: Web Unlocker 경유(GitHub Actions) / crawler: 자체 크롤러(로컬 실행) */
+export type CollectorKind = 'brightdata' | 'crawler';
+
+/** channels 테이블 */
+export interface ChannelInfo {
+  code: Channel;
+  /** 화면 표시명 = 업로드 엑셀 헤더 */
+  name: string;
+  sort_order: number;
+  /** 가격 비교 기준 채널 (최대 1개) */
+  is_baseline: boolean;
+  is_visible: boolean;
+  is_collected: boolean;
+  collector: CollectorKind;
+  color: string | null;
+}
+
+/** 상품별 채널 URL — { 채널코드: URL }. 키가 없으면 미등록 */
+export type ChannelUrls = Record<Channel, string>;
+
+/** 파서가 판정한 판매 상태. null = 판정 근거 없음 */
+export type StockStatus = 'in_stock' | 'sold_out';
+
+/**
+ * 대시보드 채널 셀의 상태.
+ *  on_sale  : 판매중 (오늘·어제 수집 성공)
+ *  sold_out : 품절 (가격이 있으면 함께 표시)
+ *  failed   : 가장 최근 수집이 실패 — failure_message에 원인
+ *  stale    : 오늘·어제 수집 시도가 없음 — 마지막 수집가를 날짜와 함께 표시
+ *  pending  : URL은 있으나 수집 이력이 없음
+ *  unknown  : 가격은 수집됐으나 판매 상태를 판정할 근거가 없음
+ *  no_url   : URL 미등록
+ */
+export type ChannelStatus =
+  | 'on_sale'
+  | 'sold_out'
+  | 'failed'
+  | 'stale'
+  | 'pending'
+  | 'unknown'
+  | 'no_url';
 
 /** brands 테이블 */
 export interface Brand {
@@ -15,9 +60,7 @@ export interface Product {
   sabangnet_code: string | null;
   brand_id: string | null;
   brand_name?: string | null;
-  coupang_url: string | null;
-  naver_url: string | null;
-  danawa_url: string | null;
+  channel_urls: ChannelUrls;
   created_at: string;
   is_active: boolean;
 }
@@ -32,6 +75,7 @@ export interface PriceLog {
   collected_at: string;
   is_manual: boolean;
   is_suspicious: boolean;
+  stock_status?: StockStatus | null;
 }
 
 /**
@@ -50,6 +94,8 @@ export interface PriceDaily {
   latest_price: number;
   latest_store_name: string | null;
   latest_is_suspicious: boolean;
+  latest_stock_status: StockStatus | null;
+  latest_collected_at: string | null;
   sample_count: number;
   updated_at: string;
 }
@@ -74,6 +120,12 @@ export interface ChannelPrice {
    * 쓰지 않고 표시 전용이다 — price를 덮어쓰면 오래된 값이 "현재 최저가"로 둔갑한다.
    */
   last_known?: LastKnownPrice;
+  status: ChannelStatus;
+  stock_status?: StockStatus | null;
+  /** status='failed' | 'sold_out'(실패로 판정된 품절)일 때 가장 최근 실패 사유 */
+  failure_message?: string;
+  /** 현재가(price)를 수집한 시각 */
+  collected_at?: string | null;
 }
 
 /** 표시 전용 과거 가격 — price_daily의 그날 latest_* */
@@ -84,13 +136,6 @@ export interface LastKnownPrice {
   date: string;
 }
 
-/** 채널별 URL 맵 */
-export interface ProductUrls {
-  coupang: string | null;
-  naver: string | null;
-  danawa: string | null;
-}
-
 /** 메인 페이지 표시용 — 상품별 채널 가격 + 전일 대비 변동 */
 export interface PriceWithChange {
   product_id: string;
@@ -98,40 +143,30 @@ export interface PriceWithChange {
   sabangnet_code: string | null;
   brand_id: string | null;
   brand_name: string | null;
-  urls: ProductUrls;
+  urls: ChannelUrls;
+  /** 화면 노출 채널 전부, 채널 sort_order 순 (URL 미등록 채널은 status='no_url') */
   prices: ChannelPrice[];
   warnings?: FailureWarning[];
 }
 
 /** 상품 상태 필터 */
 export type ProductStatusFilter = 'all' | 'active' | 'inactive';
-/** 운영 프리셋 필터 — 정리 작업이 필요한 상품 찾기 */
-export type ProductOpsFilter =
-  | 'none'
-  | 'noUrl'
-  | 'partialUrl'
-  | 'noBrand'
-  /** 특정 채널 URL만 비어 있는 상품 — "일부 누락" 중 어느 채널을 채울지 고를 수 있게 */
-  | 'missingCoupang'
-  | 'missingNaver'
-  | 'missingDanawa';
+/**
+ * 운영 프리셋 필터 — 정리 작업이 필요한 상품 찾기.
+ * missing:<채널코드> = 그 채널 URL만 비어 있는 상품 (채널이 늘어나도 타입을 고치지 않게 문자열 패턴)
+ */
+export type ProductOpsFilter = 'none' | 'noUrl' | 'partialUrl' | 'noBrand' | `missing:${string}`;
 
-export const PRODUCT_OPS_FILTERS: ProductOpsFilter[] = [
-  'none',
-  'noUrl',
-  'partialUrl',
-  'noBrand',
-  'missingCoupang',
-  'missingNaver',
-  'missingDanawa',
-];
+const BASE_OPS_FILTERS = ['none', 'noUrl', 'partialUrl', 'noBrand'] as const;
 
-/** ProductFacets.ops에 없는 채널별 누락 카운트 — products_facets RPC 밖에서 별도 집계 */
-export interface ProductMissingByChannel {
-  coupang: number;
-  naver: number;
-  danawa: number;
+export function isProductOpsFilter(v: string | null | undefined): v is ProductOpsFilter {
+  if (!v) return false;
+  if ((BASE_OPS_FILTERS as readonly string[]).includes(v)) return true;
+  return /^missing:[a-z0-9][a-z0-9_]{0,31}$/.test(v);
 }
+
+/** 채널코드 → URL 미등록 상품 수 (products_facets RPC의 missing_by_channel) */
+export type ProductMissingByChannel = Record<Channel, number>;
 export type ProductSortKey = 'created' | 'name' | 'status';
 export type SortDirection = 'asc' | 'desc';
 
@@ -142,6 +177,7 @@ export interface ProductFacets {
   /** brand_id → 상품 수 */
   brands: Record<string, number>;
   uncategorized: number;
+  missing_by_channel?: ProductMissingByChannel;
 }
 
 /** GET /api/products 응답 (서버 페이지네이션) */
@@ -162,15 +198,19 @@ export interface ProductIdsResponse {
   total: number;
 }
 
+/**
+ * 채널 URL 입력 — { 채널코드: URL | null }. 수정(PUT)에서는 부분 패치:
+ * 키가 없으면 그 채널은 그대로, null/빈 문자열이면 삭제.
+ */
+export type ChannelUrlsInput = Record<Channel, string | null>;
+
 /** 상품 등록 입력 — brand_name 우선(없으면 brand_id 그대로). 신규 브랜드는 서버에서 upsert */
 export interface CreateProductInput {
   name: string;
   sabangnet_code?: string | null;
   brand_name?: string | null;
   brand_id?: string | null;
-  coupang_url?: string | null;
-  naver_url?: string | null;
-  danawa_url?: string | null;
+  channel_urls?: ChannelUrlsInput;
 }
 
 /** 상품 수정 입력 */
@@ -179,10 +219,18 @@ export interface UpdateProductInput {
   sabangnet_code?: string | null;
   brand_name?: string | null;
   brand_id?: string | null;
-  coupang_url?: string | null;
-  naver_url?: string | null;
-  danawa_url?: string | null;
+  channel_urls?: ChannelUrlsInput;
   is_active?: boolean;
+}
+
+/** POST /api/channels 입력 — 업로드 헤더에서 발견한 새 채널 이름들 */
+export interface CreateChannelsInput {
+  names: string[];
+}
+
+/** GET·POST /api/channels 응답 */
+export interface ChannelsResponse {
+  channels: ChannelInfo[];
 }
 
 /** 단일 채널 수집 결과 */
@@ -215,68 +263,49 @@ export interface FailureWarning {
   last_failure_at: string;
 }
 
-/** 전체 KPI 집계 (대시보드 SummaryCards) */
-export interface SummaryStats {
-  totalProducts: number;
-  changedProducts: number;
-  averageChangePct: number | null;
-  failedChannels: number;
-}
+/**
+ * 메인 목록 필터 — 모두 비교 기준 채널(쿠팡) 관점.
+ *  cheaper  : 쿠팡보다 싼 채널이 하나라도 있음 (현재가 기준)
+ *  soldOut  : 쿠팡 품절
+ *  failed   : 최근 수집이 실패한 채널이 있음
+ *  changed  : 어제 대비 가격이 바뀐 채널이 있음
+ *  noBaseline : 쿠팡 가격이 없음 (URL 미등록 또는 수집 이력 없음) — 비교 불가
+ */
+export type DashboardFilterKey = 'all' | 'cheaper' | 'soldOut' | 'failed' | 'changed' | 'noBaseline';
 
-/** 메인 목록 변동 필터 */
-export type ChangeFilterKey =
-  | 'all'
-  | 'changed'
-  | 'bigDrop'
-  | 'failed'
-  | 'drops'
-  | 'rises'
-  | 'missing';
+/** 필터별 상품 수 — 요약 카드 = 필터 버튼 */
+export type DashboardFilterCounts = Record<DashboardFilterKey, number>;
 
 /**
  * 메인 목록 정렬 — 서버가 필터 결과 "전체"를 정렬한 뒤 페이지를 자른다.
- * (클라이언트 정렬은 50개 페이지 안에서만 섞여 "가장 많이 떨어진 상품"을 놓친다)
- * default: 등록 최신순 / drop: 하락률 큰 순 / rise: 상승률 큰 순
+ * (클라이언트 정렬은 50개 페이지 안에서만 섞여 "가장 싼 곳이 있는 상품"을 놓친다)
+ * gap: 쿠팡 대비 가장 싼 채널의 격차 큰 순 / drop·rise·price_*: 쿠팡 가격 기준
  */
-export type DashboardSortKey = 'default' | 'drop' | 'rise' | 'price_asc' | 'price_desc' | 'name';
-
-export interface PanelEntry {
-  item: PriceWithChange;
-  pct: number;
-}
-
-/** ActionPanels 4-패널 서버 집계 — Top N + 전체 카운트 */
-export interface PanelGroups {
-  drops: PanelEntry[];
-  rises: PanelEntry[];
-  failed: PriceWithChange[];
-  missing: PriceWithChange[];
-  counts: {
-    drops: number;
-    rises: number;
-    failed: number;
-    missing: number;
-    /** missing 중 URL이 하나도 없는 상품 — 할 일: URL 등록 */
-    missing_no_url: number;
-    /** missing 중 URL은 있는데 현재가가 없는 상품 — 할 일: 수집 확인 */
-    missing_not_collected: number;
-  };
-}
+export type DashboardSortKey =
+  | 'default'
+  | 'gap'
+  | 'drop'
+  | 'rise'
+  | 'price_asc'
+  | 'price_desc'
+  | 'name';
 
 /**
- * GET /api/dashboard 응답 (v2 — 서버 필터/페이지네이션).
- * items는 요청한 페이지 슬라이스, 나머지 집계(summary/filter_counts/panel/brand_counts)는
- * 검색·브랜드 필터가 적용된 "전체" 기준. sparklines는 페이지 내 상품만.
+ * GET /api/dashboard 응답 (v3 — 비교 기준 채널 중심).
+ * items는 요청한 페이지 슬라이스, counts·brand_counts는 검색·브랜드 필터가 적용된 "전체" 기준.
+ * sparklines는 페이지 내 상품의 비교 기준 채널 가격.
  */
 export interface DashboardResponse {
+  /** 화면 노출 채널 (sort_order 순) — 컬럼·셀 순서의 단일 소스 */
+  channels: ChannelInfo[];
+  /** 비교 기준 채널 코드. 레지스트리에 기준이 없으면 null */
+  baseline: Channel | null;
   items: PriceWithChange[];
   sparklines: Record<string, number[]>;
   total: number;
   page: number;
   page_size: number;
-  summary: SummaryStats;
-  filter_counts: { all: number; changed: number; bigDrop: number; failed: number };
-  panel: PanelGroups;
+  counts: DashboardFilterCounts;
   brand_counts: { byId: Record<string, number>; uncategorized: number };
   lastCollectedAt: string | null;
 }

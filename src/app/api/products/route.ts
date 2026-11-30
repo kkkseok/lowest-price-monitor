@@ -7,41 +7,14 @@ import {
   parseProductListFilters,
   resolveSearchBrandIds,
 } from '@/lib/products-query';
+import { getChannels } from '@/lib/channels';
+import { cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
+import { PRODUCT_SELECT, mapProduct, type ProductRowWithBrand } from '@/lib/product-row';
 import type {
-  Product,
   ProductFacets,
-  ProductMissingByChannel,
   ProductListResponse,
   CreateProductInput,
 } from '@/types/database';
-
-type ProductRowWithBrand = {
-  id: string;
-  name: string;
-  sabangnet_code: string | null;
-  brand_id: string | null;
-  coupang_url: string | null;
-  naver_url: string | null;
-  danawa_url: string | null;
-  created_at: string;
-  is_active: boolean;
-  brand: { id: string; name: string } | null;
-};
-
-function mapProduct(row: ProductRowWithBrand): Product {
-  return {
-    id: row.id,
-    name: row.name,
-    sabangnet_code: row.sabangnet_code,
-    brand_id: row.brand_id,
-    brand_name: row.brand?.name ?? null,
-    coupang_url: row.coupang_url,
-    naver_url: row.naver_url,
-    danawa_url: row.danawa_url,
-    created_at: row.created_at,
-    is_active: row.is_active,
-  };
-}
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
@@ -53,7 +26,7 @@ const MAX_PAGE_SIZE = 100;
  * 상품 1,000개 초과 시 오래된 상품이 목록에서 "사라지는" 문제가 있었다.
  *
  * Query: page(1-base) / page_size(≤100) / q / status / brand_ids(__none__ 지원) /
- *        ops / sort / dir / include_facets
+ *        ops(none|noUrl|partialUrl|noBrand|missing:<채널코드>) / sort / dir / include_facets
  * 응답: ProductListResponse (src/types/database.ts)
  */
 export async function GET(request: NextRequest) {
@@ -68,12 +41,13 @@ export async function GET(request: NextRequest) {
     const includeFacets = searchParams.get('include_facets') === 'true';
 
     const supabase = createServiceClient();
-    const searchBrandIds = await resolveSearchBrandIds(supabase, filters.q);
+    const [searchBrandIds, channels] = await Promise.all([
+      resolveSearchBrandIds(supabase, filters.q),
+      getChannels(supabase),
+    ]);
 
-    let query = supabase
-      .from('products')
-      .select('*, brand:brands(id, name)', { count: 'exact' });
-    query = applyProductFilters(query, filters, searchBrandIds);
+    let query = supabase.from('products').select(PRODUCT_SELECT, { count: 'exact' });
+    query = applyProductFilters(query, filters, searchBrandIds, channels);
     query = applyProductSort(query, filters);
 
     const from = (page - 1) * pageSize;
@@ -84,42 +58,29 @@ export async function GET(request: NextRequest) {
     }
 
     let facets: ProductFacets | undefined;
-    let missingByChannel: ProductMissingByChannel | undefined;
     if (includeFacets) {
-      // 채널별 누락 수는 products_facets RPC에 없어 head count 3건으로 보충 (행 전송 없음)
-      const missingCount = (col: 'coupang_url' | 'naver_url' | 'danawa_url') =>
-        supabase.from('products').select('id', { count: 'exact', head: true }).is(col, null);
-      const [facetsRes, mc, mn, md] = await Promise.all([
-        supabase.rpc('products_facets'),
-        missingCount('coupang_url'),
-        missingCount('naver_url'),
-        missingCount('danawa_url'),
-      ]);
+      const facetsRes = await supabase.rpc('products_facets');
       if (facetsRes.error) {
         console.warn(`[api/products GET] facets 조회 실패 (생략): ${facetsRes.error.message}`);
       } else if (facetsRes.data) {
         facets = facetsRes.data as ProductFacets;
       }
-      if (!mc.error && !mn.error && !md.error) {
-        missingByChannel = { coupang: mc.count ?? 0, naver: mn.count ?? 0, danawa: md.count ?? 0 };
-      } else {
-        console.warn('[api/products GET] 채널별 누락 카운트 조회 실패 (생략)');
-      }
     }
 
-    const rows = (data ?? []) as ProductRowWithBrand[];
+    const rows = (data ?? []) as unknown as ProductRowWithBrand[];
     const response: ProductListResponse = {
       items: rows.map(mapProduct),
       total: count ?? rows.length,
       page,
       page_size: pageSize,
       ...(facets ? { facets } : {}),
-      ...(missingByChannel ? { missing_by_channel: missingByChannel } : {}),
+      ...(facets?.missing_by_channel ? { missing_by_channel: facets.missing_by_channel } : {}),
     };
     return NextResponse.json(response);
   } catch (err) {
     console.error('[api/products GET]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Internal server error';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
 
@@ -159,6 +120,14 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createServiceClient();
+    const channels = await getChannels(supabase);
+    const unknown = unknownChannelCodes(body.channel_urls, channels);
+    if (unknown.length > 0) {
+      return NextResponse.json(
+        { error: `등록되지 않은 채널입니다: ${unknown.join(', ')}` },
+        { status: 400 }
+      );
+    }
     const brandId = await resolveBrandId(supabase, body);
 
     const { data, error } = await supabase
@@ -167,18 +136,16 @@ export async function POST(request: NextRequest) {
         name: body.name.trim(),
         sabangnet_code: body.sabangnet_code?.trim() || null,
         brand_id: brandId,
-        coupang_url: body.coupang_url || null,
-        naver_url: body.naver_url || null,
-        danawa_url: body.danawa_url || null,
+        channel_urls: cleanChannelUrls(body.channel_urls),
       })
-      .select('*, brand:brands(id, name)')
+      .select(PRODUCT_SELECT)
       .single();
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json(mapProduct(data as ProductRowWithBrand), { status: 201 });
+    return NextResponse.json(mapProduct(data as unknown as ProductRowWithBrand), { status: 201 });
   } catch (err) {
     console.error('[api/products POST]', err);
     const msg = err instanceof Error ? err.message : 'Internal server error';

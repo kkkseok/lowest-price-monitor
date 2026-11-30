@@ -7,6 +7,7 @@ import {
   parseProductListFilters,
   resolveSearchBrandIds,
 } from '@/lib/products-query';
+import { getChannels } from '@/lib/channels';
 import type { ProductIdsResponse } from '@/types/database';
 
 /**
@@ -22,11 +23,14 @@ export async function GET(request: NextRequest) {
     const filters = parseProductListFilters(searchParams);
 
     const supabase = createServiceClient();
-    const searchBrandIds = await resolveSearchBrandIds(supabase, filters.q);
+    const [searchBrandIds, channels] = await Promise.all([
+      resolveSearchBrandIds(supabase, filters.q),
+      getChannels(supabase),
+    ]);
 
     const rows = await selectAllRange<{ id: string }>((from, to) => {
       let query = supabase.from('products').select('id');
-      query = applyProductFilters(query, filters, searchBrandIds);
+      query = applyProductFilters(query, filters, searchBrandIds, channels);
       query = applyProductSort(query, filters);
       return query.range(from, to);
     });

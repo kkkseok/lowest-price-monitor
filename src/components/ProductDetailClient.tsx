@@ -9,6 +9,8 @@ import { ChartSkeleton } from '@/components/Skeleton';
 import { useToast } from '@/components/Toast';
 import { HEALTH_DELAYED_HOURS } from '@/lib/collection-health';
 import { loadDashboardUrl, loadNeighbors } from '@/lib/dashboard-nav';
+import { useChannels } from '@/hooks/useChannels';
+import { baselineChannel, channelColor, channelName, visibleChannels } from '@/lib/channel-utils';
 import type { Channel, PriceLog, Product } from '@/types/database';
 
 // recharts는 무거우므로 상세 페이지에서 지연 로드해 초기 청크에서 제외한다.
@@ -49,20 +51,6 @@ const PERIOD_LABELS: Record<Period, string> = {
   all: '전체',
 };
 
-const CHANNELS: Channel[] = ['coupang', 'naver', 'danawa'];
-
-const CHANNEL_LABELS: Record<Channel, string> = {
-  coupang: '쿠팡',
-  naver: '네이버',
-  danawa: '다나와',
-};
-
-const CHANNEL_COLORS: Record<Channel, string> = {
-  coupang: '#E44232',
-  naver: '#03C75A',
-  danawa: '#0068B7',
-};
-
 const PAGE_SIZE = 25;
 
 function getStartDate(period: Period): string | undefined {
@@ -91,6 +79,13 @@ export default function ProductDetailClient({
   autoExpandedFrom = null,
 }: Props) {
   const product = initialProduct;
+  const { channels: registry } = useChannels();
+  const channels = useMemo(() => visibleChannels(registry ?? []), [registry]);
+  const CHANNELS = useMemo(() => channels.map((c) => c.code), [channels]);
+  const baseline = baselineChannel(channels)?.code ?? null;
+  const baseName = baseline ? channelName(channels, baseline) : '기준';
+  const CHANNEL_LABELS = (ch: Channel) => channelName(channels, ch);
+  const CHANNEL_COLORS = (ch: Channel) => channelColor(channels, ch);
   const [period, setPeriod] = useState<Period>(initialPeriod);
   // 사용자가 기간을 직접 고르면 자동 확장 안내는 더 이상 맞지 않으므로 숨긴다
   const [showAutoExpandNote, setShowAutoExpandNote] = useState(!!autoExpandedFrom);
@@ -107,20 +102,25 @@ export default function ProductDetailClient({
   }, [productId]);
   const [chartMode, setChartMode] = useState<ChartMode>('combined');
   const [aggregation, setAggregation] = useState<Aggregation>('daily');
-  const [chartChannels, setChartChannels] = useState<Set<Channel>>(
-    new Set(CHANNELS)
-  );
+  // 끈 채널만 기억한다 — 채널 목록이 비동기로 와도 기본값(전부 켬)이 맞게 동작
+  const [hiddenChartChannels, setHiddenChartChannels] = useState<Set<Channel>>(new Set());
   const [logChannelFilter, setLogChannelFilter] = useState<Channel | 'all'>('all');
   const [logChangedOnly, setLogChangedOnly] = useState(false);
   const [logPage, setLogPage] = useState(1);
 
   const startDate = useMemo(() => getStartDate(period), [period]);
 
-  const { data, loading, error, refetch } = usePriceHistory(
+  const { data: rawData, loading, error, refetch } = usePriceHistory(
     productId,
     { startDate },
     initialHistory
   );
+  // 숨긴 채널(다나와)의 과거 기록은 통계·차트·로그 어디에도 섞지 않는다
+  const data = useMemo(() => {
+    if (!registry) return rawData;
+    const shown = new Set(CHANNELS);
+    return rawData.filter((l) => shown.has(l.channel));
+  }, [rawData, registry, CHANNELS]);
 
   // 채널별 마지막 실패 정보 — 헤더의 수집 상태 라인에 표시
   const [channelErrors, setChannelErrors] = useState<ChannelErrorSummary[]>([]);
@@ -185,10 +185,13 @@ export default function ProductDetailClient({
       map[ch] = { latest: channelLogs[0], previous: channelLogs[1] };
     }
     return map;
-  }, [data]);
+  }, [data, CHANNELS]);
 
-  // 현재 최저가 (헤더 메인)
+  // 헤더 메인 = 비교 기준 채널(쿠팡) 가격. 기준 채널 기록이 없을 때만 최저 채널로 대신한다
   const overall = useMemo(() => {
+    if (baseline && channelLatest[baseline]) {
+      return { channel: baseline, ...channelLatest[baseline]! };
+    }
     let cheapest: { channel: Channel; latest: PriceLog; previous?: PriceLog } | null =
       null;
     for (const ch of CHANNELS) {
@@ -199,13 +202,17 @@ export default function ProductDetailClient({
       }
     }
     return cheapest;
-  }, [channelLatest]);
+  }, [channelLatest, CHANNELS, baseline]);
+  const overallIsBaseline = !!overall && overall.channel === baseline;
+  const baseLatest = baseline ? channelLatest[baseline]?.latest.price ?? null : null;
 
   // "최근 N일 최저가 갱신" 배지 — 현재 overall 가격이 기간 내 최소면 표시
   const lowestRecord = useMemo(() => {
     if (!overall) return null;
-    if (data.length === 0) return null;
-    const min = data.reduce((m, l) => (l.price < m.price ? l : m));
+    // 헤더 채널 자신의 기간 최저와 비교 — 다른 채널 가격과 섞으면 "갱신"이 무의미해진다
+    const own = data.filter((l) => l.channel === overall.channel);
+    if (own.length === 0) return null;
+    const min = own.reduce((m, l) => (l.price < m.price ? l : m));
     if (overall.latest.price <= min.price) {
       const days = period === '7d' ? 7 : period === '30d' ? 30 : period === '90d' ? 90 : null;
       return { days };
@@ -221,7 +228,7 @@ export default function ProductDetailClient({
       if (entry) map[ch] = entry.latest.collected_at;
     }
     return map;
-  }, [channelLatest]);
+  }, [channelLatest, CHANNELS]);
 
   // 채널별 마지막 실패 — channelErrors index
   const errorByChannel = useMemo(() => {
@@ -329,12 +336,12 @@ export default function ProductDetailClient({
   );
 
   const toggleChartChannel = (ch: Channel) => {
-    setChartChannels((prev) => {
+    setHiddenChartChannels((prev) => {
       const next = new Set(prev);
       if (next.has(ch)) {
-        if (next.size === 1) return prev; // 최소 1개 유지
         next.delete(ch);
       } else {
+        if (CHANNELS.length - next.size <= 1) return prev; // 최소 1개 유지
         next.add(ch);
       }
       return next;
@@ -437,13 +444,18 @@ export default function ProductDetailClient({
           {overall ? (
             <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
               <div>
-                {overallStaleDate ? (
-                  <div className="text-xs text-amber-700 mb-1">
-                    마지막 수집 최저가 · {overallStaleDate} 기준
-                  </div>
-                ) : (
-                  <div className="text-xs text-gray-500 mb-1">현재 최저가</div>
-                )}
+                {(() => {
+                  const what = overallIsBaseline
+                    ? `${baseName} 가격 (비교 기준)`
+                    : `${baseName} 기록 없음 · 최저 채널 가격`;
+                  return overallStaleDate ? (
+                    <div className="text-xs text-amber-700 mb-1">
+                      {what} · {overallStaleDate} 수집
+                    </div>
+                  ) : (
+                    <div className="text-xs text-gray-500 mb-1">{what}</div>
+                  );
+                })()}
                 <div className="flex items-baseline gap-2 flex-wrap">
                   <span className="text-2xl sm:text-3xl font-bold text-gray-900 tabular-nums">
                     {overall.latest.price.toLocaleString('ko-KR')}원
@@ -465,9 +477,9 @@ export default function ProductDetailClient({
                 <div className="mt-1 flex items-center gap-2 flex-wrap">
                   <span
                     className="text-xs font-bold px-2 py-0.5 rounded text-white inline-block"
-                    style={{ backgroundColor: CHANNEL_COLORS[overall.channel] }}
+                    style={{ backgroundColor: CHANNEL_COLORS(overall.channel) }}
                   >
-                    👑 {CHANNEL_LABELS[overall.channel]}
+                    {CHANNEL_LABELS(overall.channel)}
                     {overall.latest.store_name &&
                       ` · ${overall.latest.store_name}`}
                   </span>
@@ -479,11 +491,20 @@ export default function ProductDetailClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 w-full lg:w-auto lg:flex lg:flex-wrap">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full lg:w-auto lg:flex lg:flex-wrap">
                 {CHANNELS.map((ch) => {
                   const entry = channelLatest[ch];
-                  const url = product[`${ch}_url` as const];
-                  const isCheapest = overall.channel === ch;
+                  const url = product.channel_urls[ch];
+                  // 쿠팡보다 싼 채널을 강조 — 대시보드와 같은 기준
+                  const isCheapest =
+                    ch !== baseline &&
+                    !!entry &&
+                    baseLatest !== null &&
+                    entry.latest.price < baseLatest;
+                  const diffPct =
+                    ch !== baseline && entry && baseLatest
+                      ? ((entry.latest.price - baseLatest) / baseLatest) * 100
+                      : null;
                   const lastSuccess = lastSuccessByChannel[ch] ?? null;
                   const errInfo = errorByChannel[ch];
                   const hasOpenError =
@@ -492,25 +513,37 @@ export default function ProductDetailClient({
                     <div
                       className={`px-2 sm:px-3 py-2 rounded border lg:min-w-[140px] h-full ${
                         hasOpenError
-                          ? 'border-red-300 bg-red-50/40'
+                          ? 'border-purple-300 bg-purple-50/40'
                           : isCheapest
-                            ? 'border-yellow-400 bg-yellow-50/40'
+                            ? 'border-blue-300 bg-blue-50/40'
                             : 'border-gray-200 bg-white'
                       }`}
                     >
                       <div
                         className="text-xs font-semibold flex items-center justify-between gap-1"
-                        style={{ color: CHANNEL_COLORS[ch] }}
+                        style={{ color: CHANNEL_COLORS(ch) }}
                       >
                         <span className="truncate">
-                          ● {CHANNEL_LABELS[ch]}
-                          {isCheapest && ' 👑'}
+                          ● {CHANNEL_LABELS(ch)}
+                          {ch === baseline && <span className="text-gray-400 font-normal"> 기준</span>}
                         </span>
                         {url && <span className="text-gray-400 shrink-0">↗</span>}
                       </div>
                       {entry ? (
-                        <div className="text-sm sm:text-base font-bold text-gray-900 tabular-nums mt-0.5">
-                          {entry.latest.price.toLocaleString('ko-KR')}원
+                        <div className="mt-0.5 flex items-baseline gap-1.5">
+                          <span className="text-sm sm:text-base font-bold text-gray-900 tabular-nums">
+                            {entry.latest.price.toLocaleString('ko-KR')}원
+                          </span>
+                          {diffPct !== null && Math.abs(diffPct) >= 0.05 && (
+                            <span
+                              className={`text-[11px] tabular-nums ${
+                                diffPct < 0 ? 'font-semibold text-blue-700' : 'text-gray-400'
+                              }`}
+                            >
+                              {diffPct < 0 ? '−' : '+'}
+                              {Math.abs(diffPct).toFixed(1)}%
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <div className="text-xs sm:text-sm text-gray-400 mt-0.5">없음</div>
@@ -520,11 +553,11 @@ export default function ProductDetailClient({
                           ✓ {formatRelativeShort(lastSuccess)}
                         </div>
                         {hasOpenError && (
-                          <div className="text-red-600 font-medium">
+                          <div className="text-purple-700 font-medium">
                             ⚠ {errInfo.consecutive_failures}회 실패 ·{' '}
                             {formatRelativeShort(errInfo.last_failure_at)}
                             {errInfo.last_failure_message && (
-                              <span className="block font-normal text-red-700 break-words">
+                              <span className="block font-normal text-purple-800 break-words">
                                 {errInfo.last_failure_message}
                               </span>
                             )}
@@ -540,7 +573,7 @@ export default function ProductDetailClient({
                       target="_blank"
                       rel="noopener noreferrer"
                       className="block transition-colors hover:opacity-80"
-                      title={`${CHANNEL_LABELS[ch]} 페이지로 이동`}
+                      title={`${CHANNEL_LABELS(ch)} 페이지로 이동`}
                     >
                       {inner}
                     </a>
@@ -582,7 +615,7 @@ export default function ProductDetailClient({
                 }
                 sub={
                   stats.min
-                    ? `${CHANNEL_LABELS[stats.min.channel]} · ${stats.min.date}`
+                    ? `${CHANNEL_LABELS(stats.min.channel)} · ${stats.min.date}`
                     : undefined
                 }
                 tone="lowest"
@@ -594,7 +627,7 @@ export default function ProductDetailClient({
                 }
                 sub={
                   stats.max
-                    ? `${CHANNEL_LABELS[stats.max.channel]} · ${stats.max.date}`
+                    ? `${CHANNEL_LABELS(stats.max.channel)} · ${stats.max.date}`
                     : undefined
                 }
                 tone="highest"
@@ -660,7 +693,7 @@ export default function ProductDetailClient({
                 <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs">
                   <button
                     onClick={() => setChartMode('combined')}
-                    title="세 채널을 한 차트에 겹쳐 표시"
+                    title="모든 채널을 한 차트에 겹쳐 표시"
                     className={`px-3 py-1.5 ${
                       chartMode === 'combined'
                         ? 'bg-blue-600 text-white'
@@ -714,7 +747,7 @@ export default function ProductDetailClient({
             {chartMode === 'combined' && (
               <div className="px-4 pt-3 pb-1 flex flex-wrap gap-2">
                 {CHANNELS.map((ch) => {
-                  const active = chartChannels.has(ch);
+                  const active = !hiddenChartChannels.has(ch);
                   return (
                     <button
                       key={ch}
@@ -726,11 +759,11 @@ export default function ProductDetailClient({
                       }`}
                       style={
                         active
-                          ? { backgroundColor: CHANNEL_COLORS[ch] }
+                          ? { backgroundColor: CHANNEL_COLORS(ch) }
                           : undefined
                       }
                     >
-                      ● {CHANNEL_LABELS[ch]}
+                      ● {CHANNEL_LABELS(ch)}
                     </button>
                   );
                 })}
@@ -749,7 +782,8 @@ export default function ProductDetailClient({
               ) : (
                 <PriceChart
                   data={data}
-                  visibleChannels={Array.from(chartChannels)}
+                  channels={channels}
+                  visibleChannels={CHANNELS.filter((c) => !hiddenChartChannels.has(c))}
                   mode={chartMode}
                   aggregation={aggregation}
                 />
@@ -779,8 +813,8 @@ export default function ProductDetailClient({
                   {CHANNELS.map((ch) => (
                     <LogChip
                       key={ch}
-                      label={CHANNEL_LABELS[ch]}
-                      color={CHANNEL_COLORS[ch]}
+                      label={CHANNEL_LABELS(ch)}
+                      color={CHANNEL_COLORS(ch)}
                       active={logChannelFilter === ch}
                       onClick={() => {
                         setLogChannelFilter(ch);
@@ -839,9 +873,9 @@ export default function ProductDetailClient({
                           <td className="px-4 py-1.5 text-xs">
                             <span
                               className="inline-block w-2 h-2 rounded-full mr-1.5"
-                              style={{ backgroundColor: CHANNEL_COLORS[log.channel] }}
+                              style={{ backgroundColor: CHANNEL_COLORS(log.channel) }}
                             />
-                            {CHANNEL_LABELS[log.channel]}
+                            {CHANNEL_LABELS(log.channel)}
                           </td>
                           <td className="px-4 py-1.5 text-xs text-right font-semibold text-gray-900 tabular-nums">
                             {log.price.toLocaleString('ko-KR')}원

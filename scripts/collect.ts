@@ -2,6 +2,7 @@ import { collectAll } from '../src/scraper';
 import { createServiceClient } from '../src/lib/supabase';
 import { dateKeyKST, daysAgoKeyKST } from '../src/lib/date-utils';
 import { refreshPriceDailyRange } from '../src/lib/price-daily';
+import type { CollectorKind } from '../src/types/database';
 
 /**
  * 가격 수집 스크립트 (GitHub Actions 샤드 1개 = 이 스크립트 1회 실행).
@@ -12,6 +13,9 @@ import { refreshPriceDailyRange } from '../src/lib/price-daily';
  * - SHARD_INDEX / SHARD_TOTAL: matrix 샤드 좌표 (기본 0/1 = 단일 실행)
  * - COLLECT_TRIGGER_SOURCE: 'cron'이면 requestId가 있어도 저빈도 게이트를 유지
  *   (isManual은 "사용자가 버튼으로 요청했는가"의 의미 — 크론은 수동이 아니다)
+ * - COLLECT_COLLECTOR: brightdata | crawler — 그 수집 방식의 채널만 (channels.collector).
+ *   GitHub Actions는 brightdata(쿠팡), 국내 IP가 필요한 크롤러 채널은 로컬에서 crawler로 실행.
+ *   미지정이면 수집 대상 채널 전부.
  *
  * 진행률/완료 갱신은 016 마이그레이션의 원자적 RPC를 사용한다. 여러 샤드가 같은 row를
  * 동시에 갱신해도 경합이 없다. RPC 미적용 환경에서는 기존 직접 UPDATE로 폴백
@@ -28,6 +32,12 @@ async function main(): Promise<void> {
     5,
     parseInt(process.env.COLLECT_DEADLINE_MINUTES || '315', 10) || 315
   );
+  const rawCollector = process.env.COLLECT_COLLECTOR?.trim() || '';
+  if (rawCollector && rawCollector !== 'brightdata' && rawCollector !== 'crawler') {
+    console.error(`COLLECT_COLLECTOR 값이 잘못됐습니다: "${rawCollector}" (brightdata | crawler)`);
+    process.exit(1);
+  }
+  const collector = (rawCollector || undefined) as CollectorKind | undefined;
   const supabase = requestId ? createServiceClient() : null;
   const startedAtMs = Date.now();
   const deadlineMs = startedAtMs + deadlineMinutes * 60_000;
@@ -116,6 +126,7 @@ async function main(): Promise<void> {
       onProgress: supabase && requestId ? reportProgress : undefined,
       shard: shardTotal > 1 ? { index: shardIndex, total: shardTotal } : undefined,
       deadlineMs,
+      collector,
     });
     console.log(`수집 완료: ${result.success}건 성공, ${result.failed}건 실패`);
     if (result.errors.length > 0) {
