@@ -404,6 +404,7 @@ export default function ProductDetailClient({
         <ProductCurrentPanel
           current={current}
           error={currentError}
+          onRetry={() => setCurrentVersion((v) => v + 1)}
           recordBadge={
             lowestRecord && overall?.channel === baseline
               ? `${lowestRecord.days ? `${lowestRecord.days}일` : '전체 기간'} 최저가 갱신`
@@ -489,11 +490,13 @@ export default function ProductDetailClient({
               <h2 className="text-base font-semibold text-gray-800">가격 추이</h2>
               <div className="flex flex-wrap items-center gap-2">
                 {/* 기간 토글 — 세 토글 묶음이 무엇을 바꾸는지 눌러보지 않아도 알 수 있게 라벨을 붙인다 */}
-                <span className="text-[11px] text-gray-500">기간</span>
-                <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs">
+                <span className="text-[11px] text-gray-500" aria-hidden="true">기간</span>
+                <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs" role="group" aria-label="기간">
                   {(Object.keys(PERIOD_LABELS) as Period[]).map((p) => (
                     <button
                       key={p}
+                      type="button"
+                      aria-pressed={period === p}
                       onClick={() => onPeriodChange(p)}
                       className={`px-3 py-1.5 ${
                         period === p
@@ -506,9 +509,11 @@ export default function ProductDetailClient({
                   ))}
                 </div>
                 {/* 모드 토글 */}
-                <span className="ml-1 text-[11px] text-gray-500">차트</span>
-                <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs">
+                <span className="ml-1 text-[11px] text-gray-500" aria-hidden="true">차트</span>
+                <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs" role="group" aria-label="차트 방식">
                   <button
+                    type="button"
+                    aria-pressed={chartMode === 'combined'}
                     onClick={() => setChartMode('combined')}
                     title="모든 채널을 한 차트에 겹쳐 표시"
                     className={`px-3 py-1.5 ${
@@ -520,6 +525,8 @@ export default function ProductDetailClient({
                     통합
                   </button>
                   <button
+                    type="button"
+                    aria-pressed={chartMode === 'split'}
                     onClick={() => setChartMode('split')}
                     title="채널마다 차트를 따로 표시"
                     className={`px-3 py-1.5 border-l border-gray-300 ${
@@ -532,9 +539,11 @@ export default function ProductDetailClient({
                   </button>
                 </div>
                 {/* 집계 토글 — 일별 최저 vs 모든 시점 */}
-                <span className="ml-1 text-[11px] text-gray-500">표시</span>
-                <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs">
+                <span className="ml-1 text-[11px] text-gray-500" aria-hidden="true">표시</span>
+                <div className="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs" role="group" aria-label="표시 기준">
                   <button
+                    type="button"
+                    aria-pressed={aggregation === 'daily'}
                     onClick={() => setAggregation('daily')}
                     className={`px-3 py-1.5 ${
                       aggregation === 'daily'
@@ -546,6 +555,8 @@ export default function ProductDetailClient({
                     일별 최저
                   </button>
                   <button
+                    type="button"
+                    aria-pressed={aggregation === 'raw'}
                     onClick={() => setAggregation('raw')}
                     className={`px-3 py-1.5 border-l border-gray-300 ${
                       aggregation === 'raw'
@@ -568,6 +579,8 @@ export default function ProductDetailClient({
                   return (
                     <button
                       key={ch}
+                      type="button"
+                      aria-pressed={active}
                       onClick={() => toggleChartChannel(ch)}
                       className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
                         active
@@ -727,44 +740,53 @@ export default function ProductDetailClient({
 
                 {/* 페이지네이션 */}
                 <div className="flex items-center justify-between p-3 border-t border-gray-100 text-xs text-gray-600 gap-2">
-                  <span className="truncate">
-                    {(safePage - 1) * PAGE_SIZE + 1}–
-                    {Math.min(safePage * PAGE_SIZE, filteredLogs.length)} /{' '}
-                    {filteredLogs.length}건
+                  <span className="truncate tabular-nums">
+                    {((safePage - 1) * PAGE_SIZE + 1).toLocaleString('ko-KR')}–
+                    {Math.min(safePage * PAGE_SIZE, filteredLogs.length).toLocaleString('ko-KR')} /{' '}
+                    {filteredLogs.length.toLocaleString('ko-KR')}건
                   </span>
-                  <div className="flex items-center gap-1 shrink-0">
+                  {/* 기호만 있는 버튼은 스크린리더에 "«"로 읽힌다 — 동작 이름을 준다 */}
+                  <nav className="flex items-center gap-1 shrink-0" aria-label="수집 이력 페이지">
                     <button
+                      type="button"
                       onClick={() => setLogPage(1)}
                       disabled={safePage === 1}
-                      className="hidden sm:inline-block min-h-8 px-2 py-1 border border-gray-300 rounded disabled:opacity-30 hover:bg-gray-50"
+                      aria-label="첫 페이지"
+                      className="hidden sm:inline-block min-h-8 min-w-8 px-2 py-1 border border-gray-300 rounded disabled:opacity-30 hover:bg-gray-50"
                     >
-                      «
+                      <span aria-hidden="true">«</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setLogPage(safePage - 1)}
                       disabled={safePage === 1}
-                      className="min-h-8 px-2 py-1 border border-gray-300 rounded disabled:opacity-30 hover:bg-gray-50"
+                      aria-label="이전 페이지"
+                      className="min-h-8 min-w-8 px-2 py-1 border border-gray-300 rounded disabled:opacity-30 hover:bg-gray-50"
                     >
-                      ‹
+                      <span aria-hidden="true">‹</span>
                     </button>
-                    <span className="px-2 sm:px-3 tabular-nums">
+                    <span className="px-2 sm:px-3 tabular-nums" aria-current="page">
                       {safePage} / {totalPages}
                     </span>
                     <button
+                      type="button"
                       onClick={() => setLogPage(safePage + 1)}
                       disabled={safePage === totalPages}
-                      className="min-h-8 px-2 py-1 border border-gray-300 rounded disabled:opacity-30 hover:bg-gray-50"
+                      aria-label="다음 페이지"
+                      className="min-h-8 min-w-8 px-2 py-1 border border-gray-300 rounded disabled:opacity-30 hover:bg-gray-50"
                     >
-                      ›
+                      <span aria-hidden="true">›</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setLogPage(totalPages)}
                       disabled={safePage === totalPages}
-                      className="hidden sm:inline-block min-h-8 px-2 py-1 border border-gray-300 rounded disabled:opacity-30 hover:bg-gray-50"
+                      aria-label="마지막 페이지"
+                      className="hidden sm:inline-block min-h-8 min-w-8 px-2 py-1 border border-gray-300 rounded disabled:opacity-30 hover:bg-gray-50"
                     >
-                      »
+                      <span aria-hidden="true">»</span>
                     </button>
-                  </div>
+                  </nav>
                 </div>
               </>
             )}

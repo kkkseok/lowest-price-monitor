@@ -6,6 +6,8 @@ import { KpiCardSkeleton, Skeleton } from '@/components/Skeleton';
 import Sparkline from '@/components/Sparkline';
 import { useBrightdataUsage, type Bucket } from '@/hooks/useBrightdataUsage';
 import { formatKstDateTime } from '@/lib/date-utils';
+import { useChannels } from '@/hooks/useChannels';
+import { channelName } from '@/lib/channel-utils';
 
 interface BalanceResponse {
   balance: number | null;
@@ -20,11 +22,17 @@ interface BalanceErrorResponse {
   permissionUrl?: string;
 }
 
+const NUM1 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
+const NUM2 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
+// 손으로 만든 `$${toFixed(2)}`는 $1,000 이상에서 천 단위 구분이 빠진다
+const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+// 단위 앞은 줄바꿈 없는 공백 — "1.2" 와 "MB"가 다른 줄로 갈라지지 않게
 function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  if (bytes < 1024) return `${NUM1.format(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${NUM1.format(bytes / 1024)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${NUM1.format(bytes / 1024 / 1024)} MB`;
+  return `${NUM2.format(bytes / 1024 / 1024 / 1024)} GB`;
 }
 
 function formatNumber(n: number): string {
@@ -32,11 +40,17 @@ function formatNumber(n: number): string {
 }
 
 function formatUsd(amount: number): string {
-  return `$${amount.toFixed(2)}`;
+  return USD.format(amount);
+}
+
+function formatMs(ms: number): string {
+  return `${formatNumber(ms)} ms`;
 }
 
 export default function BrightDataPage() {
   const toast = useToast();
+  // 사용량 로그의 채널은 코드(coupang 등) — 화면에는 표시명으로
+  const { channels: registry } = useChannels();
   const { usage, sync, loading, error, refetch } = useBrightdataUsage();
   const [balance, setBalance] = useState<BalanceResponse | null>(null);
   const [balanceError, setBalanceError] = useState<string | null>(null);
@@ -103,13 +117,17 @@ export default function BrightDataPage() {
       const res = await fetch('/api/brightdata/sync', { method: 'POST', body: '{}' });
       const body = await res.json();
       if (!res.ok) {
-        toast.error(`동기화 실패: ${body.error}`);
+        toast.error(
+          `동기화 실패: ${body.error ?? `HTTP ${res.status}`}. 잠시 후 다시 시도하고, 계속되면 Bright Data 토큰을 확인하세요.`
+        );
         return;
       }
       toast.success('Bright Data 공식 통계 동기화 완료');
       await refetch();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '동기화 실패');
+      toast.error(
+        `동기화 중 오류: ${err instanceof Error ? err.message : '알 수 없는 오류'}. 연결을 확인하고 다시 시도하세요.`
+      );
     } finally {
       setSyncing(false);
     }
@@ -133,7 +151,20 @@ export default function BrightDataPage() {
       </div>
     );
   }
-  if (error) return <div className="text-red-600">{error}</div>;
+  if (error) {
+    return (
+      <div role="alert" className="mx-auto max-w-md py-12 text-center">
+        <p className="text-red-600">사용량을 불러오지 못했습니다: {error}</p>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          className="mt-3 min-h-9 rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+        >
+          다시 불러오기
+        </button>
+      </div>
+    );
+  }
   if (!usage) return null;
 
   return (
@@ -198,7 +229,7 @@ export default function BrightDataPage() {
                 </div>
               </div>
             ) : balance === null ? (
-              <div className="text-sm text-gray-500">조회 중...</div>
+              <div className="text-sm text-gray-500">조회 중…</div>
             ) : (
               <div className="flex items-baseline gap-6 flex-wrap">
                 <div>
@@ -238,7 +269,7 @@ export default function BrightDataPage() {
             disabled={balanceLoading}
             className="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50 disabled:opacity-50"
           >
-            {balanceLoading ? '조회 중...' : '새로고침'}
+            {balanceLoading ? '조회 중…' : '새로고침'}
           </button>
         </div>
       </div>
@@ -303,7 +334,8 @@ export default function BrightDataPage() {
                 </div>
               </div>
             </div>
-            <div className="mt-2 w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+            {/* 바로 위 % 숫자와 같은 정보 — 스크린리더에 중복으로 읽히지 않게 */}
+            <div className="mt-2 w-full bg-gray-100 rounded-full h-1.5 overflow-hidden" aria-hidden="true">
               <div
                 className="bg-blue-500 h-1.5"
                 style={{
@@ -348,7 +380,7 @@ export default function BrightDataPage() {
             {official.byChannel.length === 0 ? (
               <div className="text-sm text-gray-500">데이터 없음</div>
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full text-sm tabular-nums">
                 <thead className="text-gray-500 text-left">
                   <tr>
                     <th className="py-2">채널</th>
@@ -359,7 +391,9 @@ export default function BrightDataPage() {
                 <tbody className="divide-y divide-gray-100">
                   {official.byChannel.map((c) => (
                     <tr key={c.channel}>
-                      <td className="py-2 font-medium text-gray-900">{c.channel}</td>
+                      <td className="py-2 font-medium text-gray-900">
+                        {channelName(registry ?? [], c.channel)}
+                      </td>
                       <td className="py-2 text-right text-gray-700">
                         {formatNumber(c.requests)}
                       </td>
@@ -389,7 +423,7 @@ export default function BrightDataPage() {
             {usage.byChannel.length === 0 ? (
               <div className="text-sm text-gray-500">데이터 없음</div>
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full text-sm tabular-nums">
                 <thead className="text-gray-500 text-left">
                   <tr>
                     <th className="py-2">채널</th>
@@ -404,7 +438,9 @@ export default function BrightDataPage() {
                 <tbody className="divide-y divide-gray-100">
                   {usage.byChannel.map((c) => (
                     <tr key={c.channel}>
-                      <td className="py-2 font-medium text-gray-900">{c.channel}</td>
+                      <td className="py-2 font-medium text-gray-900">
+                        {channelName(registry ?? [], c.channel)}
+                      </td>
                       <td className="py-2 text-right text-gray-700">{formatNumber(c.total)}</td>
                       <td className="py-2 text-right text-gray-700">{formatNumber(c.success)}</td>
                       <td className="py-2 text-right text-blue-700 font-medium">
@@ -413,7 +449,7 @@ export default function BrightDataPage() {
                       <td className="py-2 text-right text-gray-700">
                         {c.total === 0 ? '-' : `${((c.failed / c.total) * 100).toFixed(1)}%`}
                       </td>
-                      <td className="py-2 text-right text-gray-700">{c.avgDurationMs} ms</td>
+                      <td className="py-2 text-right text-gray-700">{formatMs(c.avgDurationMs)}</td>
                       <td className="py-2 text-right text-gray-700">{formatBytes(c.bytes)}</td>
                     </tr>
                   ))}
@@ -436,14 +472,20 @@ export default function BrightDataPage() {
           {usage.daily.length >= 2 && (
             <div className="flex items-center gap-2 text-xs text-gray-500">
               <span>호출 수</span>
-              <Sparkline values={usage.daily.map((d) => d.total)} width={140} height={28} />
+              <Sparkline
+                values={usage.daily.map((d) => d.total)}
+                width={140}
+                height={28}
+                label="최근 14일 호출 수"
+                unit="건"
+              />
             </div>
           )}
         </div>
         {usage.daily.length === 0 ? (
           <div className="text-sm text-gray-500">데이터 없음</div>
         ) : (
-          <table className="w-full text-sm">
+          <table className="w-full text-sm tabular-nums">
             <thead className="text-gray-500 text-left">
               <tr>
                 <th className="py-2">날짜</th>
@@ -463,7 +505,7 @@ export default function BrightDataPage() {
                   <td className="py-2 text-right text-blue-700 font-medium">
                     {formatUsd(d.estimatedCostUsd)}
                   </td>
-                  <td className="py-2 text-right text-gray-700">{d.avgDurationMs} ms</td>
+                  <td className="py-2 text-right text-gray-700">{formatMs(d.avgDurationMs)}</td>
                   <td className="py-2 text-right text-gray-700">{formatBytes(d.bytes)}</td>
                 </tr>
               ))}
@@ -481,7 +523,7 @@ export default function BrightDataPage() {
             disabled={syncing}
             className="px-4 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
           >
-            {syncing ? '동기화 중...' : '지금 동기화'}
+            {syncing ? '동기화 중…' : '지금 동기화'}
           </button>
         </div>
 
@@ -574,7 +616,7 @@ function BucketCard({
         </div>
         <div>
           <div className="text-gray-500">평균 소요</div>
-          <div className="font-semibold text-gray-700">{bucket.avgDurationMs} ms</div>
+          <div className="font-semibold text-gray-700">{formatMs(bucket.avgDurationMs)}</div>
         </div>
         <div>
           <div className="text-gray-500">대역폭</div>

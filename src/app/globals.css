@@ -24,3 +24,18 @@
     color: var(--foreground);
   }
 }
+
+/*
+ * OS에서 "동작 줄이기"를 켠 사용자 — 스피너·스켈레톤 펄스·펼침 화살표 회전 등을 한 곳에서 멈춘다.
+ * 개별 컴포넌트마다 motion-reduce를 붙이면 새 컴포넌트에서 빠뜨리기 쉽다.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

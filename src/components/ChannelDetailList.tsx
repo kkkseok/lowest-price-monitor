@@ -73,7 +73,8 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                         className="text-gray-800 hover:text-blue-600 hover:underline"
                         title={`${ch.name} 페이지 열기`}
                       >
-                        {ch.name} ↗
+                        {ch.name} <span aria-hidden="true">↗</span>
+                        <span className="sr-only">(새 탭)</span>
                       </a>
                     ) : (
                       <span className="text-gray-400">{ch.name}</span>
@@ -91,7 +92,15 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                 <td className="px-3 py-1.5 text-right">
                   {!isBase && cp ? <BaselineDiff cp={cp} base={base} /> : null}
                 </td>
-                <td className="px-3 py-1.5">{cp ? <StatusBadge cp={cp} /> : null}</td>
+                <td className="px-3 py-1.5">
+                  {cp ? <StatusBadge cp={cp} /> : null}
+                  {/* 표 칸에서는 짧은 원인만 보이고 전문은 title(마우스 전용)이라 — 펼친 상세에서는 글로 보여준다 */}
+                  {cp?.status === 'failed' && cp.failure_message && (
+                    <p className="mt-0.5 max-w-[280px] text-[11px] leading-snug text-red-700 break-words">
+                      {cp.failure_message}
+                    </p>
+                  )}
+                </td>
                 {/* 지난 가격이면 그 가격을 판 판매처·날짜 — 가격과 판매처가 엇갈리지 않게 같은 출처에서 */}
                 {(() => {
                   const store = shown?.stale ? cp?.last_known?.store_name : cp?.store_name;

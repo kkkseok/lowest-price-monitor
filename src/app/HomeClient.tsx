@@ -291,12 +291,12 @@ export default function Home() {
     switch (collectStatus.status) {
       case 'pending':
         return progressTotal > 0
-          ? `수집 대기 중... (${progressDone}/${progressTotal} 상품)`
-          : '수집 대기 중... GitHub Actions 시작을 기다리는 중';
+          ? `수집 대기 중… (${progressDone}/${progressTotal} 상품)`
+          : '수집 대기 중… GitHub Actions 시작을 기다리는 중';
       case 'running':
         return progressTotal > 0
-          ? `수집 진행 중... ${progressDone} / ${progressTotal} 상품 완료`
-          : '수집 진행 중...';
+          ? `수집 진행 중… ${progressDone} / ${progressTotal} 상품 완료`
+          : '수집 진행 중…';
       case 'completed':
         return `수집 완료: ${collectStatus.result_success ?? 0}건 성공, ${collectStatus.result_failed ?? 0}건 실패`;
       case 'failed':
@@ -642,7 +642,7 @@ export default function Home() {
             disabled={collecting || isActive}
             className="flex-1 sm:flex-none min-h-9 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 text-sm"
           >
-            {collecting ? '요청 중...' : isActive ? '수집 중...' : '즉시 수집'}
+            {collecting ? '요청 중…' : isActive ? '수집 중…' : '즉시 수집'}
           </button>
           <button
             onClick={handleExportSnapshot}
@@ -650,46 +650,63 @@ export default function Home() {
             title="지금 화면의 검색·필터·정렬 결과를 현재가 기준으로 내려받습니다. 기간별 이력은 '이력 내보내기' 메뉴에서."
             className="flex-1 sm:flex-none min-h-9 px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 text-sm"
           >
-            {exporting ? '내보내는 중...' : '현재가 Excel'}
+            {exporting ? '내보내는 중…' : '현재가 Excel'}
           </button>
         </div>
       </div>
 
-      {collectStatus && collectStatus.status !== 'idle' && (
-        <div
-          className={`mb-4 p-3 rounded-lg border text-sm ${
-            collectStatus.status === 'completed'
-              ? 'bg-green-50 border-green-200 text-green-700'
-              : collectStatus.status === 'failed'
-                ? 'bg-red-50 border-red-200 text-red-700'
-                : 'bg-blue-50 border-blue-200 text-blue-700'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {isActive && (
-                <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      {/* 수집 진행·완료는 비동기로 바뀌는 안내 — 영역을 항상 두고 내용만 바꿔야 스크린리더가 읽는다 */}
+      <div role="status" aria-live="polite">
+        {collectStatus && collectStatus.status !== 'idle' && (
+          <div
+            className={`mb-4 p-3 rounded-lg border text-sm ${
+              collectStatus.status === 'completed'
+                ? 'bg-green-50 border-green-200 text-green-700'
+                : collectStatus.status === 'failed'
+                  ? 'bg-red-50 border-red-200 text-red-700'
+                  : 'bg-blue-50 border-blue-200 text-blue-700'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {isActive && (
+                  <div
+                    className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{statusMessage()}</span>
+              </div>
+              {isActive && progressTotal > 0 && (
+                <span className="text-xs text-blue-600 font-medium tabular-nums">{progressPct}%</span>
               )}
-              <span>{statusMessage()}</span>
             </div>
             {isActive && progressTotal > 0 && (
-              <span className="text-xs text-blue-600 font-medium">{progressPct}%</span>
+              <div className="mt-2 w-full bg-blue-100 rounded-full h-1.5 overflow-hidden" aria-hidden="true">
+                <div
+                  className="bg-blue-500 h-1.5 transition-[width] duration-500"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
             )}
           </div>
-          {isActive && progressTotal > 0 && (
-            <div className="mt-2 w-full bg-blue-100 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-blue-500 h-1.5 transition-all duration-500"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       {loading && <DashboardSkeleton />}
 
-      {error && <div className="text-center py-12 text-red-500">오류: {error}</div>}
+      {error && (
+        <div role="alert" className="mx-auto max-w-md py-12 text-center">
+          <p className="text-red-600">대시보드를 불러오지 못했습니다: {error}</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="mt-3 min-h-9 rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+          >
+            다시 불러오기
+          </button>
+        </div>
+      )}
 
       {!loading && !error && !isFiltered && total === 0 && (
         <div className="text-center py-12 text-gray-400">
@@ -744,7 +761,7 @@ export default function Home() {
                 className="inline-flex items-center gap-1.5 min-h-9 px-3 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 disabled:opacity-50 text-sm font-medium"
               >
                 {isActive
-                  ? '수집 중...'
+                  ? '수집 중…'
                   : `필터된 ${total.toLocaleString('ko-KR')}개 수집`}
               </button>
             </div>

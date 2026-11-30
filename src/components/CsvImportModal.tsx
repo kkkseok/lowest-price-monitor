@@ -483,6 +483,9 @@ export default function CsvImportModal({
           <input
             ref={fileRef}
             type="file"
+            name="import_file"
+            aria-label="업로드할 Excel 양식 파일"
+            aria-describedby={error ? 'csv-import-error' : undefined}
             accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -490,7 +493,11 @@ export default function CsvImportModal({
             }}
             className="block w-full text-sm border border-gray-300 rounded-md p-2"
           />
-          {error && <div className="text-sm text-red-600">{error}</div>}
+          {error && (
+            <div id="csv-import-error" role="alert" className="text-sm text-red-600">
+              {error}
+            </div>
+          )}
         </div>
       )}
 
@@ -716,7 +723,7 @@ export default function CsvImportModal({
       )}
 
       {step === 'submitting' && (
-        <div className="text-center py-12 text-gray-500 text-sm">등록 중...</div>
+        <div className="text-center py-12 text-gray-500 text-sm">등록 중…</div>
       )}
 
       {step === 'done' && (

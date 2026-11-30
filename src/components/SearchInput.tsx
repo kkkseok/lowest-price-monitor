@@ -18,7 +18,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
 export default function SearchInput({
   value,
   onChange,
-  placeholder = '상품명 검색...',
+  placeholder = '상품명·사방넷코드·브랜드 검색…',
 }: SearchInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -39,12 +39,19 @@ export default function SearchInput({
 
   return (
     <div className="relative flex-1 min-w-[200px] max-w-md">
-      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">
+      <span
+        className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+        aria-hidden="true"
+      >
         🔍
       </span>
       <input
         ref={inputRef}
-        type="text"
+        type="search"
+        name="q"
+        aria-label="상품 검색"
+        autoComplete="off"
+        spellCheck={false}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -64,7 +71,7 @@ export default function SearchInput({
           className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-sm"
           aria-label="검색어 지우기"
         >
-          ✕
+          <span aria-hidden="true">✕</span>
         </button>
       ) : (
         <kbd

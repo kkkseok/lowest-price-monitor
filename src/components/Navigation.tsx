@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
+import { formatKstDateTime } from '@/lib/date-utils';
 import type { CollectionHealthStatus } from '@/types/database';
 
 const NAV_ITEMS = [
@@ -21,40 +22,56 @@ const HEALTH_BADGE: Record<CollectionHealthStatus, { label: string; cls: string 
   unknown: { label: '수집 이력 없음', cls: 'bg-gray-50 text-gray-600 border-gray-200' },
 };
 
+const MOBILE_MENU_ID = 'mobile-nav-menu';
+
 export default function Navigation() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   // 어느 화면에 있든 수집 상태를 한눈에 — 배너는 스크롤하면 사라지지만 내비는 늘 보인다
   const { health } = useCollectionHealth();
   const badge = health ? HEALTH_BADGE[health.status] : null;
+  const lastCollected = health?.last_collected_at
+    ? formatKstDateTime(health.last_collected_at)
+    : null;
 
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
 
   const closeMenu = () => setOpen(false);
 
+  // 모바일 메뉴: Esc로 닫고 포커스를 토글 버튼으로 돌려준다
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      setOpen(false);
+      toggleRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
   return (
-    <nav className="bg-white border-b border-gray-200 shadow-sm relative z-30">
+    <nav aria-label="주 메뉴" className="bg-white border-b border-gray-200 shadow-sm relative z-30">
       <div className="max-w-7xl mx-auto px-4">
         <div className="flex items-center justify-between h-14 gap-4">
           <div className="flex items-center gap-2 min-w-0">
             <Link
               href="/"
-              className="text-lg font-bold text-gray-900 whitespace-nowrap"
+              className="text-lg font-bold text-gray-900 whitespace-nowrap hover:text-gray-700"
             >
               최저가 모니터
             </Link>
             {badge && (
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${badge.cls}`}
-                title={
-                  health?.last_collected_at
-                    ? `마지막 수집: ${new Date(health.last_collected_at).toLocaleString('ko-KR')}`
-                    : undefined
-                }
+                title={lastCollected ? `마지막 수집: ${lastCollected}` : undefined}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden />
                 {badge.label}
+                {/* title은 키보드·터치로 볼 수 없어 스크린리더에는 본문으로 준다 */}
+                {lastCollected && <span className="sr-only"> (마지막 수집 {lastCollected})</span>}
               </span>
             )}
           </div>
@@ -65,6 +82,7 @@ export default function Navigation() {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={isActive(item.href) ? 'page' : undefined}
                 className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                   isActive(item.href)
                     ? 'bg-blue-50 text-blue-700'
@@ -78,18 +96,20 @@ export default function Navigation() {
 
           {/* 모바일 햄버거 (< md) */}
           <button
+            ref={toggleRef}
             type="button"
             onClick={() => setOpen((v) => !v)}
             className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-md text-gray-700 hover:bg-gray-100"
             aria-label={open ? '메뉴 닫기' : '메뉴 열기'}
             aria-expanded={open}
+            aria-controls={MOBILE_MENU_ID}
           >
             {open ? (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <path strokeLinecap="round" d="M6 6l12 12M6 18L18 6" />
               </svg>
             ) : (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             )}
@@ -99,13 +119,14 @@ export default function Navigation() {
 
       {/* 모바일 메뉴 펼침 */}
       {open && (
-        <div className="md:hidden border-t border-gray-200 bg-white shadow-md">
+        <div id={MOBILE_MENU_ID} className="md:hidden border-t border-gray-200 bg-white shadow-md">
           <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col gap-1">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={closeMenu}
+                aria-current={isActive(item.href) ? 'page' : undefined}
                 className={`block px-3 py-3 rounded-md text-sm font-medium ${
                   isActive(item.href)
                     ? 'bg-blue-50 text-blue-700'

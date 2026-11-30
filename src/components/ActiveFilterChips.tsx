@@ -33,13 +33,22 @@ export default function ActiveFilterChips({
   matchedCount,
   totalCount,
 }: Props) {
-  if (items.length === 0) return null;
+  const countText =
+    typeof matchedCount === 'number' && typeof totalCount === 'number'
+      ? `${matchedCount.toLocaleString('ko-KR')}/${totalCount.toLocaleString('ko-KR')}건`
+      : '';
+
+  // live region은 칩이 0개일 때도 남겨 둔다 — 언마운트됐다 다시 생기면 첫 변경이 읽히지 않는다.
+  // 읽어 줄 것은 결과 건수뿐이라 그 문장만 담는다(칩·버튼까지 담으면 매번 길게 읽힌다).
+  if (items.length === 0) {
+    return <span role="status" className="sr-only" />;
+  }
 
   return (
     <div
       className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-md bg-gray-50 border border-gray-200 mb-3"
-      role="status"
       aria-label="현재 적용된 필터"
+      role="group"
     >
       <span className="text-[11px] text-gray-500 font-medium">적용 중:</span>
       {items.map((item, idx) => {
@@ -47,7 +56,7 @@ export default function ActiveFilterChips({
         return (
           <span
             key={`${item.label}-${idx}`}
-            className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border ${tone}`}
+            className={`inline-flex items-center gap-0.5 text-[11px] pl-1.5 rounded-full border ${tone}`}
           >
             {item.label}
             {item.onRemove && (
@@ -55,17 +64,18 @@ export default function ActiveFilterChips({
                 type="button"
                 onClick={item.onRemove}
                 aria-label={`${item.label} 해제`}
-                className="text-current/70 hover:text-current focus:outline-none focus-visible:ring-1 focus-visible:ring-current rounded-full w-3.5 h-3.5 inline-flex items-center justify-center leading-none"
+                // 보이는 크기는 작게 두되 터치 대상은 24px — 손가락으로 누를 수 있게
+                className="text-current/70 hover:text-current focus:outline-none focus-visible:ring-1 focus-visible:ring-current rounded-full w-6 h-6 -my-1 inline-flex items-center justify-center leading-none"
               >
-                ×
+                <span aria-hidden="true">×</span>
               </button>
             )}
           </span>
         );
       })}
-      {typeof matchedCount === 'number' && typeof totalCount === 'number' && (
-        <span className="text-[11px] text-gray-500 ml-1">
-          {matchedCount}/{totalCount}건
+      {countText && (
+        <span role="status" className="text-[11px] text-gray-500 ml-1 tabular-nums">
+          {countText}
         </span>
       )}
       {onClearAll && (

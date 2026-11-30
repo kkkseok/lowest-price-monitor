@@ -11,17 +11,35 @@ interface ProductCurrentPanelProps {
   error: string | null;
   /** 기간 내 최저가 갱신 배지 (이력 기반) */
   recordBadge?: string | null;
+  onRetry?: () => void;
 }
 
 /**
  * 상품 상세 상단 — 쿠팡 기준가와 채널별 현재가·차액·판매 상태를 대시보드와 같은 값으로.
  * "채널마다 가격이 제각각이고 판매 상태를 모른다"는 문제를 상품 한 개 단위로 바로 확인하는 자리다.
  */
-export default function ProductCurrentPanel({ current, error, recordBadge }: ProductCurrentPanelProps) {
+export default function ProductCurrentPanel({
+  current,
+  error,
+  recordBadge,
+  onRetry,
+}: ProductCurrentPanelProps) {
   if (error) {
     return (
-      <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-        현재가를 불러오지 못했습니다: {error}
+      <div
+        role="alert"
+        className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+      >
+        <span>현재가를 불러오지 못했습니다: {error}</span>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="min-h-8 rounded-md border border-red-300 bg-white px-3 py-1 text-red-700 hover:bg-red-100"
+          >
+            다시 불러오기
+          </button>
+        )}
       </div>
     );
   }

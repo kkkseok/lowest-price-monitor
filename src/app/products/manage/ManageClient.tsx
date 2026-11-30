@@ -31,6 +31,7 @@ import ChannelBadges from '@/components/ChannelBadges';
 import InlineUrlEditor from '@/components/InlineUrlEditor';
 import { useChannels } from '@/hooks/useChannels';
 import { channelColor, visibleChannels } from '@/lib/channel-utils';
+import { dateKeyKST } from '@/lib/date-utils';
 
 // xlsx-js-style을 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
 // open=true가 될 때까지 코드 다운로드를 미룬다.
@@ -141,6 +142,20 @@ export default function ManageProductsPage() {
     label: string;
   } | null>(null);
   const [actionMenu, setActionMenu] = useState<string | null>(null);
+
+  // 작업 메뉴는 바깥 클릭으로만 닫혀 키보드로는 닫을 수 없었다 — Esc로 닫고 트리거로 포커스 복귀
+  useEffect(() => {
+    if (!actionMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      const id = actionMenu;
+      setActionMenu(null);
+      document.querySelector<HTMLButtonElement>(`[data-menu-trigger="${id}"]`)?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [actionMenu]);
 
   // 상품 상세 → '상품 관리' 진입 시 해당 상품만 보여주는 포커스 모드 (단건 조회)
   const [focusedProduct, setFocusedProduct] = useState<Product | null>(null);
@@ -623,7 +638,7 @@ export default function ManageProductsPage() {
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
             {selectingAll
-              ? '선택 중...'
+              ? '선택 중…'
               : `필터 결과 ${total.toLocaleString('ko-KR')}개 모두 선택`}
           </button>
           {selected.size > 0 && (
@@ -687,9 +702,7 @@ export default function ManageProductsPage() {
             ))}
           </div>
         )}
-        {error && (
-          <div className="text-center py-12 text-red-500">오류: {error}</div>
-        )}
+        {error && <ListError message={error} onRetry={refetchAll} />}
         {!listLoading && !error && displayItems.length === 0 && (
           <div className="bg-white rounded-lg border border-gray-200 text-center py-12 text-gray-400">
             {counts.all === 0
@@ -736,9 +749,7 @@ export default function ManageProductsPage() {
             ))}
           </div>
         )}
-        {error && (
-          <div className="text-center py-12 text-red-500">오류: {error}</div>
-        )}
+        {error && <ListError message={error} onRetry={refetchAll} />}
         {!listLoading && !error && displayItems.length === 0 && (
           <div className="text-center py-12 text-gray-400">
             {counts.all === 0
@@ -758,7 +769,9 @@ export default function ManageProductsPage() {
                     aria-label="전체 선택"
                   />
                 </th>
-                <th className="w-8 px-2 py-2"></th>
+                <th scope="col" className="w-8 px-2 py-2">
+                  <span className="sr-only">채널 URL 펼치기</span>
+                </th>
                 <SortableHeader
                   label="상품명"
                   active={sortKey === 'name'}
@@ -782,7 +795,9 @@ export default function ManageProductsPage() {
                   onClick={() => handleSort('created')}
                   align="center"
                 />
-                <th className="w-12"></th>
+                <th scope="col" className="w-12">
+                  <span className="sr-only">작업</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -1034,6 +1049,21 @@ function SortableHeader({
   );
 }
 
+function ListError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="py-12 text-center">
+      <p className="text-red-600">상품 목록을 불러오지 못했습니다: {message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-3 min-h-9 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+      >
+        다시 불러오기
+      </button>
+    </div>
+  );
+}
+
 interface ProductRowProps {
   product: Product;
   channels: ChannelInfo[];
@@ -1087,10 +1117,10 @@ function ProductRow({
               onToggleExpand();
             }}
             aria-expanded={isExpanded}
-            aria-label={isExpanded ? '채널 URL 닫기' : '채널 URL 펼치기'}
-            className="text-gray-400 hover:text-blue-600 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+            aria-label={`${product.name} 채널 URL ${isExpanded ? '닫기' : '펼치기'}`}
+            className="w-7 h-7 inline-flex items-center justify-center text-gray-400 hover:text-blue-600 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
           >
-            {isExpanded ? '▼' : '▶'}
+            <span aria-hidden="true">{isExpanded ? '▼' : '▶'}</span>
           </button>
         </td>
         <td
@@ -1100,7 +1130,10 @@ function ProductRow({
           <div className="flex flex-col">
             <div className="flex items-center gap-1.5 flex-wrap">
               {product.brand_name && (
-                <span className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
+                <span
+                  className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5"
+                  translate="no"
+                >
                   {product.brand_name}
                 </span>
               )}
@@ -1127,17 +1160,20 @@ function ProductRow({
             {product.is_active ? '활성' : '비활성'}
           </span>
         </td>
-        <td className="px-3 py-2 text-center text-xs text-gray-500" onClick={onToggleExpand}>
-          {new Date(product.created_at).toLocaleDateString('ko-KR')}
+        <td className="px-3 py-2 text-center text-xs text-gray-500 tabular-nums" onClick={onToggleExpand}>
+          {dateKeyKST(new Date(product.created_at))}
         </td>
         <td className="px-2 py-2 relative">
           <button
             type="button"
             onClick={onActionMenuToggle}
-            className="px-2 py-1 text-gray-500 hover:bg-gray-100 rounded"
-            aria-label="작업 메뉴"
+            data-menu-trigger={product.id}
+            className="w-8 h-8 inline-flex items-center justify-center text-gray-500 hover:bg-gray-100 rounded"
+            aria-label={`${product.name} 작업 메뉴`}
+            aria-haspopup="true"
+            aria-expanded={actionMenuOpen}
           >
-            ⋯
+            <span aria-hidden="true">⋯</span>
           </button>
           {actionMenuOpen && (
             <div
@@ -1145,23 +1181,27 @@ function ProductRow({
               onClick={(e) => e.stopPropagation()}
             >
               <button
+                type="button"
                 onClick={onEdit}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 text-gray-700"
               >
-                ✏ 수정
+                <span aria-hidden="true">✏ </span>수정
               </button>
               <button
+                type="button"
                 onClick={onToggleActive}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 text-gray-700"
               >
-                {product.is_active ? '🚫 비활성화' : '✅ 활성화'}
+                <span aria-hidden="true">{product.is_active ? '🚫 ' : '✅ '}</span>
+                {product.is_active ? '비활성화' : '활성화'}
               </button>
               <div className="border-t border-gray-100 my-1" />
               <button
+                type="button"
                 onClick={onDelete}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-red-50 text-red-600"
               >
-                🗑 삭제
+                <span aria-hidden="true">🗑 </span>삭제
               </button>
             </div>
           )}
@@ -1259,12 +1299,16 @@ function ProductCardMobile({
           <button
             type="button"
             onClick={onToggleExpand}
+            aria-expanded={isExpanded}
             className="flex-1 text-left min-w-0"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap flex-1">
                 {product.brand_name && (
-                  <span className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
+                  <span
+                    className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5"
+                    translate="no"
+                  >
                     {product.brand_name}
                   </span>
                 )}
@@ -1272,7 +1316,7 @@ function ProductCardMobile({
                   {product.name}
                 </span>
               </div>
-              <span className="text-gray-400 text-xs shrink-0">
+              <span className="text-gray-400 text-xs shrink-0" aria-hidden="true">
                 {isExpanded ? '▼' : '▶'}
               </span>
             </div>
@@ -1292,8 +1336,8 @@ function ProductCardMobile({
               >
                 {product.is_active ? '활성' : '비활성'}
               </span>
-              <span className="text-[11px]">
-                {new Date(product.created_at).toLocaleDateString('ko-KR')}
+              <span className="text-[11px] tabular-nums">
+                {dateKeyKST(new Date(product.created_at))}
               </span>
             </div>
           </button>

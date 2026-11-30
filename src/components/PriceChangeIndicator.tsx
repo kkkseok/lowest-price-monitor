@@ -30,9 +30,12 @@ export default function PriceChangeIndicator({
       ? ` (${Math.abs(percent).toFixed(1)}%)`
       : '';
 
+  // 화살표·색만으로는 스크린리더에 방향이 전달되지 않는다 — 글자로 함께
   return (
-    <span className={`${textSize} font-medium ${color}`}>
-      {arrow} {abs.toLocaleString('ko-KR')}원{pctText}
+    <span className={`${textSize} font-medium tabular-nums whitespace-nowrap ${color}`}>
+      <span aria-hidden="true">{arrow} </span>
+      <span className="sr-only">{isUp ? '전일 대비 상승 ' : '전일 대비 하락 '}</span>
+      {abs.toLocaleString('ko-KR')}원{pctText}
     </span>
   );
 }

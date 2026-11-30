@@ -126,6 +126,8 @@ export default function ExportPage() {
   // 예상 행 수 — 필터 변경 후 디바운스로 count_only 호출
   const [estCount, setEstCount] = useState<number | null>(null);
   const [estLoading, setEstLoading] = useState(false);
+  // 예상 행 수 조회 실패를 "-"(값 없음)와 구분 — 실패를 빈 값처럼 보이게 하지 않는다
+  const [estFailed, setEstFailed] = useState(false);
 
   // localStorage에서 마지막 선택 복원
   useEffect(() => {
@@ -177,7 +179,7 @@ export default function ExportPage() {
     try {
       await fn();
     } catch {
-      toast.error('선택 처리 실패');
+      toast.error('선택 처리에 실패했습니다. 잠시 후 다시 시도하세요.');
     } finally {
       setBulkSelecting(false);
     }
@@ -187,7 +189,7 @@ export default function ExportPage() {
     runBulkSelect(async () => {
       const ids = await fetchFilteredIds();
       if (!ids) {
-        toast.error('검색결과 전체 선택 실패');
+        toast.error('검색 결과를 불러오지 못해 선택하지 못했습니다. 다시 시도하세요.');
         return;
       }
       setSelected((prev) => {
@@ -204,7 +206,7 @@ export default function ExportPage() {
     runBulkSelect(async () => {
       const ids = await fetchFilteredIds();
       if (!ids) {
-        toast.error('검색결과 해제 실패');
+        toast.error('검색 결과를 불러오지 못해 해제하지 못했습니다. 다시 시도하세요.');
         return;
       }
       setSelected((prev) => {
@@ -218,7 +220,7 @@ export default function ExportPage() {
     runBulkSelect(async () => {
       const ids = await fetchFilteredIds('active');
       if (!ids) {
-        toast.error('활성 상품 선택 실패');
+        toast.error('활성 상품 목록을 불러오지 못했습니다. 다시 시도하세요.');
         return;
       }
       setSelected(new Map(ids.map((id) => [id, null])));
@@ -243,6 +245,7 @@ export default function ExportPage() {
       return;
     }
     setEstCount(null);
+    setEstFailed(false);
     setEstLoading(true);
     const handle = window.setTimeout(async () => {
       try {
@@ -253,12 +256,14 @@ export default function ExportPage() {
         });
         if (!res.ok) {
           setEstCount(null);
+          setEstFailed(true);
           return;
         }
         const body = (await res.json()) as { rawCount: number };
         setEstCount(body.rawCount ?? 0);
       } catch {
         setEstCount(null);
+        setEstFailed(true);
       } finally {
         setEstLoading(false);
       }
@@ -294,9 +299,11 @@ export default function ExportPage() {
       }
       const suffix = mode === 'daily' ? '_일별최저가' : '';
       await exportToExcel(data, `최저가_${startDate}_${endDate}${suffix}`);
-      toast.success(`${data.length}건 다운로드 완료`);
+      toast.success(`${data.length.toLocaleString('ko-KR')}건 다운로드 완료`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Export 실패');
+      toast.error(
+        `다운로드 실패: ${err instanceof Error ? err.message : '알 수 없는 오류'}. 기간을 줄이거나 일별 요약으로 다시 시도하세요.`
+      );
     } finally {
       setDownloading(false);
     }
@@ -410,16 +417,22 @@ export default function ExportPage() {
         {/* 검색 + 필터 */}
         <div className="flex flex-wrap gap-2 mb-3 items-center">
           <input
-            type="text"
+            type="search"
+            name="export_q"
+            aria-label="내보낼 상품 검색"
+            autoComplete="off"
+            spellCheck={false}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="상품명·사방넷코드·브랜드 검색..."
+            placeholder="상품명·사방넷코드·브랜드 검색…"
             className="flex-1 min-w-[200px] px-3 py-2 border border-gray-300 rounded-md text-sm"
           />
-          <div className="flex gap-1">
+          <div className="flex gap-1" role="group" aria-label="활성 상태">
             {(['all', 'active', 'inactive'] as const).map((f) => (
               <button
                 key={f}
+                type="button"
+                aria-pressed={activeFilter === f}
                 onClick={() => setActiveFilter(f)}
                 className={`px-3 py-2 text-sm rounded-md border ${
                   activeFilter === f
@@ -487,11 +500,12 @@ export default function ExportPage() {
               >
                 {c.name}
                 <button
+                  type="button"
                   onClick={() => toggleProduct(c.id, null)}
-                  className="text-gray-400 hover:text-gray-700"
+                  className="-my-1 inline-flex w-6 h-6 items-center justify-center rounded-full text-gray-400 hover:text-gray-700"
                   aria-label={`${c.name} 제거`}
                 >
-                  ×
+                  <span aria-hidden="true">×</span>
                 </button>
               </span>
             ))}
@@ -501,7 +515,7 @@ export default function ExportPage() {
         {/* 상품 리스트 (서버 페이지) */}
         <div className="border border-gray-200 rounded-md max-h-72 overflow-y-auto divide-y divide-gray-100">
           {productsLoading ? (
-            <div className="p-4 text-sm text-gray-500 text-center">로딩 중...</div>
+            <div className="p-4 text-sm text-gray-500 text-center">로딩 중…</div>
           ) : products.length === 0 ? (
             <div className="p-4 text-sm text-gray-500 text-center">검색 결과가 없습니다.</div>
           ) : (
@@ -518,10 +532,11 @@ export default function ExportPage() {
                     onChange={() => toggleProduct(product.id, product.name)}
                     className="w-4 h-4"
                   />
-                  <span className="flex-1 text-sm text-gray-800 truncate">
+                  {/* 비슷한 이름의 옵션 상품이 많아 한 줄로 자르면 구분이 안 된다 — 두 줄까지 */}
+                  <span className="flex-1 min-w-0 text-sm text-gray-800 line-clamp-2 break-words">
                     {product.brand_name && (
-                      <span className="text-xs font-semibold text-purple-700 mr-1.5">
-                        [{product.brand_name}]
+                      <span className="text-xs font-semibold text-purple-700" translate="no">
+                        {product.brand_name} -{' '}
                       </span>
                     )}
                     {product.name}
@@ -539,21 +554,25 @@ export default function ExportPage() {
         {listTotalPages > 1 && (
           <div className="mt-2 flex items-center justify-center gap-3 text-xs text-gray-600">
             <button
+              type="button"
               onClick={() => setListPage((p) => Math.max(1, p - 1))}
               disabled={listPage <= 1}
+              aria-label="이전 페이지"
               className="px-2 py-1 border border-gray-300 rounded bg-white hover:bg-gray-50 disabled:opacity-40"
             >
-              ← 이전
+              <span aria-hidden="true">← </span>이전
             </button>
-            <span className="tabular-nums">
+            <span className="tabular-nums" aria-live="polite">
               {listPage} / {listTotalPages}
             </span>
             <button
+              type="button"
               onClick={() => setListPage((p) => Math.min(listTotalPages, p + 1))}
               disabled={listPage >= listTotalPages}
+              aria-label="다음 페이지"
               className="px-2 py-1 border border-gray-300 rounded bg-white hover:bg-gray-50 disabled:opacity-40"
             >
-              다음 →
+              다음<span aria-hidden="true"> →</span>
             </button>
           </div>
         )}
@@ -624,6 +643,8 @@ export default function ExportPage() {
                   <span className="text-amber-700">원본 보관 범위 밖 — 일별 요약을 선택하세요</span>
                 ) : estLoading ? (
                   <span className="text-gray-400">계산 중…</span>
+                ) : estFailed ? (
+                  <span className="text-amber-700">계산 실패 — 다운로드는 그대로 시도할 수 있습니다</span>
                 ) : estCount === null ? (
                   <span className="text-gray-400">-</span>
                 ) : (
@@ -631,7 +652,7 @@ export default function ExportPage() {
                     <strong className="tabular-nums">{estCount.toLocaleString('ko-KR')}</strong>행
                     {estCount > 50000 && (
                       <span className="ml-2 text-amber-700 text-xs">
-                        ⚠ 행이 많아 Excel 열기가 느릴 수 있습니다
+                        <span aria-hidden="true">⚠ </span>행이 많아 Excel 열기가 느릴 수 있습니다
                       </span>
                     )}
                   </>
@@ -640,11 +661,12 @@ export default function ExportPage() {
             </div>
           </dl>
           <button
+            type="button"
             onClick={runDownload}
             disabled={downloading || noSelection || rawTooOld || estCount === 0}
             className="shrink-0 px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
           >
-            {downloading ? '처리 중...' : 'Excel 다운로드'}
+            {downloading ? '처리 중…' : 'Excel 다운로드'}
           </button>
         </div>
       </div>

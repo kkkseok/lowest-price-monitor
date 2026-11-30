@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import { formatElapsedHours } from '@/lib/collection-health';
+import { formatKstDateTime } from '@/lib/date-utils';
 
 /**
  * 수집 지연·중단 경고 배너 — 모든 페이지 상단.
@@ -33,13 +34,9 @@ export default function CollectionHealthBanner() {
       {health.last_collected_at && (
         <p>
           마지막 수집:{' '}
-          {new Date(health.last_collected_at).toLocaleString('ko-KR', {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
+          <time dateTime={health.last_collected_at}>
+            {formatKstDateTime(health.last_collected_at)}
+          </time>
           . 화면의 가격은 그 시점 기준입니다.
         </p>
       )}
@@ -47,10 +44,16 @@ export default function CollectionHealthBanner() {
         <ul className="mt-1.5 space-y-1">
           {health.causes.map((c) => (
             <li key={c.code} className="flex flex-wrap items-baseline gap-x-2">
-              <span>• {c.message}</span>
+              <span>
+                <span aria-hidden="true">• </span>
+                {c.message}
+              </span>
               {c.href &&
                 (c.href.startsWith('/') ? (
-                  <Link href={c.href} className="font-medium underline underline-offset-2">
+                  <Link
+                    href={c.href}
+                    className="font-medium underline underline-offset-2 hover:no-underline"
+                  >
                     확인하기
                   </Link>
                 ) : (
@@ -58,9 +61,10 @@ export default function CollectionHealthBanner() {
                     href={c.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-medium underline underline-offset-2"
+                    className="font-medium underline underline-offset-2 hover:no-underline"
                   >
-                    확인하기 ↗
+                    확인하기 <span aria-hidden="true">↗</span>
+                    <span className="sr-only">(새 탭)</span>
                   </a>
                 ))}
             </li>
@@ -88,9 +92,13 @@ function Banner({
     tone === 'danger'
       ? 'bg-red-50 border-red-200 text-red-800'
       : 'bg-amber-50 border-amber-200 text-amber-900';
+  // 페이지를 열 때마다 떠 있는 상태 안내라 assertive(alert)로 읽기를 끊지 않는다 — polite(status)
   return (
-    <div role="alert" className={`mb-4 rounded-lg border px-4 py-3 text-sm ${toneClass}`}>
-      <div className="font-semibold">⚠ {title}</div>
+    <div role="status" className={`mb-4 rounded-lg border px-4 py-3 text-sm ${toneClass}`}>
+      <div className="font-semibold">
+        <span aria-hidden="true">⚠ </span>
+        {title}
+      </div>
       <div className="mt-1 text-[13px] leading-relaxed">{children}</div>
     </div>
   );

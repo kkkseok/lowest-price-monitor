@@ -166,10 +166,15 @@ export default function ComparisonTable({
                         type="button"
                         onClick={() => toggleRow(item.product_id)}
                         aria-expanded={isExpanded}
-                        aria-label={isExpanded ? '채널 상세 접기' : '채널 상세 보기'}
+                        aria-label={`${title} 채널 상세 ${isExpanded ? '접기' : '보기'}`}
                         className="shrink-0 w-7 h-7 inline-flex items-center justify-center rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100"
                       >
-                        <span className={`text-xs transition-transform ${isExpanded ? 'rotate-90' : ''}`}>▶</span>
+                        <span
+                          className={`text-xs transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+                          aria-hidden="true"
+                        >
+                          ▶
+                        </span>
                       </button>
                       <Link
                         href={`/products/${item.product_id}`}
@@ -177,7 +182,9 @@ export default function ComparisonTable({
                         className="min-w-0 truncate text-gray-900 hover:text-blue-600 hover:underline"
                       >
                         {item.brand_name && (
-                          <span className="text-purple-700 font-medium">{item.brand_name} - </span>
+                          <span className="text-purple-700 font-medium" translate="no">
+                            {item.brand_name} -{' '}
+                          </span>
                         )}
                         {item.product_name}
                       </Link>
@@ -221,7 +228,12 @@ export default function ComparisonTable({
                   })}
                   <td className={`hidden xl:table-cell px-2.5 py-1 align-middle ${GROUP_START}`}>
                     <div className="flex justify-center">
-                      <Sparkline values={sparklineMap?.[item.product_id] ?? []} width={64} height={20} />
+                      <Sparkline
+                        values={sparklineMap?.[item.product_id] ?? []}
+                        width={64}
+                        height={20}
+                        label={`${baseName} 7일 가격`}
+                      />
                     </div>
                   </td>
                   <td className="px-2 py-1 align-middle text-center">

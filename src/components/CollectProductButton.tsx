@@ -18,7 +18,7 @@ export default function CollectProductButton({
   disabledTitle,
 }: CollectProductButtonProps) {
   const title = collecting
-    ? '수집 중...'
+    ? '수집 중…'
     : disabled
       ? (disabledTitle ?? '전체 수집이 진행 중입니다')
       : '이 상품만 즉시 수집';
@@ -41,7 +41,10 @@ export default function CollectProductButton({
       className={`inline-flex items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 hover:border-blue-400 hover:text-blue-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors ${sizeClass}`}
     >
       {collecting ? (
-        <span className="inline-block w-3 h-3 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        <span
+          className="inline-block w-3 h-3 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"
+          aria-hidden="true"
+        />
       ) : (
         <span aria-hidden>↻</span>
       )}
