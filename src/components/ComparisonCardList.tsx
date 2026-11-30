@@ -8,7 +8,7 @@ import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
 import PriceChangeIndicator from './PriceChangeIndicator';
 import CollectProductButton from './CollectProductButton';
 import { channelColor } from '@/lib/channel-utils';
-import { baselineShown, changePercent, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
+import { baselineShown, changePercent, channelPrice, shownPrice } from '@/lib/price-utils';
 
 interface ComparisonCardListProps {
   data: PriceWithChange[];
@@ -52,13 +52,13 @@ export default function ComparisonCardList({
           <div key={item.product_id} className="rounded-lg border border-gray-200 bg-white p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                {item.brand_name && (
-                  <div className="text-[11px] font-semibold text-purple-700">{item.brand_name}</div>
-                )}
                 <Link
                   href={`/products/${item.product_id}`}
                   className="text-sm font-medium text-gray-900 hover:text-blue-600 leading-snug"
                 >
+                  {item.brand_name && (
+                    <span className="text-purple-700">{item.brand_name} - </span>
+                  )}
                   {item.product_name}
                 </Link>
               </div>
@@ -86,11 +86,6 @@ export default function ComparisonCardList({
                     >
                       {baseShownPrice ? `${baseShownPrice.price.toLocaleString('ko-KR')}원` : '—'}
                     </span>
-                    {baseShownPrice?.stale && baseShownPrice.date && baseCp.status !== 'stale' && (
-                      <span className="text-[11px] text-amber-700">
-                        {shortDate(baseShownPrice.date)} 가격
-                      </span>
-                    )}
                     <StatusBadge cp={baseCp} />
                   </div>
                 ) : (

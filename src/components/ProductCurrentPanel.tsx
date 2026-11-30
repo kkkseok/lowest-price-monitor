@@ -4,7 +4,7 @@ import type { ProductCurrentResponse } from '@/types/database';
 import ChannelDetailList from './ChannelDetailList';
 import PriceChangeIndicator from './PriceChangeIndicator';
 import { StatusBadge } from './ChannelPriceCell';
-import { baselineShown, changePercent, channelPrice, shortDate } from '@/lib/price-utils';
+import { baselineShown, changePercent, channelPrice } from '@/lib/price-utils';
 
 interface ProductCurrentPanelProps {
   current: ProductCurrentResponse | null;
@@ -55,9 +55,6 @@ export default function ProductCurrentPanel({ current, error, recordBadge }: Pro
               >
                 {shown ? `${shown.price.toLocaleString('ko-KR')}원` : '—'}
               </span>
-              {shown?.stale && shown.date && baseCp.status !== 'stale' && (
-                <span className="text-xs text-amber-700">{shortDate(shown.date)} 가격</span>
-              )}
               <StatusBadge cp={baseCp} />
               {baseCp.price > 0 && baseCp.change !== null && baseCp.change !== 0 && (
                 <PriceChangeIndicator change={baseCp.change} percent={changePercent(baseCp)} size="md" />
