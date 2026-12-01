@@ -7,7 +7,7 @@ import {
   parseProductListFilters,
   resolveSearchBrandIds,
 } from '@/lib/products-query';
-import { getChannels } from '@/lib/channels';
+import { getChannels, getChannelsCovering } from '@/lib/channels';
 import { channelUrlErrors, cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
 import { PRODUCT_SELECT, mapProduct, type ProductRowWithBrand } from '@/lib/product-row';
 import type {
@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createServiceClient();
-    const channels = await getChannels(supabase);
+    const channels = await getChannelsCovering(supabase, Object.keys(body.channel_urls ?? {}));
     const unknown = unknownChannelCodes(body.channel_urls, channels);
     if (unknown.length > 0) {
       return NextResponse.json(

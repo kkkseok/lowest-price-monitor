@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { resolveBrandId } from '@/lib/brands';
-import { getChannels } from '@/lib/channels';
+import { getChannelsCovering } from '@/lib/channels';
 import { channelUrlErrors, unknownChannelCodes } from '@/lib/channel-utils';
 import { PRODUCT_SELECT, mapProduct, type ProductRowWithBrand } from '@/lib/product-row';
 import type { ChannelUrls, UpdateProductInput } from '@/types/database';
@@ -52,7 +52,7 @@ export async function PUT(
 
     // 채널 URL은 부분 패치 — 보낸 채널만 바꾸고 나머지는 보존 (인라인 편집이 한 채널만 보낸다)
     if (body.channel_urls !== undefined) {
-      const channels = await getChannels(supabase);
+      const channels = await getChannelsCovering(supabase, Object.keys(body.channel_urls));
       const unknown = unknownChannelCodes(body.channel_urls, channels);
       if (unknown.length > 0) {
         return NextResponse.json(
