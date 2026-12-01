@@ -4,7 +4,6 @@ import { useDebouncedValue } from './useDebouncedValue';
 import type {
   ProductFacets,
   ProductListResponse,
-  ProductMissingByChannel,
   ProductOpsFilter,
   ProductSortKey,
   ProductStatusFilter,
@@ -68,12 +67,6 @@ export function useProductList(query: ProductListQuery) {
   // 새 응답에 값이 있을 때만 갱신하고, 값이 없는 응답이면 이전 값을 그대로 둔다
   const [facets, setFacets] = useState<ProductFacets | null>(data?.facets ?? null);
   if (data?.facets && data.facets !== facets) setFacets(data.facets);
-  const [missingByChannel, setMissingByChannel] = useState<ProductMissingByChannel | null>(
-    data?.missing_by_channel ?? null
-  );
-  if (data?.missing_by_channel && data.missing_by_channel !== missingByChannel) {
-    setMissingByChannel(data.missing_by_channel);
-  }
 
   return {
     items: data?.items ?? [],
@@ -81,7 +74,6 @@ export function useProductList(query: ProductListQuery) {
     page: data?.page ?? query.page,
     pageSize: data?.page_size ?? query.pageSize ?? 50,
     facets,
-    missingByChannel,
     loading,
     error,
     refetch,

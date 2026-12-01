@@ -27,10 +27,10 @@ import type {
   ProductOpsFilter,
 } from '@/types/database';
 import { isProductOpsFilter } from '@/types/database';
-import ChannelBadges from '@/components/ChannelBadges';
+import UrlCoverage from '@/components/UrlCoverage';
 import InlineUrlEditor from '@/components/InlineUrlEditor';
 import { useChannels } from '@/hooks/useChannels';
-import { channelColor, visibleChannels } from '@/lib/channel-utils';
+import { visibleChannels } from '@/lib/channel-utils';
 import { dateKeyKST } from '@/lib/date-utils';
 
 // SheetJS를 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
@@ -113,7 +113,7 @@ export default function ManageProductsPage() {
   };
 
   const brandIdsArr = useMemo(() => [...brandSelection].sort(), [brandSelection]);
-  const { items, total, facets, missingByChannel, loading, error, refetch } = useProductList({
+  const { items, total, facets, loading, error, refetch } = useProductList({
     page,
     pageSize: PAGE_SIZE,
     q: search,
@@ -559,19 +559,6 @@ export default function ManageProductsPage() {
               setOpsPreset(opsPreset === 'partialUrl' ? 'none' : 'partialUrl')
             }
           />
-          {missingByChannel &&
-            channels.map((ch) => {
-              const key: OpsPreset = `missing:${ch.code}`;
-              return (
-                <OpsChip
-                  key={key}
-                  label={`${ch.name} 없음`}
-                  count={missingByChannel[ch.code] ?? 0}
-                  active={opsPreset === key}
-                  onClick={() => setOpsPreset(opsPreset === key ? 'none' : key)}
-                />
-              );
-            })}
           <OpsChip
             label="브랜드 미분류"
             count={opsCounts.noBrand}
@@ -743,8 +730,8 @@ export default function ManageProductsPage() {
                   dir={sortDir}
                   onClick={() => handleSort('name')}
                 />
-                <th className="px-3 py-2 text-center text-sm font-semibold text-gray-700 w-32">
-                  채널
+                <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 w-72">
+                  채널 URL
                 </th>
                 <SortableHeader
                   label="상태"
@@ -1044,6 +1031,11 @@ interface ProductRowProps {
   onDelete: () => void;
 }
 
+/** 펼친 URL 목록은 빈 칸부터 — 펼치는 이유가 대부분 빠진 URL 채우기라서 */
+function missingFirst(channels: ChannelInfo[], product: Product): ChannelInfo[] {
+  return [...channels].sort((a, b) => Number(!!product.channel_urls[a.code]) - Number(!!product.channel_urls[b.code]));
+}
+
 function ProductRow({
   product,
   channels,
@@ -1111,8 +1103,8 @@ function ProductRow({
             )}
           </div>
         </td>
-        <td className="px-3 py-2 text-center" onClick={onToggleExpand}>
-          <ChannelBadges urls={product.channel_urls} channels={channels} />
+        <td className="px-3 py-2 max-w-72 cursor-pointer" onClick={onToggleExpand}>
+          <UrlCoverage urls={product.channel_urls} channels={channels} />
         </td>
         <td className="px-3 py-2 text-center" onClick={onToggleExpand}>
           <span
@@ -1175,7 +1167,7 @@ function ProductRow({
         <tr className="bg-gray-50/60 border-b border-gray-100">
           <td colSpan={7} className="px-4 py-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 text-xs">
-              {channels.map((c) => {
+              {missingFirst(channels, product).map((c) => {
                 const ch = c.code;
                 const url = product.channel_urls[ch];
                 return (
@@ -1183,11 +1175,7 @@ function ProductRow({
                     key={ch}
                     className="flex items-center gap-2 p-2 bg-white border border-gray-200 rounded"
                   >
-                    <span
-                      className="inline-block w-2 h-2 rounded-full flex-shrink-0"
-                      style={{ backgroundColor: channelColor(channels, ch) }}
-                    />
-                    <span className="text-gray-500 w-14 flex-shrink-0 truncate" title={c.name}>
+                    <span className="text-gray-600 w-24 flex-shrink-0 truncate" title={c.name}>
                       {c.name}
                     </span>
                     {url ? (
@@ -1289,8 +1277,8 @@ function ProductCardMobile({
                 사방넷 {product.sabangnet_code}
               </div>
             )}
-            <div className="mt-1.5 flex items-center gap-2 text-xs text-gray-500">
-              <ChannelBadges urls={product.channel_urls} channels={channels} />
+            <div className="mt-1.5 flex items-center gap-2 text-xs text-gray-500 min-w-0">
+              <UrlCoverage urls={product.channel_urls} channels={channels} />
               <span
                 className={`inline-block px-1.5 py-0.5 text-[11px] rounded-full ${
                   product.is_active
@@ -1309,7 +1297,7 @@ function ProductCardMobile({
 
         {isExpanded && (
           <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
-            {channels.map((c) => {
+            {missingFirst(channels, product).map((c) => {
               const ch = c.code;
               const url = product.channel_urls[ch];
               return (
@@ -1317,11 +1305,7 @@ function ProductCardMobile({
                   key={ch}
                   className="flex items-center gap-2 text-xs"
                 >
-                  <span
-                    className="inline-block w-2 h-2 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: channelColor(channels, ch) }}
-                  />
-                  <span className="text-gray-500 w-12 shrink-0 truncate" title={c.name}>
+                  <span className="text-gray-600 w-20 shrink-0 truncate" title={c.name}>
                     {c.name}
                   </span>
                   {url ? (

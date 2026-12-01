@@ -74,7 +74,6 @@ export async function GET(request: NextRequest) {
       page,
       page_size: pageSize,
       ...(facets ? { facets } : {}),
-      ...(facets?.missing_by_channel ? { missing_by_channel: facets.missing_by_channel } : {}),
     };
     return NextResponse.json(response);
   } catch (err) {
