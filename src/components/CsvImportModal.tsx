@@ -3,13 +3,14 @@
 import { useState, useRef } from 'react';
 import Modal from './Modal';
 import { useChannels, primeChannels } from '@/hooks/useChannels';
+import { matchChannelByHeader, visibleChannels } from '@/lib/channel-utils';
 import {
-  channelDisplayName,
-  matchChannelByHeader,
-  productFieldOf,
-  visibleChannels,
-} from '@/lib/channel-utils';
-import { normalizeUrl, validateUrl } from '@/lib/url-rules';
+  EXAMPLE_ROW_PREFIX,
+  parseSheetRows,
+  planHeaders,
+  type HeaderPlan,
+  type ParsedRow,
+} from '@/lib/csv-import';
 import type { ChannelInfo, ChannelUrlsInput, ChannelsResponse } from '@/types/database';
 
 // SheetJS는 약 1MB로 모든 페이지 초기 번들에 포함하지 않도록 사용 시점에만 동적 로드.
@@ -17,37 +18,13 @@ type XlsxModule = typeof import('xlsx');
 let xlsxPromise: Promise<XlsxModule> | null = null;
 function loadXlsx(): Promise<XlsxModule> {
   if (!xlsxPromise) {
-    xlsxPromise = import('xlsx');
+    // 청크 로드가 한 번 실패해도 다음 시도에서 다시 받도록 캐시를 비운다
+    xlsxPromise = import('xlsx').catch((e) => {
+      xlsxPromise = null;
+      throw e;
+    });
   }
   return xlsxPromise;
-}
-
-/**
- * 업로드 헤더 해석 결과. 상품명·브랜드·사방넷코드 외의 헤더는 모두 채널이다.
- * existing: 레지스트리에 있는 채널 / isNew: 등록 승인이 필요한 새 채널명
- */
-interface ChannelColumn {
-  header: string;
-  name: string;
-  existing: ChannelInfo | null;
-  isNew: boolean;
-}
-
-interface HeaderPlan {
-  nameHeader: string | null;
-  brandHeader: string | null;
-  sabangnetHeader: string | null;
-  channels: ChannelColumn[];
-}
-
-interface ParsedRow {
-  rowIndex: number;
-  name: string;
-  sabangnet_code: string | null;
-  brand_name: string | null;
-  /** 헤더 → URL (채널 코드는 새 채널 등록 후에 정해진다) */
-  urlsByHeader: Record<string, string>;
-  error?: string;
 }
 
 interface CsvImportModalProps {
@@ -76,65 +53,6 @@ interface DupResult {
 }
 
 type Step = 'upload' | 'preview' | 'submitting' | 'done';
-
-function planHeaders(headers: string[], registry: ChannelInfo[]): HeaderPlan {
-  const plan: HeaderPlan = { nameHeader: null, brandHeader: null, sabangnetHeader: null, channels: [] };
-  const seenChannel = new Set<string>();
-  for (const raw of headers) {
-    const header = raw.trim();
-    // 빈 헤더 칸은 SheetJS가 __EMPTY로 채운다 — 데이터 없는 열이라 무시
-    if (!header || header.startsWith('__EMPTY')) continue;
-    const field = productFieldOf(header);
-    if (field === 'name') {
-      plan.nameHeader ??= raw;
-      continue;
-    }
-    if (field === 'brand') {
-      plan.brandHeader ??= raw;
-      continue;
-    }
-    if (field === 'sabangnet') {
-      plan.sabangnetHeader ??= raw;
-      continue;
-    }
-    const existing = matchChannelByHeader(registry, header);
-    const name = existing?.name ?? channelDisplayName(header);
-    const key = existing?.code ?? name.toLowerCase();
-    if (seenChannel.has(key)) continue; // 같은 채널을 가리키는 헤더가 둘이면 첫 열만
-    seenChannel.add(key);
-    plan.channels.push({ header: raw, name, existing, isNew: !existing });
-  }
-  return plan;
-}
-
-function parseRow(
-  raw: Record<string, unknown>,
-  rowIndex: number,
-  plan: HeaderPlan
-): ParsedRow {
-  const get = (h: string | null) => (h ? String(raw[h] ?? '').trim() : '');
-  const row: ParsedRow = {
-    rowIndex,
-    name: get(plan.nameHeader),
-    sabangnet_code: get(plan.sabangnetHeader) || null,
-    brand_name: get(plan.brandHeader) || null,
-    urlsByHeader: {},
-  };
-  for (const col of plan.channels) {
-    const v = get(col.header);
-    if (!v) continue;
-    // 전용 규칙이 있는 기존 채널은 등록 폼과 같은 검증·정규화를 거친다
-    const code = col.existing?.code ?? '';
-    const check = validateUrl(code, v);
-    if (!check.ok) {
-      row.error ??= `${col.name}: ${check.error}`;
-      continue;
-    }
-    row.urlsByHeader[col.header] = code ? normalizeUrl(code, v) : v;
-  }
-  if (!row.name) row.error = '상품명 누락';
-  return row;
-}
 
 export default function CsvImportModal({
   open,
@@ -165,7 +83,7 @@ export default function CsvImportModal({
       naver: 'https://search.shopping.naver.com/catalog/12345678',
     };
     const example = [
-      '예시 상품 (이 행은 삭제하고 사용하세요)',
+      `${EXAMPLE_ROW_PREFIX} (이 행은 삭제하고 사용하세요)`,
       '예시브랜드',
       'SB-12345',
       ...shownChannels.map((c) => exampleUrl[c.code] ?? ''),
@@ -198,6 +116,15 @@ export default function CsvImportModal({
     onClose();
   };
 
+  // 같은 파일을 다시 골라도 onChange가 발생하도록 선택값을 비운다 — 실패 후 재시도 경로
+  const failUpload = (message: string) => {
+    setError(message);
+    setPlan(null);
+    setRows([]);
+    setDupResults(new Map());
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
   const handleFile = async (file: File) => {
     setError(null);
     if (!registry) {
@@ -205,29 +132,38 @@ export default function CsvImportModal({
       return;
     }
 
-    const XLSX = await loadXlsx();
-    const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: 'array' });
-    const sheet = wb.Sheets[wb.SheetNames[0]];
-    const headerRow =
-      XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false })[0] ?? [];
-    const nextPlan = planHeaders(headerRow.map((h) => String(h ?? '')), registry);
-    if (!nextPlan.nameHeader) {
-      setError('첫 줄 헤더에 상품명(또는 name) 열이 있어야 합니다.');
-      return;
-    }
-    if (nextPlan.channels.length === 0) {
-      setError('채널 열이 없습니다. 상품명·브랜드·사방넷코드 외의 열 이름을 채널 이름으로 적어 주세요.');
+    // 손상되거나 확장자만 바꾼 파일은 XLSX.read가 throw한다 — 잡지 않으면 아무 안내 없이 멈춘다
+    let headerRow: unknown[];
+    let json: Record<string, unknown>[];
+    try {
+      const XLSX = await loadXlsx();
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      if (!sheet) throw new Error('시트 없음');
+      headerRow = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false })[0] ?? [];
+      json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false });
+    } catch {
+      failUpload('파일을 읽지 못했습니다. Excel(.xlsx) 파일인지 확인하고 다시 선택하세요.');
       return;
     }
 
-    const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-      defval: '',
-      raw: false,
-    });
-    const parsed = json.map((row, i) => parseRow(row, i + 1, nextPlan));
+    const nextPlan = planHeaders(headerRow.map((h) => String(h ?? '')), registry);
+    if (!nextPlan.nameHeader) {
+      failUpload('첫 줄 헤더에 상품명(또는 name) 열이 있어야 합니다.');
+      return;
+    }
+    if (nextPlan.channels.length === 0) {
+      failUpload('채널 열이 없습니다. 상품명·브랜드·사방넷코드 외의 열 이름을 채널 이름으로 적어 주세요.');
+      return;
+    }
+
+    const { rows: parsed, skippedExamples } = parseSheetRows(json, nextPlan);
     if (parsed.length === 0) {
-      setError('파일에서 데이터 행을 찾지 못했습니다.');
+      failUpload(
+        skippedExamples > 0
+          ? '예시 행만 있습니다. 예시 행을 지우고 상품을 입력해 주세요.'
+          : '파일에서 데이터 행을 찾지 못했습니다.'
+      );
       return;
     }
     setPlan(nextPlan);
@@ -251,17 +187,18 @@ export default function CsvImportModal({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ items: checkItems }),
         });
-        const body = await res.json();
-        if (res.ok && Array.isArray(body.results)) {
-          const map = new Map<number, DupResult>();
-          for (const r of body.results as DupResult[]) map.set(r.rowIndex, r);
-          setDupResults(map);
-        } else {
-          // 중복 검사 없이 넘어가면 같은 상품이 두 번 등록될 수 있다 — 보이게 알린다
-          setError(`중복 확인 실패: ${body.error ?? res.statusText}. 등록 전에 다시 업로드해 보세요.`);
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !Array.isArray(body.results)) {
+          // 결과 없이 미리보기로 넘어가면 모든 행이 '신규'로 보여 기존 상품이 또 등록된다 — 업로드 단계에 머문다
+          failUpload(`중복 확인 실패: ${body.error ?? res.statusText}. 다시 업로드해 보세요.`);
+          return;
         }
+        const map = new Map<number, DupResult>();
+        for (const r of body.results as DupResult[]) map.set(r.rowIndex, r);
+        setDupResults(map);
       } catch {
-        setError('중복 확인 요청 중 오류가 발생했습니다. 등록 전에 다시 업로드해 보세요.');
+        failUpload('중복 확인 요청 중 오류가 발생했습니다. 다시 업로드해 보세요.');
+        return;
       }
     }
 

@@ -1,15 +1,18 @@
 import { notFound } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase';
 import ProductDetailClient, { type Period } from '@/components/ProductDetailClient';
-import { daysAgoKeyKST } from '@/lib/date-utils';
+import { daysAgoKeyKST, startOfDayKstISO } from '@/lib/date-utils';
 import type { PriceLog, Product } from '@/types/database';
 
 const DEFAULT_PERIOD: Period = '30d';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 클라이언트(getStartDate)와 같은 KST 날짜 기준 — 기간 경계가 서버·클라이언트에서 어긋나지 않게 */
+/**
+ * 클라이언트(getStartDate)와 같은 KST 날짜 기준. collected_at(timestamptz)과 비교하므로
+ * 날짜 키를 그대로 넘기면 UTC 자정(KST 09시)으로 해석돼 첫날 0~9시 기록이 빠진다 → KST 자정 ISO로
+ */
 function startDateFor(days: number): string {
-  return daysAgoKeyKST(days);
+  return startOfDayKstISO(`${daysAgoKeyKST(days)}T00:00:00+09:00`);
 }
 
 /**

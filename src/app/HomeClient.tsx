@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useDashboard } from '@/hooks/useDashboard';
+import { useBrands } from '@/hooks/useBrands';
 import {
   useUrlState,
   stringCodec,
@@ -18,10 +19,10 @@ import SortSelect, { sortLabels } from '@/components/SortSelect';
 import Pagination from '@/components/Pagination';
 import { saveDashboardContext } from '@/lib/dashboard-nav';
 import { exportSnapshotToExcel } from '@/lib/export';
+import { dateKeyKST } from '@/lib/date-utils';
 import { DashboardSkeleton } from '@/components/Skeleton';
 import { useToast } from '@/components/Toast';
 import type {
-  Brand,
   DashboardFilterKey,
   DashboardResponse,
   DashboardSortKey,
@@ -137,20 +138,7 @@ export default function Home() {
     sort,
   });
 
-  // 브랜드 이름 매핑 (필터 칩 라벨) — 목록이 페이지 단위라 별도 조회
-  const [brands, setBrands] = useState<Brand[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/brands')
-      .then((r) => r.json())
-      .then((data) => {
-        if (!cancelled && Array.isArray(data)) setBrands(data as Brand[]);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const brands = useBrands();
 
   const toast = useToast();
 
@@ -202,7 +190,8 @@ export default function Home() {
         return;
       }
       const body = (await res.json()) as DashboardResponse;
-      const today = new Date().toISOString().split('T')[0];
+      // toISOString()은 UTC 날짜라 KST 00~09시에 내려받으면 파일명이 전날로 찍힌다
+      const today = dateKeyKST();
       await exportSnapshotToExcel(body.items, body.channels, body.baseline, `가격비교_${today}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '내보내기 실패');
@@ -357,6 +346,7 @@ export default function Home() {
             <div className="flex flex-wrap items-center gap-3 flex-1 w-full">
               <SearchInput value={search} onChange={setSearch} />
               <BrandFilter
+                brands={brands}
                 selected={brandSelection}
                 onChange={setBrandSelection}
                 counts={brandCounts.byId}
