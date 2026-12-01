@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { SiteResponse } from './transport';
+import { alwayz, cjonstyle, kshop, nsmall, parseAuction, parseEnliple, parseHmall, parseLotteimall, parseSkstoa } from './parsers';
+import { parseStructured } from './structured';
+
+const res = (body: string): SiteResponse => ({ status: 200, finalUrl: '', body });
+
+test('현대몰: URL 상품 번호의 sellPrc·soldout', () => {
+  const body = `{"slitmCd":"111","sellPrc":9900,"soldout":false}{"slitmCd":"2113566345","sellPrc":14900,"bbprc":14900,"soldout":true}`;
+  assert.deepEqual(parseHmall(res(body), 'https://www.hmall.com/md/pda/itemPtc?slitmCd=2113566345'), {
+    price: 14900, storeName: null, stockStatus: 'sold_out',
+  });
+});
+
+test('쇼핑엔티·동원몰: Enliple dcPrice가 판매가 (price는 정가)', () => {
+  const body = `ENP_VAR.collect.price = '23000'; ENP_VAR.collect.dcPrice = '15900'; ENP_VAR.collect.soldOut = 'N';`;
+  assert.deepEqual(parseEnliple(res(body)), { price: 15900, storeName: null, stockStatus: 'in_stock' });
+  assert.equal(parseEnliple(res(`ENP_VAR.collect.price = "16900";`)), null);
+});
+
+test('SK스토아: goodsSalePrice', () => {
+  assert.equal(parseSkstoa(res(`var goodsSalePrice = Number("13710.0");`))?.price, 13710);
+});
+
+test('롯데홈쇼핑: @graph 안 Product의 offers.salePrice (끝 쉼표가 있는 비표준 JSON-LD)', () => {
+  const body = `<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Product",
+    "offers":{"price":"16900","salePrice":"15040","availability":"https://schema.org/InStock",},},]}</script>`;
+  assert.deepEqual(parseLotteimall(res(body)), { price: 15040, storeName: null, stockStatus: 'in_stock' });
+});
+
+test('끝 쉼표 JSON-LD는 공통 추출기도 읽는다', () => {
+  const body = `<script type="application/ld+json">{"@type":"Product","offers":{"price":"17520",},}</script>`;
+  assert.equal(parseStructured(body)?.price, 17520);
+});
+
+test('옥션: 이 ItemNo의 OriginDiscountPrice만 (추천 상품·쿠폰가 제외)', () => {
+  const body = `{"ItemNo":"B1","OriginDiscountPrice":9000}{"ItemNo":"B772408529","OriginPrice":14900,"OriginDiscountPrice":14150,"CouponAppliedPrice":13440.0}`;
+  assert.equal(parseAuction(res(body), 'https://itempage3.auction.co.kr/DetailView.aspx?ItemNo=B772408529')?.price, 14150);
+  assert.equal(parseAuction(res(body), 'https://itempage3.auction.co.kr/DetailView.aspx?ItemNo=B999'), null);
+});
+
+test('API 주소: 상품 URL에서 번호를 뽑고, 형식이 다르면 실패를 드러낸다', () => {
+  assert.match(cjonstyle.requestUrl('https://display.cjonstyle.com/p/item/2050770425'), /\/c\/rest\/item\/2050770425\/itemInfo\.json/);
+  assert.equal(nsmall.requestUrl('https://m.nsmall.com/goods/31737449'), 'https://mapi.nsmall.com/md/api/v1/product/info/31737449?deviceChnId=INT');
+  assert.match(kshop.requestUrl('https://www.kshop.co.kr/display/product/777318'), /emc\/product\/777318\?mediaCode=EC01$/);
+  assert.match(alwayz.requestUrl('https://alwayzweb.ilevit.com/items/65432fc1bdfd965659432582'), /itemId=65432fc1bdfd965659432582$/);
+  assert.throws(() => nsmall.requestUrl('https://www.nsmall.com/event/1'), /상품 번호/);
+});
+
+test('API 응답: 판매가 필드·판매 상태', () => {
+  assert.deepEqual(cjonstyle.parse(res(JSON.stringify({ result: { detailInfo: { slPrc: 14900, clpSlPrc: 14460, isSoldOut: false } } }))),
+    { price: 14460, storeName: null, stockStatus: 'in_stock' });
+  assert.deepEqual(nsmall.parse(res(JSON.stringify({ data: { resultData: { detailInfo: { salePrice: 14900, dcPrice: 13900, stockOutFlag: 'S' } } } }))),
+    { price: 13900, storeName: null, stockStatus: 'sold_out' });
+  assert.deepEqual(kshop.parse(res(JSON.stringify({ data: { productModel: { lowestPrice: 14900, saleStatus: 'FOR_SALE' } } }))),
+    { price: 14900, storeName: null, stockStatus: 'in_stock' });
+  assert.deepEqual(alwayz.parse(res(JSON.stringify({ data: { teamPurchasePrice: 13900, individualPurchasePrice: 15900, soldOut: false } }))),
+    { price: 13900, storeName: null, stockStatus: 'in_stock' });
+  assert.throws(() => cjonstyle.parse(res('<html>점검중</html>')), /JSON이 아닌 응답/);
+  assert.equal(kshop.parse(res(JSON.stringify({ data: {} }))), null);
+});

@@ -1,6 +1,7 @@
 import type { ScrapeResult } from '../types';
 import type { BudgetConfig } from '../crawler/request-budget';
 import type { SiteResponse, Transport } from './transport';
+import { alwayz, cjonstyle, kshop, nsmall, parseAuction, parseEnliple, parseHmall, parseLotteimall, parseSkstoa } from './parsers';
 
 /**
  * 사이트(도메인) 단위 수집 규칙. 채널 코드가 아니라 URL 호스트로 고른다 —
@@ -13,6 +14,8 @@ export interface SiteRule {
   /** 이 도메인 또는 하위 도메인 */
   hosts: string[];
   transport: Transport;
+  /** 상품 페이지 대신 부를 주소(화면이 쓰는 내부 API). 없으면 상품 URL 그대로 */
+  requestUrl?: (url: string) => string;
   /** 판매가(쿠폰·카드·멤버십 혜택 제외, 화면 대표 가격)를 돌려준다. 못 찾으면 null */
   parse?: (res: SiteResponse, url: string) => ScrapeResult | null;
   budget?: Partial<BudgetConfig>;
@@ -33,6 +36,23 @@ export const SITE_RULES: SiteRule[] = [
   { id: 'kakaostore', hosts: ['store.kakao.com'], transport: 'http' },
   // 일반 fetch는 빈 응답(0B), Scrapling은 JSON-LD가 든 정상 HTML
   { id: 'zigzag', hosts: ['zigzag.kr'], transport: 'scrapling' },
+  // JSON-LD 가격이 화면 판매가(정가 21,900 → 17,520)와 일치
+  { id: 'sstvshop', hosts: ['shinsegaetvshopping.com'], transport: 'http' },
+
+  // HTML 전용 파서
+  { id: 'hmall', hosts: ['hmall.com'], transport: 'http', parse: parseHmall },
+  { id: 'shoppingnt', hosts: ['shoppingntmall.com'], transport: 'http', parse: parseEnliple },
+  { id: 'dongwonmall', hosts: ['dongwonmall.com'], transport: 'http', parse: parseEnliple },
+  { id: 'skstoa', hosts: ['skstoa.com'], transport: 'http', parse: parseSkstoa },
+  { id: 'lotteimall', hosts: ['lotteimall.com'], transport: 'http', parse: parseLotteimall },
+  // 일반 fetch는 403, Scrapling은 정상
+  { id: 'auction', hosts: ['auction.co.kr'], transport: 'scrapling', parse: parseAuction },
+
+  // 화면이 부르는 내부 API — 쿠키 없이 직접 호출 가능 (2026-12-01 실측)
+  { id: 'cjonstyle', hosts: ['cjonstyle.com'], transport: 'http', ...cjonstyle },
+  { id: 'nsmall', hosts: ['nsmall.com'], transport: 'http', ...nsmall },
+  { id: 'kshop', hosts: ['kshop.co.kr'], transport: 'http', ...kshop },
+  { id: 'alwayz', hosts: ['ilevit.com'], transport: 'http', ...alwayz },
 ];
 
 /** 규칙이 없는 사이트도 일반 요청 + 구조화 데이터로 시도한다 (업로드로 새로 생긴 판매처) */
