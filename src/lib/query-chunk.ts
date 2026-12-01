@@ -38,6 +38,61 @@ export async function selectAllRange<T>(
   return acc;
 }
 
+/** selectAllRangeParallel이 한 번에 띄우는 페이지 요청 수 — DB 커넥션을 한 요청이 독점하지 않게 */
+const PARALLEL_PAGES = 6;
+
+/**
+ * selectAllRange와 같은 결과(같은 순서)를 병렬로 받는다. 수천 행을 1,000행씩 순차로 받으면
+ * 왕복이 20회 넘게 직렬로 쌓여 대시보드가 느려진다.
+ *
+ * build(from, to, withCount): 첫 페이지(withCount=true)는 select에 { count: 'exact' }를 넣어야 한다.
+ * 그 count로 나머지 페이지를 PARALLEL_PAGES개씩 동시에 받는다. count가 없으면 순차로 진행하고,
+ * count 이후 행이 늘어 마지막 페이지가 꽉 찼으면 남은 부분도 순차로 이어 받아 누락이 없다.
+ */
+export async function selectAllRangeParallel<T>(
+  build: (
+    from: number,
+    to: number,
+    withCount: boolean
+  ) => PromiseLike<{
+    data: unknown[] | null;
+    error: { message: string } | null;
+    count?: number | null;
+  }>
+): Promise<T[]> {
+  const first = await build(0, PAGE_SIZE - 1, true);
+  if (first.error) throw new Error(first.error.message);
+  const acc: T[] = [...((first.data ?? []) as T[])];
+  let lastLen = first.data?.length ?? 0;
+  let next = PAGE_SIZE;
+
+  const total = first.count;
+  if (lastLen === PAGE_SIZE && typeof total === 'number') {
+    const starts: number[] = [];
+    for (let from = PAGE_SIZE; from < total; from += PAGE_SIZE) starts.push(from);
+    for (let i = 0; i < starts.length; i += PARALLEL_PAGES) {
+      const batch = starts.slice(i, i + PARALLEL_PAGES);
+      const pages = await Promise.all(batch.map((from) => build(from, from + PAGE_SIZE - 1, false)));
+      for (const page of pages) {
+        if (page.error) throw new Error(page.error.message);
+        const rows = (page.data ?? []) as T[];
+        acc.push(...rows);
+        lastLen = rows.length;
+      }
+      next = batch[batch.length - 1] + PAGE_SIZE;
+    }
+  }
+
+  while (lastLen === PAGE_SIZE) {
+    const { data, error } = await build(next, next + PAGE_SIZE - 1, false);
+    if (error) throw new Error(error.message);
+    lastLen = data?.length ?? 0;
+    acc.push(...((data ?? []) as T[]));
+    next += PAGE_SIZE;
+  }
+  return acc;
+}
+
 /**
  * [offset, offset+limit) 구간만 조회 — 응답을 페이지로 나눠 내려주는 API용.
  * max-rows(1,000) 단위 하위 구간을 병렬로 받아 순서대로 잇는다.

@@ -8,7 +8,7 @@ import type {
   ProductIdsResponse,
 } from '@/types/database';
 import { daysAgoKeyKST } from '@/lib/date-utils';
-import { selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
+import { selectAllRangeParallel, selectByIdChunks } from '@/lib/query-chunk';
 import { escapeIlikeTerm, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
 import { getChannels } from '@/lib/channels';
 import { baselineChannel, visibleChannels } from '@/lib/channel-utils';
@@ -92,10 +92,13 @@ export async function GET(request: NextRequest) {
 
     // 1) 활성 상품 전체 (검색어만 적용 — brand_counts가 "검색 후" 기준이라 브랜드 필터 전 셋도 필요)
     const searchBrandIds = await resolveSearchBrandIds(supabase, q);
-    const searchedProducts = await selectAllRange<CurrentProductRow>((from, to) => {
+    const searchedProducts = await selectAllRangeParallel<CurrentProductRow>((from, to, withCount) => {
       let query = supabase
         .from('products')
-        .select('id, name, sabangnet_code, brand_id, brand:brands(id, name), channel_urls')
+        .select(
+          'id, name, sabangnet_code, brand_id, brand:brands(id, name), channel_urls',
+          withCount ? { count: 'exact' } : undefined
+        )
         .eq('is_active', true);
       if (q) {
         const term = escapeIlikeTerm(q);

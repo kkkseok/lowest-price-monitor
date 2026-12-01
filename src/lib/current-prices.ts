@@ -9,7 +9,7 @@ import type {
   StockStatus,
 } from '@/types/database';
 import { dateKeyKST, daysAgoKeyKST, startOfDayKstISO } from '@/lib/date-utils';
-import { chunkArray, selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
+import { chunkArray, selectAllRange, selectAllRangeParallel, selectByIdChunks } from '@/lib/query-chunk';
 import { classifyFailure } from '@/lib/failure-cause';
 
 /**
@@ -118,10 +118,10 @@ export async function buildCurrentItems(
           .order('date', { ascending: true })
           .range(from, to)
       )
-    : await selectAllRange<DailySlice>((from, to) =>
+    : await selectAllRangeParallel<DailySlice>((from, to, withCount) =>
         supabase
           .from('price_daily')
-          .select(columns)
+          .select(columns, withCount ? { count: 'exact' } : undefined)
           .in('date', [todayStr, yesterdayStr])
           .in('channel', codes)
           .order('product_id', { ascending: true })
