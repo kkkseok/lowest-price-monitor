@@ -12,12 +12,12 @@ import {
 import { normalizeUrl, validateUrl } from '@/lib/url-rules';
 import type { ChannelInfo, ChannelUrlsInput, ChannelsResponse } from '@/types/database';
 
-// xlsx-js-style은 약 1MB로 모든 페이지 초기 번들에 포함하지 않도록 사용 시점에만 동적 로드.
-type XlsxModule = typeof import('xlsx-js-style');
+// SheetJS는 약 1MB로 모든 페이지 초기 번들에 포함하지 않도록 사용 시점에만 동적 로드.
+type XlsxModule = typeof import('xlsx');
 let xlsxPromise: Promise<XlsxModule> | null = null;
 function loadXlsx(): Promise<XlsxModule> {
   if (!xlsxPromise) {
-    xlsxPromise = import('xlsx-js-style');
+    xlsxPromise = import('xlsx');
   }
   return xlsxPromise;
 }
@@ -173,27 +173,6 @@ export default function CsvImportModal({
 
     const ws = XLSX.utils.aoa_to_sheet([headers, example]);
     ws['!cols'] = headers.map((_, i) => (i === 0 ? { wpx: 300 } : i < 3 ? { wpx: 120 } : { wpx: 300 }));
-
-    const headerStyle = {
-      font: { bold: true, color: { rgb: '1F2937' } },
-      fill: { patternType: 'solid', fgColor: { rgb: 'E5E7EB' } },
-      alignment: { horizontal: 'center', vertical: 'center' },
-      border: {
-        top: { style: 'thin', color: { rgb: '9CA3AF' } },
-        bottom: { style: 'thin', color: { rgb: '9CA3AF' } },
-        left: { style: 'thin', color: { rgb: '9CA3AF' } },
-        right: { style: 'thin', color: { rgb: '9CA3AF' } },
-      },
-    };
-    for (let c = 0; c < headers.length; c++) {
-      const addr = XLSX.utils.encode_cell({ r: 0, c });
-      if (ws[addr]) (ws[addr] as { s?: unknown }).s = headerStyle;
-    }
-    const exampleStyle = { font: { color: { rgb: '9CA3AF' }, italic: true } };
-    for (let c = 0; c < example.length; c++) {
-      const addr = XLSX.utils.encode_cell({ r: 1, c });
-      if (ws[addr]) (ws[addr] as { s?: unknown }).s = exampleStyle;
-    }
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'products');

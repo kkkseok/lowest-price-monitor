@@ -33,7 +33,7 @@ import { useChannels } from '@/hooks/useChannels';
 import { channelColor, visibleChannels } from '@/lib/channel-utils';
 import { dateKeyKST } from '@/lib/date-utils';
 
-// xlsx-js-style을 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
+// SheetJS를 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
 // open=true가 될 때까지 코드 다운로드를 미룬다.
 const CsvImportModal = dynamic(() => import('@/components/CsvImportModal'), {
   ssr: false,
