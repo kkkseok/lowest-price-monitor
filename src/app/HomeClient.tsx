@@ -177,7 +177,7 @@ export default function Home() {
   const [exporting, setExporting] = useState(false);
   const handleExportSnapshot = useCallback(async () => {
     if (total === 0) {
-      toast.show('내보낼 상품이 없습니다.', 'info');
+      toast.show('내보낼 상품이 없어요.', 'info');
       return;
     }
     setExporting(true);
@@ -190,7 +190,7 @@ export default function Home() {
       params.set('all', 'true');
       const res = await fetch(`/api/dashboard?${params.toString()}`);
       if (!res.ok) {
-        toast.error('내보낼 데이터 조회 실패');
+        toast.error('내보낼 데이터를 불러오지 못했어요.');
         return;
       }
       const body = (await res.json()) as DashboardResponse;
@@ -198,7 +198,7 @@ export default function Home() {
       const today = dateKeyKST();
       await exportSnapshotToExcel(body.items, body.channels, body.baseline, `가격비교_${today}`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '내보내기 실패');
+      toast.error(e instanceof Error ? e.message : '내려받지 못했어요.');
     } finally {
       setExporting(false);
     }
@@ -292,7 +292,7 @@ export default function Home() {
                 className="text-xs text-gray-500"
                 title={`마지막 수집: ${fmt.absolute}`}
               >
-                🕒 마지막 수집: {fmt.relative} · {fmt.absolute}
+                마지막 수집: {fmt.relative} · {fmt.absolute}
               </span>
             ) : null;
           })()}
@@ -301,10 +301,10 @@ export default function Home() {
           <button
             onClick={handleExportSnapshot}
             disabled={exporting || total === 0}
-            title="지금 화면의 검색·필터·정렬 결과를 현재가 기준으로 내려받습니다. 기간별 이력은 '이력 내보내기' 메뉴에서."
+            title="지금 화면의 검색·필터·정렬 결과를 현재가로 내려받아요. 기간별 이력은 '이력 내보내기' 메뉴에서 받을 수 있어요."
             className="flex-1 sm:flex-none min-h-9 px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 text-sm"
           >
-            {exporting ? '내보내는 중…' : '현재가 Excel'}
+            {exporting ? '내려받는 중…' : '현재가 엑셀 내려받기'}
           </button>
         </div>
       </div>
@@ -313,7 +313,7 @@ export default function Home() {
 
       {error && (
         <div role="alert" className="mx-auto max-w-md py-12 text-center">
-          <p className="text-red-600">대시보드를 불러오지 못했습니다: {error}</p>
+          <p className="text-red-600">대시보드를 불러오지 못했어요: {error}</p>
           <button
             type="button"
             onClick={() => refetch()}
@@ -326,7 +326,7 @@ export default function Home() {
 
       {!loading && !error && !isFiltered && total === 0 && (
         <div className="text-center py-12 text-gray-400">
-          등록된 상품이 없습니다. 상품 관리에서 상품을 추가해주세요.
+          등록된 상품이 없어요. 상품 관리에서 상품을 추가해 주세요.
         </div>
       )}
 
@@ -334,8 +334,8 @@ export default function Home() {
         <>
           {!baseline && (
             <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              비교 기준 채널이 지정되지 않았습니다. channels 테이블에서 기준 채널(is_baseline)을 하나
-              지정해야 채널별 가격 차이가 표시됩니다.
+              비교 기준 채널이 정해지지 않았어요. 기준 채널을 하나 정해야 채널별 가격 차이가
+              보여요.
             </div>
           )}
 
@@ -371,7 +371,7 @@ export default function Home() {
               />
               <Segmented
                 label="허용 범위"
-                title={`${baseName}보다 이 비율을 넘게 비싸면 빨갛게 표시합니다`}
+                title={`${baseName}보다 이 비율을 넘게 비싸면 빨갛게 표시해요`}
                 value={tol}
                 onChange={setTol}
                 options={TOL_OPTIONS.map((v) => ({ value: v, label: `±${v}%` }))}
@@ -401,7 +401,7 @@ export default function Home() {
           )}
           {items.length === 0 ? (
             <div className="bg-white rounded-lg shadow-sm border p-12 text-center text-gray-400">
-              조건에 맞는 상품이 없습니다.
+              조건에 맞는 상품이 없어요.
             </div>
           ) : (
             <>

@@ -23,7 +23,7 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
   const others = channels.filter((c) => c.code !== baseline);
 
   if (data.length === 0) {
-    return <div className="p-12 text-center text-gray-400">표시할 상품이 없습니다.</div>;
+    return <div className="p-12 text-center text-gray-400">표시할 상품이 없어요.</div>;
   }
 
   return (
@@ -91,7 +91,7 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
               ))}
             </ul>
             {noUrlCount > 0 && (
-              <p className="mt-1 text-[11px] text-gray-400">URL 미등록 {noUrlCount}곳</p>
+              <p className="mt-1 text-[11px] text-gray-400">URL 없음 {noUrlCount}곳</p>
             )}
           </div>
         );

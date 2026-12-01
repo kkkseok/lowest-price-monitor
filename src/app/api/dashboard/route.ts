@@ -187,7 +187,7 @@ export async function GET(request: NextRequest) {
     return withTiming(body);
   } catch (err) {
     console.error('[api/dashboard]', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
+    const msg = err instanceof Error ? err.message : '서버에서 오류가 났어요';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

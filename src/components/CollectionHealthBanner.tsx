@@ -15,7 +15,7 @@ export default function CollectionHealthBanner() {
 
   if (error) {
     return (
-      <Banner tone="warn" title="수집 상태를 확인하지 못했습니다">
+      <Banner tone="warn" title="수집 상태를 확인하지 못했어요">
         <p>{error}</p>
       </Banner>
     );
@@ -24,10 +24,10 @@ export default function CollectionHealthBanner() {
 
   const title =
     health.status === 'unknown'
-      ? '아직 수집된 가격이 없습니다'
+      ? '아직 수집된 가격이 없어요'
       : health.status === 'stopped'
-        ? `가격 수집이 ${formatElapsedHours(health.hours_since_collected ?? 0)}째 멈춰 있습니다`
-        : `가격 수집이 ${formatElapsedHours(health.hours_since_collected ?? 0)}째 지연되고 있습니다`;
+        ? `가격 수집이 ${formatElapsedHours(health.hours_since_collected ?? 0)}째 멈춰 있어요`
+        : `가격 수집이 ${formatElapsedHours(health.hours_since_collected ?? 0)}째 늦어지고 있어요`;
 
   return (
     <Banner tone={health.status === 'delayed' ? 'warn' : 'danger'} title={title}>
@@ -37,7 +37,7 @@ export default function CollectionHealthBanner() {
           <time dateTime={health.last_collected_at}>
             {formatKstDateTime(health.last_collected_at)}
           </time>
-          . 화면의 가격은 그 시점 기준입니다.
+          . 화면의 가격은 그 시점 기준이에요.
         </p>
       )}
       {health.causes.length > 0 ? (
@@ -72,7 +72,7 @@ export default function CollectionHealthBanner() {
         </ul>
       ) : (
         <p className="mt-1">
-          자동으로 찾은 원인이 없습니다. GitHub Actions의 Collect Prices 실행 기록을 확인해 주세요.
+          자동으로 찾은 원인이 없어요. GitHub Actions의 Collect Prices 실행 기록을 확인해 주세요.
         </p>
       )}
     </Banner>
@@ -96,7 +96,6 @@ function Banner({
   return (
     <div role="status" className={`mb-4 rounded-lg border px-4 py-3 text-sm ${toneClass}`}>
       <div className="font-semibold">
-        <span aria-hidden="true">⚠ </span>
         {title}
       </div>
       <div className="mt-1 text-[13px] leading-relaxed">{children}</div>

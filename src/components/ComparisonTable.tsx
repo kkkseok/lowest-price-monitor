@@ -44,7 +44,7 @@ export default function ComparisonTable({
   const priceSortActive = sort === 'price_asc' || sort === 'price_desc';
 
   if (data.length === 0) {
-    return <div className="p-12 text-center text-gray-400">표시할 상품이 없습니다.</div>;
+    return <div className="p-12 text-center text-gray-400">표시할 상품이 없어요.</div>;
   }
 
   return (
@@ -90,7 +90,7 @@ export default function ComparisonTable({
                 <td className={`${STICKY_NAME} px-3 py-1 border-b border-gray-100 group-hover:bg-gray-50`}>
                   <Link
                     href={`/products/${item.product_id}`}
-                    title={`${title} — 상품 상세(가격 추이)`}
+                    title={`${title} — 누르면 상품 상세(가격 추이)로 가요`}
                     className="line-clamp-2 text-[13px] leading-4 text-gray-900 hover:text-blue-700 hover:underline"
                   >
                     {item.brand_name && (
@@ -137,7 +137,7 @@ function BaseCell({
 }) {
   if (!cp || cp.status === 'no_url') {
     return (
-      <span className="text-xs font-medium text-red-700" title="쿠팡 URL 미등록 — 다른 판매처와 비교할 기준이 없음">
+      <span className="text-xs font-medium text-red-700" title="쿠팡 URL이 없어 다른 채널과 비교할 수 없어요. 상품 관리에서 URL을 등록해 주세요">
         URL 없음
       </span>
     );
@@ -159,7 +159,7 @@ function BaseCell({
     </>
   );
   return url ? (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="block hover:underline" title={cp.failure_message ? failureHint(cp.failure_message) : '누르면 쿠팡 판매 페이지가 새 탭으로 열림'}>
+    <a href={url} target="_blank" rel="noopener noreferrer" className="block hover:underline" title={cp.failure_message ? failureHint(cp.failure_message) : '누르면 쿠팡 판매 페이지가 새 탭으로 열려요'}>
       {body}
     </a>
   ) : (

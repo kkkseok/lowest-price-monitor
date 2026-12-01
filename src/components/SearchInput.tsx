@@ -39,12 +39,6 @@ export default function SearchInput({
 
   return (
     <div className="relative flex-1 min-w-[200px] max-w-md">
-      <span
-        className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-        aria-hidden="true"
-      >
-        🔍
-      </span>
       <input
         ref={inputRef}
         type="search"
@@ -62,7 +56,7 @@ export default function SearchInput({
         }}
         placeholder={placeholder}
         aria-keyshortcuts="/"
-        className="w-full pl-9 pr-16 py-2 text-sm border border-gray-300 rounded-md bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+        className="w-full pl-3 pr-16 py-2 text-sm border border-gray-300 rounded-md bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
       />
       {value ? (
         <button

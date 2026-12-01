@@ -28,37 +28,37 @@ export default function DashboardFilterCards({
     {
       key: 'all',
       label: isScoped ? '검색 결과' : '전체 상품',
-      hint: '등록된 상품 전체',
+      hint: '등록된 상품 전체예요',
       tone: 'text-gray-900',
     },
     {
       key: 'cheaper',
       label: `${baseName}보다 싼 곳 있음`,
-      hint: `판매중인 판매처 중 ${baseName}보다 싸게 파는 곳이 있는 상품`,
+      hint: `판매 중인 채널 가운데 ${baseName}보다 싸게 파는 곳이 있는 상품이에요`,
       tone: 'text-blue-700',
     },
     {
       key: 'outOfRange',
       label: '허용 범위 밖 있음',
-      hint: `${baseName}보다 허용 범위(±${tolPct}%)를 넘게 비싸게 파는 판매처가 있는 상품`,
+      hint: `${baseName}보다 허용 범위(±${tolPct}%)를 넘게 비싸게 파는 채널이 있는 상품이에요`,
       tone: 'text-red-700',
     },
     {
       key: 'soldOut',
       label: '품절 있음',
-      hint: `품절로 표시된 판매처가 있는 상품 (${baseName} 포함)`,
+      hint: `품절로 표시된 채널이 있는 상품이에요 (${baseName} 포함)`,
       tone: 'text-gray-900',
     },
     {
       key: 'failed',
       label: '수집 안 된 곳 있음',
-      hint: '최근 수집에서 가격을 받지 못한 판매처가 있는 상품 (접속 막힘·가격 못 읽음·건너뜀 등)',
+      hint: '최근 수집에서 가격을 받지 못한 채널이 있는 상품이에요 (접속 막힘·가격 못 읽음·건너뜀 등)',
       tone: 'text-amber-700',
     },
     {
       key: 'noBaseline',
       label: `${baseName} 가격 없음`,
-      hint: `${baseName} URL이 없거나 아직 수집되지 않아 비교할 수 없는 상품`,
+      hint: `${baseName} URL이 없거나 아직 수집하지 않아 비교할 수 없는 상품이에요`,
       tone: 'text-gray-500',
     },
   ];

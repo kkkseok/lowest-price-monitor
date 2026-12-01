@@ -64,7 +64,7 @@ export async function GET() {
         if (!duplicate) {
           causes.push({
             code: 'last_request_failed',
-            message: `마지막 수집 요청이 실패했습니다: ${reason}`,
+            message: `마지막 수집 요청이 실패했어요: ${reason}`,
           });
         }
       }
@@ -82,7 +82,7 @@ export async function GET() {
     return NextResponse.json(body);
   } catch (err) {
     console.error('[api/collect/health]', err);
-    return NextResponse.json({ error: '수집 상태 조회 실패' }, { status: 500 });
+    return NextResponse.json({ error: '수집 상태를 불러오지 못했어요.' }, { status: 500 });
   }
 }
 
@@ -133,11 +133,11 @@ async function workflowCause(): Promise<CollectionHealthCause | null> {
     if (!data.state || data.state === 'active') return null;
     const reason =
       data.state === 'disabled_inactivity'
-        ? '저장소에 60일간 활동이 없어 GitHub가 자동으로 껐습니다'
-        : '수동으로 비활성화돼 있습니다';
+        ? '60일 동안 저장소에 변경이 없어 GitHub가 자동으로 껐어요'
+        : '누군가 직접 꺼 두었어요';
     return {
       code: 'workflow_disabled',
-      message: `수집 워크플로가 꺼져 있습니다 (${reason}). GitHub Actions에서 다시 켜야 예약 수집이 돕니다.`,
+      message: `예약 수집이 꺼져 있어요 (${reason}). GitHub Actions에서 다시 켜 주세요.`,
       href: `https://github.com/${repo}/actions/workflows/${workflowFile}`,
     };
   } catch {
@@ -150,7 +150,7 @@ async function brightdataCause(): Promise<CollectionHealthCause | null> {
   if (!token) {
     return {
       code: 'brightdata_invalid_token',
-      message: 'Bright Data API 토큰이 설정되지 않았습니다.',
+      message: 'Bright Data 접속 키가 설정되지 않았어요.',
       href: '/brightdata',
     };
   }
@@ -163,7 +163,7 @@ async function brightdataCause(): Promise<CollectionHealthCause | null> {
     if (res.status === 401) {
       return {
         code: 'brightdata_invalid_token',
-        message: 'Bright Data API 토큰이 유효하지 않습니다.',
+        message: 'Bright Data 접속 키가 올바르지 않아요. 키를 확인해 주세요.',
         href: '/brightdata',
       };
     }
@@ -173,7 +173,7 @@ async function brightdataCause(): Promise<CollectionHealthCause | null> {
     if (typeof data.balance === 'number' && data.balance <= 0) {
       return {
         code: 'brightdata_no_balance',
-        message: `Bright Data 잔액이 없습니다 ($${data.balance.toFixed(2)}).`,
+        message: `Bright Data 잔액이 없어요 ($${data.balance.toFixed(2)}). 충전해 주세요.`,
         href: '/brightdata',
       };
     }
@@ -181,7 +181,7 @@ async function brightdataCause(): Promise<CollectionHealthCause | null> {
   } catch {
     return {
       code: 'brightdata_unreachable',
-      message: 'Bright Data API에 연결하지 못했습니다.',
+      message: 'Bright Data에 연결하지 못했어요.',
       href: '/brightdata',
     };
   }
