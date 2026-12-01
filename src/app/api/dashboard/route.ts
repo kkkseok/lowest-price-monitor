@@ -9,7 +9,7 @@ import type {
 } from '@/types/database';
 import { dateKeyKST, daysAgoKeyKST, startOfDayKstISO } from '@/lib/date-utils';
 import { selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
-import { resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
+import { escapeIlikeTerm, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
 import { getChannels } from '@/lib/channels';
 import { baselineChannel, visibleChannels } from '@/lib/channel-utils';
 import { buildCurrentItems, type CurrentProductRow } from '@/lib/current-prices';
@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
         .select('id, name, sabangnet_code, brand_id, brand:brands(id, name), channel_urls')
         .eq('is_active', true);
       if (q) {
-        const term = q.replace(/[\\%_]/g, (m) => `\\${m}`).replace(/[,()]/g, ' ').trim();
+        const term = escapeIlikeTerm(q);
         if (term) {
           const orParts = [`name.ilike.*${term}*`, `sabangnet_code.ilike.*${term}*`];
           if (searchBrandIds.length > 0) {

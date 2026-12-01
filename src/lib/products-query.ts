@@ -49,7 +49,7 @@ export function parseProductListFilters(searchParams: URLSearchParams): ProductL
  * `,`/`(`/`)`는 or 구문 파서를 깨뜨리므로 공백으로 치환하고,
  * LIKE 와일드카드(%/_)와 역슬래시는 리터럴 매칭되도록 이스케이프한다.
  */
-function escapeIlikeTerm(q: string): string {
+export function escapeIlikeTerm(q: string): string {
   return q
     .replace(/[\\%_]/g, (m) => `\\${m}`)
     .replace(/[,()]/g, ' ')
