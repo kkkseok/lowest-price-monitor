@@ -58,7 +58,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **현재가 계산 단일화**: 대시보드(`api/dashboard`)와 상품 상세(`api/products/[id]/current`)는 둘 다 `lib/current-prices`를 쓴다. 한쪽만 고치지 말 것
 - **대시보드는 서버 집계**: 5,000상품 규모라 검색·필터·정렬·카운트를 `api/dashboard`에서 하고 페이지 슬라이스만 내린다. 응답에 `channels`를 실어 화면이 따로 묻지 않음. `Server-Timing` 헤더로 단계별 소요 확인 가능
 - **Supabase 쿼리 한도**: 큰 `.in()` 목록은 URL 길이 초과(400), 결과는 max-rows 1000에서 잘린다 → `lib/query-chunk`의 `selectByIdChunks`/`selectAllRange`를 쓸 것. `refresh_price_daily` RPC는 statement timeout 때문에 `lib/price-daily`의 청크 헬퍼로만 호출
-- **로그인**: `src/proxy.ts`(Next 16의 middleware)가 `/login`·`/api/auth/login`을 뺀 모든 페이지·API를 막는다. 관리자 1명(`ADMIN_USERNAME`/`ADMIN_PASSWORD`), 세션은 `lib/auth`의 HMAC 서명 쿠키(`AUTH_SECRET`). 새 라우트를 추가해도 matcher가 정적 파일만 빼므로 자동 보호된다 — matcher에서 경로를 빼지 말 것
+- **로그인**: `src/proxy.ts`(Next 16의 middleware)가 `/login`·`/api/auth/login`을 뺀 모든 페이지·API를 막는다. 계정은 개발자(`ADMIN_*`, 전부)와 선택인 운영자(`OPERATOR_*`) 둘. 세션은 `lib/auth`의 HMAC 서명 쿠키(`AUTH_SECRET`)에 역할을 담는다. 운영자 차단 경로는 `lib/auth`의 `isDeveloperOnlyPath`(proxy가 막음), 화면의 개발자 전용 표시는 `useIsDeveloper()`. 새 라우트를 추가해도 matcher가 정적 파일만 빼므로 자동 보호된다 — matcher에서 경로를 빼지 말 것
 - **날짜는 KST**: 날짜 키·하루 경계는 `lib/date-utils`(`dateKeyKST`, `daysAgoKeyKST`, `startOfDayKstISO`)로. `new Date().toISOString().split('T')[0]`는 UTC 날짜라 KST 00~09시에 하루 어긋난다
 - **채널 레지스트리 캐시**: `lib/channels.getChannels()`는 30초 메모리 캐시. 레지스트리를 바꾼 직후 같은 프로세스에서 읽으면 `{ fresh: true }`
 

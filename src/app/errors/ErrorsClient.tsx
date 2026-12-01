@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useHereHref } from '@/hooks/useHereHref';
+import { useIsDeveloper } from '@/components/RoleProvider';
 import { detailHref } from '@/lib/back-link';
 import type { Channel } from '@/types/database';
 import { useScrapeErrors, type ErrorGroupRow } from '@/hooks/useScrapeErrors';
@@ -84,6 +85,7 @@ export default function ErrorsPage() {
   const { channels: registry } = useChannels();
   const channels = visibleChannels(registry ?? []);
   const here = useHereHref();
+  const isDeveloper = useIsDeveloper();
   // 숨긴 채널(다나와)의 과거 실패는 더 할 일이 없으니 보이지 않게
   const rows = registry ? allRows.filter((r) => channels.some((c) => c.code === r.channel)) : allRows;
   const { health } = useCollectionHealth();
@@ -281,7 +283,11 @@ export default function ErrorsPage() {
                     {/* 사용자 말 설명과 수집기 원문은 마우스를 올렸을 때 — 줄을 한 줄로 유지 */}
                     <td
                       className="px-3 py-1.5 whitespace-nowrap"
-                      title={`${failureHint(r.last_failure_message)}\n수집 기록: ${r.last_failure_message}`}
+                      title={
+                        isDeveloper
+                          ? `${failureHint(r.last_failure_message)}\n수집 기록: ${r.last_failure_message}`
+                          : failureHint(r.last_failure_message)
+                      }
                     >
                       {resolved ? `해결됨 (${CAUSE_LABELS[cause]})` : CAUSE_LABELS[cause]}
                     </td>

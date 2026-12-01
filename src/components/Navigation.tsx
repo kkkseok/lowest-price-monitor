@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import { formatKstDateTime } from '@/lib/date-utils';
+import { useIsDeveloper } from '@/components/RoleProvider';
 import type { CollectionHealthStatus } from '@/types/database';
 
 const NAV_ITEMS = [
@@ -12,7 +13,8 @@ const NAV_ITEMS = [
   { href: '/products/manage', label: '상품 관리' },
   { href: '/export', label: '이력 내보내기' },
   { href: '/errors', label: '수집 실패' },
-  { href: '/brightdata', label: 'Bright Data 사용량' },
+  // 비용·접속 키 정보라 개발자 계정에만 (운영자는 proxy가 주소 접근도 막는다)
+  { href: '/brightdata', label: 'Bright Data 사용량', developerOnly: true },
 ];
 
 const HEALTH_BADGE: Record<CollectionHealthStatus, { label: string; cls: string }> = {
@@ -27,6 +29,8 @@ const MOBILE_MENU_ID = 'mobile-nav-menu';
 export default function Navigation() {
   const pathname = usePathname();
   const router = useRouter();
+  const isDeveloper = useIsDeveloper();
+  const navItems = NAV_ITEMS.filter((item) => isDeveloper || !item.developerOnly);
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   // 어느 화면에 있든 수집 상태를 한눈에 — 배너는 스크롤하면 사라지지만 내비는 늘 보인다
@@ -84,7 +88,7 @@ export default function Navigation() {
 
           {/* 데스크톱 메뉴 (≥ md) */}
           <div className="hidden md:flex gap-1">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -134,7 +138,7 @@ export default function Navigation() {
       {open && (
         <div id={MOBILE_MENU_ID} className="md:hidden border-t border-gray-200 bg-white shadow-md">
           <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col gap-1">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}

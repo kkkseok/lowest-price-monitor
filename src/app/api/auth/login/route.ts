@@ -22,22 +22,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: '아이디와 비밀번호를 입력해 주세요.' }, { status: 400 });
   }
 
-  let ok: boolean;
+  let role: ReturnType<typeof checkCredentials>;
   try {
-    ok = checkCredentials(username, password);
+    role = checkCredentials(username, password);
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : '로그인 설정에 문제가 있어요.' },
       { status: 500 }
     );
   }
-  if (!ok) {
+  if (!role) {
     await new Promise((r) => setTimeout(r, FAILURE_DELAY_MS));
     return NextResponse.json({ error: '아이디 또는 비밀번호가 맞지 않아요.' }, { status: 401 });
   }
 
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE, createSessionToken(username.trim()), {
+  res.cookies.set(SESSION_COOKIE, createSessionToken(username.trim(), role), {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',

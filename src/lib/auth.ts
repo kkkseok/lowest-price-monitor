@@ -1,13 +1,28 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
-// 관리자 1명용 단순 로그인. 세션은 서버 저장소 없이 HMAC 서명 쿠키로만 판정한다.
+// 계정 두 개(개발자·운영자)용 단순 로그인. 세션은 서버 저장소 없이 HMAC 서명 쿠키로만 판정한다.
 export const SESSION_COOKIE = 'lpm_session';
 export const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 
-interface AuthEnv {
+/** developer = ADMIN_* 계정(전부), operator = OPERATOR_* 계정(개발자 전용 화면 제외) */
+export type Role = 'developer' | 'operator';
+
+/** 운영자에게는 서버에서 막는 경로 — 비용·키 같은 개발자 정보 */
+const DEVELOPER_ONLY_PREFIXES = ['/brightdata', '/api/brightdata'];
+
+export function isDeveloperOnlyPath(pathname: string): boolean {
+  return DEVELOPER_ONLY_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+interface Account {
   username: string;
   password: string;
+}
+
+interface AuthEnv extends Account {
   secret: string;
+  /** 운영자 계정은 선택 — 두 값이 다 있을 때만 로그인할 수 있다 */
+  operator: Account | null;
 }
 
 function readAuthEnv(): AuthEnv {
@@ -26,7 +41,21 @@ function readAuthEnv(): AuthEnv {
   if (secret!.length < 32) {
     throw new Error('[auth] AUTH_SECRET은 32자 이상이어야 합니다.');
   }
-  return { username: username!, password: password!, secret: secret! };
+  const opUser = process.env.OPERATOR_USERNAME?.trim();
+  const opPass = process.env.OPERATOR_PASSWORD;
+  // 한쪽만 있으면 설정 실수 — 조용히 운영자 로그인이 안 되는 대신 드러낸다
+  if (!!opUser !== !!opPass) {
+    throw new Error('[auth] OPERATOR_USERNAME과 OPERATOR_PASSWORD는 둘 다 넣거나 둘 다 비워야 합니다.');
+  }
+  if (opUser && opUser === username) {
+    throw new Error('[auth] OPERATOR_USERNAME은 ADMIN_USERNAME과 달라야 합니다.');
+  }
+  return {
+    username: username!,
+    password: password!,
+    secret: secret!,
+    operator: opUser && opPass ? { username: opUser, password: opPass } : null,
+  };
 }
 
 // 길이가 달라도 비교 시간이 같도록 해시 후 비교
@@ -40,17 +69,29 @@ function sign(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('base64url');
 }
 
-export function checkCredentials(username: string, password: string): boolean {
-  const env = readAuthEnv();
+function matches(account: Account, username: string, password: string): boolean {
   // 둘 다 비교해 어느 쪽이 틀렸는지 시간으로 드러나지 않게 한다
-  const userOk = safeEqual(username.trim(), env.username);
-  const passOk = safeEqual(password, env.password);
+  const userOk = safeEqual(username.trim(), account.username);
+  const passOk = safeEqual(password, account.password);
   return userOk && passOk;
 }
 
-export function createSessionToken(username: string, now = Date.now(), secret = readAuthEnv().secret): string {
+/** 맞으면 그 계정의 역할, 틀리면 null */
+export function checkCredentials(username: string, password: string): Role | null {
+  const env = readAuthEnv();
+  const dev = matches(env, username, password);
+  const op = env.operator ? matches(env.operator, username, password) : false;
+  return dev ? 'developer' : op ? 'operator' : null;
+}
+
+export function createSessionToken(
+  username: string,
+  role: Role,
+  now = Date.now(),
+  secret = readAuthEnv().secret
+): string {
   const payload = Buffer.from(
-    JSON.stringify({ u: username, exp: now + SESSION_MAX_AGE_SEC * 1000 })
+    JSON.stringify({ u: username, r: role, exp: now + SESSION_MAX_AGE_SEC * 1000 })
   ).toString('base64url');
   return `${payload}.${sign(payload, secret)}`;
 }
@@ -59,7 +100,7 @@ export function verifySessionToken(
   token: string | undefined,
   now = Date.now(),
   secret = readAuthEnv().secret
-): { username: string } | null {
+): { username: string; role: Role } | null {
   if (!token) return null;
   const dot = token.indexOf('.');
   if (dot <= 0) return null;
@@ -69,10 +110,21 @@ export function verifySessionToken(
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
       u?: unknown;
+      r?: unknown;
       exp?: unknown;
     };
     if (typeof data.u !== 'string' || typeof data.exp !== 'number' || data.exp <= now) return null;
-    return { username: data.u };
+    // 역할 도입 전 토큰은 관리자 한 명만 받을 수 있었다 — 개발자로 본다
+    return { username: data.u, role: data.r === 'operator' ? 'operator' : 'developer' };
+  } catch {
+    return null;
+  }
+}
+
+/** 화면·API가 세션 쿠키로 역할을 읽을 때 — 설정 누락·위조·만료면 null (차단은 proxy가 이미 했다) */
+export function sessionRole(token: string | undefined): Role | null {
+  try {
+    return verifySessionToken(token)?.role ?? null;
   } catch {
     return null;
   }

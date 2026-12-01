@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+import { SESSION_COOKIE, sessionRole } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase';
 import { classifyHealth } from '@/lib/collection-health';
 import type { CollectionHealth, CollectionHealthCause } from '@/types/database';
@@ -17,6 +19,8 @@ let externalCache: { at: number; causes: CollectionHealthCause[] } | null = null
 
 export async function GET() {
   try {
+    // 원인에는 접속 키·잔액 같은 개발자 정보가 담긴다 — 운영자 응답에서는 뺀다
+    const isDeveloper = sessionRole((await cookies()).get(SESSION_COOKIE)?.value) === 'developer';
     const supabase = createServiceClient();
 
     const [logRes, errRes, reqRes] = await Promise.all([
@@ -76,7 +80,7 @@ export async function GET() {
       last_collected_at: lastCollectedAt,
       last_attempt_at: lastAttemptAt,
       hours_since_collected: hoursSinceCollected,
-      causes,
+      causes: isDeveloper ? causes : [],
       checked_at: new Date().toISOString(),
     };
     return NextResponse.json(body);
