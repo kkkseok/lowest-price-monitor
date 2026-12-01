@@ -226,7 +226,6 @@ function HistoryBody({ productId, channels, baseline }: Props) {
                       </td>
                       <td className="px-3 py-1.5 text-gray-800">
                         {name(log.channel)}
-                        {log.store_name && <span className="ml-1 text-[11px] text-gray-500">{log.store_name}</span>}
                       </td>
                       <td className="px-3 py-1.5 text-right font-medium text-gray-900 tabular-nums">
                         {log.price.toLocaleString('ko-KR')}원
