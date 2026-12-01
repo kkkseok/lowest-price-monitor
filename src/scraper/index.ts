@@ -88,6 +88,11 @@ const FAILURE_BACKOFF_THRESHOLD = 3;
 const FAILURE_BACKOFF_LOOKBACK_DAYS = 30;
 const FAILURE_BACKOFF_MAX_DAYS = 3;
 /**
+ * 그룹당 조회할 최근 실패 수. backoffDays는 THRESHOLD + MAX_DAYS − 1(=5)회에서 상한에 닿으므로
+ * 그 이상은 세도 결과가 같다 — 행 수만 늘린다.
+ */
+const FAILURE_BACKOFF_COUNT_CAP = FAILURE_BACKOFF_THRESHOLD + FAILURE_BACKOFF_MAX_DAYS - 1;
+/**
  * zone 장애 창(전 채널 200+빈 본문) 판정 파라미터 — 시간 버킷 내 최소 호출 수 / 빈 응답 비율.
  * 이 창의 실패는 상품·URL 문제가 아니므로 백오프 카운트에서 제외한다 (2026-07-11~13 실측:
  * 장애 시간대 빈 응답 비율 99%+, 정상 시간대 최대 ~61% — 쿠팡 상시 빈 응답이 섞여도 못 미침).
@@ -294,23 +299,29 @@ async function getRecentFailureRows(
   productIds: string[],
   sinceIso: string
 ): Promise<Array<{ product_id: string; channel: Channel; created_at: string }>> {
-  const { data, error } = await supabase.rpc('recent_failures_per_channel', {
-    p_since: sinceIso,
-    p_product_ids: productIds,
-    p_per_group: 10,
-  });
-
-  if (!error) {
-    return (data ?? []) as Array<{
-      product_id: string;
-      channel: Channel;
-      created_at: string;
-    }>;
+  // RPC 결과도 PostgREST 행 상한(1,000)에서 잘린다 — 잘리면 뒤쪽 상품이 백오프에 못 들어가
+  // 매일 재시도(과금)된다. 결정적 정렬로 페이지를 이어 받는다.
+  try {
+    return await selectAllRange<{ product_id: string; channel: Channel; created_at: string }>(
+      (from, to) =>
+        supabase
+          .rpc('recent_failures_per_channel', {
+            p_since: sinceIso,
+            p_product_ids: productIds,
+            p_per_group: FAILURE_BACKOFF_COUNT_CAP,
+          })
+          .order('product_id', { ascending: true })
+          .order('channel', { ascending: true })
+          .order('created_at', { ascending: false })
+          .range(from, to)
+    );
+  } catch (e) {
+    console.warn(
+      `[collectAll] recent_failures_per_channel RPC 실패 — fallback 조회 사용: ${
+        e instanceof Error ? e.message : String(e)
+      }`
+    );
   }
-
-  console.warn(
-    `[collectAll] recent_failures_per_channel RPC 실패 — fallback 조회 사용: ${error.message}`
-  );
 
   return selectByIdChunks<{ product_id: string; channel: Channel; created_at: string }>(
     productIds,
