@@ -16,7 +16,8 @@ export async function GET() {
   }
 }
 
-const MAX_NEW_CHANNELS = 20;
+// 업로드 양식 한 장의 판매처 열 수 기준 — 2026-12 샘플이 29개라 20개 한도에 막혔다
+const MAX_NEW_CHANNELS = 50;
 
 /** 업로드 헤더의 새 채널 등록 — 이미 있는 이름은 무시하고 전체 목록을 돌려준다 */
 export async function POST(request: NextRequest) {
