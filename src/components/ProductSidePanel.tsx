@@ -7,13 +7,14 @@ import UrlCoverage from '@/components/UrlCoverage';
 import type { ChannelInfo, CreateProductInput, Product } from '@/types/database';
 
 interface ProductSidePanelProps {
-  product: Product;
+  /** 없으면 새 상품 등록 */
+  product?: Product;
   channels: ChannelInfo[];
   onClose: () => void;
-  onSave: (data: CreateProductInput) => Promise<void>;
+  onSave: (data: CreateProductInput) => Promise<boolean | void>;
   onDirtyChange: (dirty: boolean) => void;
-  onToggleActive: () => void;
-  onDelete: () => void;
+  onToggleActive?: () => void;
+  onDelete?: () => void;
 }
 
 /**
@@ -42,12 +43,12 @@ export default function ProductSidePanel({
 
   return (
     <aside
-      aria-label={`${product.name} 수정`}
+      aria-label={product ? `${product.name} 수정` : '새 상품 등록'}
       className="fixed inset-y-0 right-0 z-40 w-full sm:w-[480px] bg-white border-l border-gray-200 shadow-xl flex flex-col"
     >
       <div className="px-4 pt-4 pb-3 border-b border-gray-100">
         <div className="flex items-start gap-2">
-          <h2 className="flex-1 font-semibold text-gray-900 break-keep">{product.name}</h2>
+          <h2 className="flex-1 font-semibold text-gray-900 break-keep">{product ? product.name : '새 상품 등록'}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -57,6 +58,8 @@ export default function ProductSidePanel({
             <span aria-hidden="true">✕</span>
           </button>
         </div>
+        {product && (
+        <>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <span
             className={`px-1.5 py-0.5 rounded-full ${
@@ -80,12 +83,14 @@ export default function ProductSidePanel({
             가격 보기
           </Link>
         </div>
+        </>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 pt-3">
         {/* key: 다른 상품으로 바꾸면 입력 상태를 새로 시작한다 */}
         <ProductForm
-          key={product.id}
+          key={product?.id ?? 'new'}
           initialData={product}
           onSubmit={onSave}
           onCancel={onClose}

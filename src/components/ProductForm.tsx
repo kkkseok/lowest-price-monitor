@@ -11,7 +11,8 @@ import { normalizeUrl, urlPlaceholder, validateUrl, type UrlValidation } from '@
 
 interface ProductFormProps {
   initialData?: Product;
-  onSubmit: (data: CreateProductInput) => Promise<void>;
+  /** false를 돌려주면 실패 — 새 등록일 때 입력을 비우지 않는다 */
+  onSubmit: (data: CreateProductInput) => Promise<boolean | void>;
   onCancel?: () => void;
   /** 입력이 처음 값과 달라졌는지 — 모달을 닫을 때 저장 안 한 내용을 버릴지 묻는 데 쓴다 */
   onDirtyChange?: (dirty: boolean) => void;
@@ -225,8 +226,8 @@ export default function ProductForm({
         }
       }
 
-      await onSubmit(payload);
-      if (!initialData) {
+      const ok = await onSubmit(payload);
+      if (!initialData && ok !== false) {
         setName('');
         setSabangnetCode('');
         setBrandName('');

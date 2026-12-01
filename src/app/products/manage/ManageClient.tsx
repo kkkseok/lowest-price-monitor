@@ -12,7 +12,6 @@ import {
   stringSetCodec,
   enumCodec,
 } from '@/hooks/useUrlState';
-import ProductForm from '@/components/ProductForm';
 import Modal from '@/components/Modal';
 import SearchInput from '@/components/SearchInput';
 import BrandFilter, { UNCATEGORIZED_BRAND_ID } from '@/components/BrandFilter';
@@ -60,6 +59,8 @@ const PAGE_CODEC = {
 };
 
 const PAGE_SIZE = 50;
+// 패널을 새 상품 등록으로 열 때의 panelId (상품 id는 uuid라 겹치지 않는다)
+const NEW_PRODUCT = 'new';
 
 export default function ManageProductsPage() {
   const toast = useToast();
@@ -127,7 +128,6 @@ export default function ManageProductsPage() {
 
   const brands = useBrands();
 
-  const [formOpen, setFormOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{
     ids: string[];
@@ -341,11 +341,12 @@ export default function ManageProductsPage() {
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       toast.error(body.error || '상품을 등록하지 못했어요.');
-      return;
+      return false;
     }
     toast.success(`"${data.name}" 등록했어요. 가격은 다음 정기 수집 때 채워져요.`);
-    setFormOpen(false);
+    setPanelDirty(false);
     refetchAll();
+    return true;
   };
 
   const handleUpdate = async (id: string, data: CreateProductInput) => {
@@ -436,35 +437,19 @@ export default function ManageProductsPage() {
     }
   };
 
-  const openCreateModal = () => {
-    setFormDirty(false);
-    setFormOpen(true);
-  };
-
-  // 저장 안 한 입력이 있으면 Esc·배경 클릭·취소로 닫을 때 한 번 묻는다
-  const [formDirty, setFormDirty] = useState(false);
-  // 버리기를 누르면 실행할 일 — 등록 모달 닫기 또는 패널 상품 전환
+  // 버리기를 누르면 실행할 일 — 패널 닫기·전환
   const [confirmDiscard, setConfirmDiscard] = useState<(() => void) | null>(null);
-  const forceCloseFormModal = () => {
-    setFormDirty(false);
-    setFormOpen(false);
-  };
-  const closeFormModal = () => {
-    if (formDirty) {
-      setConfirmDiscard(() => forceCloseFormModal);
-      return;
-    }
-    forceCloseFormModal();
-  };
 
-  // 패널에서 고치던 상품을 저장 없이 떠나면 한 번 묻는다
+  // 패널에서 입력하던 것을 저장 없이 떠나면 한 번 묻는다
   const [panelDirty, setPanelDirty] = useState(false);
   const goPanel = (next: string | null) => {
     const go = () => {
       setPanelDirty(false);
       setPanelId(next);
     };
-    if (panelDirty && panelProduct && next !== panelId) setConfirmDiscard(() => go);
+    // 지운 상품처럼 패널이 이미 사라졌으면 물을 게 없다
+    const panelShown = panelId === NEW_PRODUCT || panelProduct !== null;
+    if (panelDirty && panelShown && next !== panelId) setConfirmDiscard(() => go);
     else go();
   };
 
@@ -480,7 +465,7 @@ export default function ManageProductsPage() {
             엑셀 일괄 등록
           </button>
           <button
-            onClick={openCreateModal}
+            onClick={() => goPanel(NEW_PRODUCT)}
             className="flex-1 sm:flex-none min-h-9 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm"
           >
             + 새 상품 등록
@@ -783,6 +768,14 @@ export default function ManageProductsPage() {
           onDelete={() => setConfirmDelete({ ids: [panelProduct.id], label: panelProduct.name })}
         />
       )}
+      {panelId === NEW_PRODUCT && (
+        <ProductSidePanel
+          channels={channels}
+          onClose={() => goPanel(null)}
+          onSave={handleCreate}
+          onDirtyChange={setPanelDirty}
+        />
+      )}
 
       {/* 페이지네이션 — 서버 페이지 단위 */}
       {!focusId && !listLoading && !error && total > PAGE_SIZE && (
@@ -811,20 +804,6 @@ export default function ManageProductsPage() {
           </button>
         </div>
       )}
-
-      {/* 등록/수정 모달 */}
-      <Modal
-        open={formOpen}
-        onClose={closeFormModal}
-        title="상품 등록"
-        size="md"
-      >
-        <ProductForm
-          onSubmit={handleCreate}
-          onCancel={closeFormModal}
-          onDirtyChange={setFormDirty}
-        />
-      </Modal>
 
       {/* 저장 안 한 입력 버리기 확인 */}
       <Modal
