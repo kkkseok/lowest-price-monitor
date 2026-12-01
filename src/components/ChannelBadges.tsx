@@ -26,7 +26,7 @@ export default function ChannelBadges({
         return (
           <span
             key={ch.code}
-            title={`${ch.name}: ${has ? '등록됨' : '미등록'}`}
+            title={`${ch.name} ${has ? 'URL 있음' : 'URL 없음'}`}
             className={`inline-flex items-center justify-center min-w-5 h-5 px-0.5 rounded text-[11px] font-bold ${
               has ? 'text-white' : 'bg-gray-100 text-gray-400 line-through'
             }`}
@@ -35,7 +35,7 @@ export default function ChannelBadges({
             {/* role 없는 span의 aria-label은 무시되기 쉬워 읽을 문장을 sr-only로 둔다 */}
             <span aria-hidden="true">{shortName(ch.name)}</span>
             <span className="sr-only">
-              {ch.name} {has ? '등록됨' : '미등록'}
+              {ch.name} {has ? 'URL 있음' : 'URL 없음'}
             </span>
           </span>
         );

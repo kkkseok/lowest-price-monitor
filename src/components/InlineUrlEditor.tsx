@@ -56,7 +56,7 @@ export default function InlineUrlEditor({
         };
         const hit = json.results?.[0]?.duplicates.find((d) => d.kind === 'urlMatch');
         if (hit) {
-          setServerError(`이 URL은 이미 "${hit.productName}"에 등록돼 있습니다. 다른 URL을 입력하세요.`);
+          setServerError(`이 URL은 이미 "${hit.productName}"에 등록돼 있어요. 다른 URL을 넣어 주세요.`);
           return;
         }
       }
@@ -68,14 +68,14 @@ export default function InlineUrlEditor({
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setServerError(`${body.error || `저장 실패 (HTTP ${res.status})`}. 다시 시도하세요.`);
+        setServerError(`${body.error || '저장하지 못했어요.'} 다시 시도해 주세요.`);
         return;
       }
-      toast.success('URL을 저장했습니다. 다음 수집부터 반영됩니다.');
+      toast.success('URL을 저장했어요. 다음 수집부터 반영돼요.');
       setValue('');
       onSaved();
     } catch {
-      setServerError('저장 중 오류가 발생했습니다. 연결을 확인하고 다시 시도하세요.');
+      setServerError('저장하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
     } finally {
       setSaving(false);
     }

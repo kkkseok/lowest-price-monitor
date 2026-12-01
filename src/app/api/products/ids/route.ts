@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(response);
   } catch (err) {
     console.error('[api/products/ids GET]', err);
-    const message = err instanceof Error ? err.message : 'Internal server error';
+    const message = err instanceof Error ? err.message : '서버 오류가 났어요.';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -18,7 +18,7 @@ export async function PATCH(
       .single();
 
     if (fetchError || !current) {
-      return NextResponse.json({ error: '상품을 찾을 수 없습니다.' }, { status: 404 });
+      return NextResponse.json({ error: '상품을 찾을 수 없어요.' }, { status: 404 });
     }
 
     // 토글
@@ -36,6 +36,6 @@ export async function PATCH(
     return NextResponse.json(data as Product);
   } catch (err) {
     console.error('[api/products/:id/toggle]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
   }
 }

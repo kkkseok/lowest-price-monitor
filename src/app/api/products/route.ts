@@ -79,7 +79,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(response);
   } catch (err) {
     console.error('[api/products GET]', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
+    const msg = err instanceof Error ? err.message : '서버 오류가 났어요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
     const body: CreateProductInput = await request.json();
 
     if (!body.name || body.name.trim() === '') {
-      return NextResponse.json({ error: '상품명은 필수입니다.' }, { status: 400 });
+      return NextResponse.json({ error: '상품명을 입력해 주세요.' }, { status: 400 });
     }
 
     const supabase = createServiceClient();
@@ -97,14 +97,14 @@ export async function POST(request: NextRequest) {
     const unknown = unknownChannelCodes(body.channel_urls, channels);
     if (unknown.length > 0) {
       return NextResponse.json(
-        { error: `등록되지 않은 채널입니다: ${unknown.join(', ')}` },
+        { error: `등록되지 않은 채널이에요: ${unknown.join(', ')}` },
         { status: 400 }
       );
     }
     const urlErrors = channelUrlErrors(body.channel_urls, channels);
     if (urlErrors.length > 0) {
       return NextResponse.json(
-        { error: `URL을 저장할 수 없습니다 — ${urlErrors.join(' / ')}` },
+        { error: `URL을 저장할 수 없어요 — ${urlErrors.join(' / ')}` },
         { status: 400 }
       );
     }
@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(mapProduct(data as unknown as ProductRowWithBrand), { status: 201 });
   } catch (err) {
     console.error('[api/products POST]', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
+    const msg = err instanceof Error ? err.message : '서버 오류가 났어요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

@@ -158,7 +158,7 @@ export default function ProductForm({
               const next: Record<string, string> = {};
               for (const d of urlMatches) {
                 if (d.matchedField) {
-                  next[d.matchedField] = `이미 "${d.productName}"에 등록된 URL입니다. 그 상품을 수정하거나 다른 URL을 쓰세요.`;
+                  next[d.matchedField] = `이미 "${d.productName}"에 등록된 URL이에요. 그 상품을 수정하거나 다른 URL을 넣어 주세요.`;
                 }
               }
               setDupErrors(next);
@@ -171,7 +171,7 @@ export default function ProductForm({
               } else {
                 // 어느 칸인지 못 찾으면(숨긴 채널 등) 놓치지 않게 토스트로
                 toast.error(
-                  `이미 다른 상품에 등록된 URL이 있습니다: ${urlMatches
+                  `이미 다른 상품에 등록된 URL이 있어요: ${urlMatches
                     .map((d) => `${channelName(registry ?? [], d.matchedField ?? '')} → "${d.productName}"`)
                     .join(', ')}`,
                   7000
@@ -186,9 +186,9 @@ export default function ProductForm({
             if (r?.status === 'sabangnet_conflict') {
               const other = r.duplicates.find((d) => d.kind === 'sabangnetMatch');
               const ok = await requestConfirm(
-                '사방넷코드 충돌',
-                `사방넷코드 "${payload.sabangnet_code}"가 이미 "${other?.productName ?? '다른 상품'}"에 등록되어 있습니다.\n\n` +
-                  `승인하면 "${other?.productName ?? '해당 상품'}"의 사방넷코드를 제거하고 이 상품에 이전합니다.\n\n계속할까요?`
+                '사방넷코드 중복',
+                `사방넷코드 "${payload.sabangnet_code}"가 이미 "${other?.productName ?? '다른 상품'}"에 등록돼 있어요.\n\n` +
+                  `계속하면 "${other?.productName ?? '해당 상품'}"의 사방넷코드를 지우고 이 상품으로 옮겨요.\n\n계속할까요?`
               );
               if (!ok) {
                 setLoading(false);
@@ -205,14 +205,14 @@ export default function ProductForm({
                   if (!clearRes.ok) {
                     const body = await clearRes.json().catch(() => ({}));
                     toast.error(
-                      `기존 상품의 사방넷코드 제거에 실패했습니다: ${body.error ?? clearRes.statusText}`
+                      `기존 상품의 사방넷코드를 지우지 못했어요: ${body.error ?? clearRes.statusText}`
                     );
                     setLoading(false);
                     return;
                   }
                 } catch {
                   toast.error(
-                    '기존 상품의 사방넷코드 제거 중 네트워크 오류가 발생했습니다. 다시 시도해주세요.'
+                    '연결 문제로 기존 상품의 사방넷코드를 지우지 못했어요. 다시 시도해 주세요.'
                   );
                   setLoading(false);
                   return;
@@ -280,7 +280,7 @@ export default function ProductForm({
         />
       </div>
       {channelsError && (
-        <p className="text-sm text-red-600">채널 목록을 불러오지 못했습니다: {channelsError}</p>
+        <p className="text-sm text-red-600">채널 목록을 불러오지 못했어요: {channelsError}</p>
       )}
       {!registry && !channelsError && <p className="text-sm text-gray-400">채널 불러오는 중…</p>}
       {channels.map((c) => (
@@ -408,7 +408,6 @@ function UrlField({
           aria-live="polite"
           className={`mt-1 text-xs ${!check.ok ? 'text-red-600' : 'text-yellow-700'}`}
         >
-          <span aria-hidden="true">{!check.ok ? '⛔ ' : '⚠ '}</span>
           {message}
         </p>
       )}
