@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { chunkArray, selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
-import { dateKeyKST } from '@/lib/date-utils';
+import { dateKeyKST, endOfDayKstISO, monthsAgoKeyKST, startOfDayKstISO } from '@/lib/date-utils';
 import { getChannels } from '@/lib/channels';
 import { channelName, visibleChannels } from '@/lib/channel-utils';
 import type { ExportRequest, ExportRow } from '@/types/database';
@@ -13,13 +13,6 @@ export const maxDuration = 300;
 const RAW_RETENTION_MONTHS = 6;
 /** daily 모드 응답 행 상한 — 초과 시 기간을 좁혀 달라고 안내 */
 const DAILY_MAX_ROWS = 300_000;
-
-/** 원본(raw) 조회 가능한 가장 이른 KST 일자 */
-function rawCutoffKey(): string {
-  const kst = new Date(Date.now() + 9 * 3600_000);
-  kst.setUTCMonth(kst.getUTCMonth() - RAW_RETENTION_MONTHS);
-  return kst.toISOString().split('T')[0];
-}
 
 function isDateKey(s: unknown): s is string {
   return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -109,7 +102,7 @@ export async function POST(request: NextRequest) {
     }
 
     // raw 모드: 보존 기간 밖 요청 차단
-    const cutoff = rawCutoffKey();
+    const cutoff = monthsAgoKeyKST(RAW_RETENTION_MONTHS);
     if (startDate < cutoff) {
       return NextResponse.json(
         {
@@ -121,6 +114,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 날짜 키는 KST 일자다. UTC 자정으로 비교하면 08:00 KST 수집(전날 23:00Z)이 하루씩 밀린다
+    const fromIso = startOfDayKstISO(startDate);
+    const toIso = endOfDayKstISO(endDate);
+
     if (countOnly) {
       let count = 0;
       if (targetIds) {
@@ -130,8 +127,8 @@ export async function POST(request: NextRequest) {
             .select('id', { count: 'exact', head: true })
             .in('product_id', chunk)
             .in('channel', codes)
-            .gte('collected_at', startDate)
-            .lte('collected_at', endDate + 'T23:59:59.999Z');
+            .gte('collected_at', fromIso)
+            .lte('collected_at', toIso);
           if (!includeSuspicious) q = q.eq('is_suspicious', false);
           const { count: c, error } = await q;
           if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -142,8 +139,8 @@ export async function POST(request: NextRequest) {
           .from('price_logs')
           .select('id', { count: 'exact', head: true })
           .in('channel', codes)
-          .gte('collected_at', startDate)
-          .lte('collected_at', endDate + 'T23:59:59.999Z');
+          .gte('collected_at', fromIso)
+          .lte('collected_at', toIso);
         if (!includeSuspicious) q = q.eq('is_suspicious', false);
         const { count: c, error } = await q;
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -163,8 +160,8 @@ export async function POST(request: NextRequest) {
             .select('*, products(name, sabangnet_code, brand:brands(name))')
             .in('product_id', ids)
             .in('channel', codes)
-            .gte('collected_at', startDate)
-            .lte('collected_at', endDate + 'T23:59:59.999Z')
+            .gte('collected_at', fromIso)
+            .lte('collected_at', toIso)
             .order('collected_at', { ascending: true })
             .order('id', { ascending: true });
           if (!includeSuspicious) q = q.eq('is_suspicious', false);
@@ -176,8 +173,8 @@ export async function POST(request: NextRequest) {
             .from('price_logs')
             .select('*, products(name, sabangnet_code, brand:brands(name))')
             .in('channel', codes)
-            .gte('collected_at', startDate)
-            .lte('collected_at', endDate + 'T23:59:59.999Z')
+            .gte('collected_at', fromIso)
+            .lte('collected_at', toIso)
             .order('collected_at', { ascending: true })
             .order('id', { ascending: true });
           if (!includeSuspicious) q = q.eq('is_suspicious', false);
