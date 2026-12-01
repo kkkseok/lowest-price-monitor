@@ -1,4 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "ignoreCommand": "[ \"$VERCEL_PROJECT_ID\" != \"prj_j3F3ysEN2mGSCKpUWEI4Yz2XkBw4\" ]"
 }
