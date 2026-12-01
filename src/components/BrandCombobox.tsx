@@ -25,7 +25,7 @@ export default function BrandCombobox({
   onChange,
   id,
   brands: brandsProp,
-  placeholder = '브랜드명 검색 또는 신규 입력…',
+  placeholder = '브랜드 검색 또는 새 브랜드 입력…',
 }: Props) {
   const [internalBrands, setInternalBrands] = useState<Brand[]>([]);
   const brands = brandsProp ?? internalBrands;
@@ -139,12 +139,12 @@ export default function BrandCombobox({
         {value &&
           (exactHit ? (
             <span className="text-green-700">
-              <span aria-hidden="true">✓ </span>기존 브랜드:{' '}
+              기존 브랜드:{' '}
               <span translate="no">{exactHit.name}</span>
             </span>
           ) : (
             <span className="text-blue-700">
-              <span aria-hidden="true">🆕 </span>신규 브랜드로 추가됨
+              새 브랜드로 추가돼요
             </span>
           ))}
       </div>

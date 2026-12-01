@@ -29,7 +29,7 @@ export async function findOrCreateBrand(
   if (hit) return { brand: hit, created: false };
 
   const { data, error } = await supabase.from('brands').insert({ name }).select('*').single();
-  if (error || !data) throw new Error(error?.message ?? '브랜드 생성 실패');
+  if (error || !data) throw new Error(error?.message ?? '브랜드를 추가하지 못했어요.');
   return { brand: data as Brand, created: true };
 }
 

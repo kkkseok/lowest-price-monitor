@@ -92,7 +92,7 @@ export function parseRow(
     }
     row.urlsByHeader[col.header] = code ? normalizeUrl(code, v) : v;
   }
-  if (!row.name) row.error = '상품명 누락';
+  if (!row.name) row.error = '상품명이 비어 있어요';
   return row;
 }
 
@@ -126,7 +126,7 @@ export function markInFileDuplicates(rows: ParsedRow[]): ParsedRow[] {
     const hit =
       urls.map((u) => firstByUrl.get(u)).find((n) => n !== undefined) ??
       (code ? firstBySabangnet.get(code) : undefined);
-    if (hit !== undefined) return { ...row, error: `파일 내 중복 (${hit}행과 같음)` };
+    if (hit !== undefined) return { ...row, error: `파일 안 ${hit}행과 URL이나 사방넷코드가 겹쳐요` };
     for (const u of urls) firstByUrl.set(u, row.rowIndex);
     if (code) firstBySabangnet.set(code, row.rowIndex);
     return row;

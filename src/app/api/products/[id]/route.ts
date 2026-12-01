@@ -25,13 +25,13 @@ export async function GET(
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
     if (!data) {
-      return NextResponse.json({ error: '상품을 찾을 수 없습니다.' }, { status: 404 });
+      return NextResponse.json({ error: '상품을 찾을 수 없어요.' }, { status: 404 });
     }
 
     return NextResponse.json(mapProduct(data as unknown as ProductRowWithBrand));
   } catch (err) {
     console.error('[api/products/:id GET]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
   }
 }
 
@@ -56,14 +56,14 @@ export async function PUT(
       const unknown = unknownChannelCodes(body.channel_urls, channels);
       if (unknown.length > 0) {
         return NextResponse.json(
-          { error: `등록되지 않은 채널입니다: ${unknown.join(', ')}` },
+          { error: `등록되지 않은 채널이에요: ${unknown.join(', ')}` },
           { status: 400 }
         );
       }
       const urlErrors = channelUrlErrors(body.channel_urls, channels);
       if (urlErrors.length > 0) {
         return NextResponse.json(
-          { error: `URL을 저장할 수 없습니다 — ${urlErrors.join(' / ')}` },
+          { error: `URL을 저장할 수 없어요 — ${urlErrors.join(' / ')}` },
           { status: 400 }
         );
       }
@@ -76,7 +76,7 @@ export async function PUT(
         return NextResponse.json({ error: readErr.message }, { status: 500 });
       }
       if (!current) {
-        return NextResponse.json({ error: '상품을 찾을 수 없습니다.' }, { status: 404 });
+        return NextResponse.json({ error: '상품을 찾을 수 없어요.' }, { status: 404 });
       }
       const merged: ChannelUrls = { ...((current.channel_urls as ChannelUrls | null) ?? {}) };
       for (const [code, url] of Object.entries(body.channel_urls)) {
@@ -106,13 +106,13 @@ export async function PUT(
     }
 
     if (!data) {
-      return NextResponse.json({ error: '상품을 찾을 수 없습니다.' }, { status: 404 });
+      return NextResponse.json({ error: '상품을 찾을 수 없어요.' }, { status: 404 });
     }
 
     return NextResponse.json(mapProduct(data as unknown as ProductRowWithBrand));
   } catch (err) {
     console.error('[api/products/:id PUT]', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
+    const msg = err instanceof Error ? err.message : '서버 오류가 났어요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
@@ -138,6 +138,6 @@ export async function DELETE(
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('[api/products/:id DELETE]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
   }
 }

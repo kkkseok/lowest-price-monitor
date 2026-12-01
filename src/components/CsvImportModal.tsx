@@ -83,7 +83,7 @@ export default function CsvImportModal({
       naver: 'https://search.shopping.naver.com/catalog/12345678',
     };
     const example = [
-      `${EXAMPLE_ROW_PREFIX} (이 행은 삭제하고 사용하세요)`,
+      `${EXAMPLE_ROW_PREFIX} (이 행은 지우고 써 주세요)`,
       '예시브랜드',
       'SB-12345',
       ...shownChannels.map((c) => exampleUrl[c.code] ?? ''),
@@ -128,7 +128,7 @@ export default function CsvImportModal({
   const handleFile = async (file: File) => {
     setError(null);
     if (!registry) {
-      setError('채널 목록을 아직 불러오지 못했습니다. 잠시 후 다시 시도하세요.');
+      setError('채널 목록을 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
       return;
     }
 
@@ -143,17 +143,17 @@ export default function CsvImportModal({
       headerRow = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false })[0] ?? [];
       json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false });
     } catch {
-      failUpload('파일을 읽지 못했습니다. Excel(.xlsx) 파일인지 확인하고 다시 선택하세요.');
+      failUpload('파일을 읽지 못했어요. 엑셀(.xlsx) 파일인지 확인하고 다시 골라 주세요.');
       return;
     }
 
     const nextPlan = planHeaders(headerRow.map((h) => String(h ?? '')), registry);
     if (!nextPlan.nameHeader) {
-      failUpload('첫 줄 헤더에 상품명(또는 name) 열이 있어야 합니다.');
+      failUpload('첫 줄(열 이름)에 상품명 열이 있어야 해요.');
       return;
     }
     if (nextPlan.channels.length === 0) {
-      failUpload('채널 열이 없습니다. 상품명·브랜드·사방넷코드 외의 열 이름을 채널 이름으로 적어 주세요.');
+      failUpload('채널 열이 없어요. 상품명·브랜드·사방넷코드 옆에 채널 이름(예: 쿠팡)으로 열을 추가해 주세요.');
       return;
     }
 
@@ -161,8 +161,8 @@ export default function CsvImportModal({
     if (parsed.length === 0) {
       failUpload(
         skippedExamples > 0
-          ? '예시 행만 있습니다. 예시 행을 지우고 상품을 입력해 주세요.'
-          : '파일에서 데이터 행을 찾지 못했습니다.'
+          ? '예시 행만 있어요. 예시 행을 지우고 상품을 입력해 주세요.'
+          : '파일에서 상품 행을 찾지 못했어요. 둘째 줄부터 상품을 입력해 주세요.'
       );
       return;
     }
@@ -190,14 +190,14 @@ export default function CsvImportModal({
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !Array.isArray(body.results)) {
           // 결과 없이 미리보기로 넘어가면 모든 행이 '신규'로 보여 기존 상품이 또 등록된다 — 업로드 단계에 머문다
-          failUpload(`중복 확인 실패: ${body.error ?? res.statusText}. 다시 업로드해 보세요.`);
+          failUpload(`중복 확인을 하지 못했어요. 파일을 다시 업로드해 주세요. (${body.error ?? res.statusText})`);
           return;
         }
         const map = new Map<number, DupResult>();
         for (const r of body.results as DupResult[]) map.set(r.rowIndex, r);
         setDupResults(map);
       } catch {
-        failUpload('중복 확인 요청 중 오류가 발생했습니다. 다시 업로드해 보세요.');
+        failUpload('연결 문제로 중복 확인을 하지 못했어요. 파일을 다시 업로드해 주세요.');
         return;
       }
     }
@@ -273,14 +273,14 @@ export default function CsvImportModal({
         });
         const body = await res.json();
         if (!res.ok) {
-          setError(body.error || '새 채널 등록 실패');
+          setError(body.error || '새 채널을 추가하지 못했어요.');
           setStep('preview');
           return;
         }
         current = (body as ChannelsResponse).channels;
         primeChannels(current);
       } catch {
-        setError('새 채널 등록 중 오류가 발생했습니다.');
+        setError('연결 문제로 새 채널을 추가하지 못했어요. 다시 시도해 주세요.');
         setStep('preview');
         return;
       }
@@ -295,7 +295,7 @@ export default function CsvImportModal({
     if (newChannelCols.length > 0 && createNewChannels) {
       const missing = newChannelCols.filter((c) => !codeByHeader.has(c.header));
       if (missing.length > 0) {
-        setError(`새 채널 코드를 찾지 못했습니다: ${missing.map((c) => c.name).join(', ')}`);
+        setError(`추가한 채널을 찾지 못했어요: ${missing.map((c) => c.name).join(', ')}. 다시 시도해 주세요.`);
         setStep('preview');
         return;
       }
@@ -325,7 +325,7 @@ export default function CsvImportModal({
       });
 
     if (items.length === 0) {
-      setError('등록할 항목이 없습니다.');
+      setError('등록할 상품이 없어요.');
       setStep('preview');
       return;
     }
@@ -338,7 +338,7 @@ export default function CsvImportModal({
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || '일괄 등록 실패');
+        setError(json.error || '상품을 등록하지 못했어요.');
         setStep('preview');
         return;
       }
@@ -346,17 +346,17 @@ export default function CsvImportModal({
       setStep('done');
       onImported();
     } catch {
-      setError('일괄 등록 요청 중 오류가 발생했습니다.');
+      setError('등록 중 연결에 문제가 생겼어요. 상품 목록에서 등록됐는지 확인해 주세요.');
       setStep('preview');
     }
   };
 
   return (
-    <Modal open={open} onClose={handleClose} title="Excel 일괄 등록" size="xl">
+    <Modal open={open} onClose={handleClose} title="엑셀 일괄 등록" size="xl">
       {step === 'upload' && (
         <div className="space-y-4">
           <p className="text-sm text-gray-600">
-            Excel(.xlsx) 파일을 업로드하세요. 첫 줄은 헤더입니다.
+            엑셀(.xlsx) 파일을 업로드해 주세요. 첫 줄은 열 이름이에요.
           </p>
           <ul className="text-xs text-gray-500 list-disc pl-5 space-y-1">
             <li>
@@ -365,7 +365,7 @@ export default function CsvImportModal({
               <code className="bg-gray-100 px-1 rounded">사방넷코드</code> (선택)
             </li>
             <li>
-              그 외의 열은 모두 <strong>채널</strong>입니다. 열 이름을 채널 이름 그대로 적으세요.
+              그 밖의 열은 모두 <strong>채널</strong>이에요. 열 이름을 채널 이름 그대로 적어 주세요.
               현재 채널:{' '}
               {shownChannels.length > 0
                 ? shownChannels.map((c) => (
@@ -376,14 +376,14 @@ export default function CsvImportModal({
                 : '불러오는 중…'}
             </li>
             <li>
-              없는 채널 이름(예: <code className="bg-gray-100 px-1 rounded">11번가</code>)을 열로
-              추가하면 미리보기에서 확인한 뒤 새 채널로 등록됩니다.
+              없는 채널 이름(예: <code className="bg-gray-100 px-1 rounded">11번가</code>)으로 열을
+              추가하면 미리보기에서 확인한 뒤 새 채널로 등록돼요.
             </li>
           </ul>
           <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
-            <strong>⚠ 쿠팡 URL 주의:</strong> 상품 페이지에서 <em>옵션(수량/색상 등)을 한 번 클릭</em>한
-            뒤 주소창의 URL을 복사하세요. <code className="bg-white px-1 rounded">vendorItemId</code>{' '}
-            파라미터가 포함되어야 가격이 정상 수집됩니다.
+            <strong>쿠팡 URL 주의:</strong> 상품 페이지에서 <em>옵션(수량·색상 등)을 한 번 누른</em>
+            뒤 주소창의 URL을 복사해 주세요. URL에 <code className="bg-white px-1 rounded">vendorItemId</code>가
+            들어 있어야 가격을 제대로 수집해요.
           </div>
           <div className="flex items-center justify-between gap-2 pt-1">
             <button
@@ -392,7 +392,7 @@ export default function CsvImportModal({
               disabled={!registry}
               className="text-sm text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1 disabled:opacity-50"
             >
-              📄 양식 다운로드 (.xlsx)
+              양식 내려받기 (.xlsx)
             </button>
             <span className="text-xs text-gray-400">현재 채널 열 포함</span>
           </div>
@@ -400,7 +400,7 @@ export default function CsvImportModal({
             ref={fileRef}
             type="file"
             name="import_file"
-            aria-label="업로드할 Excel 양식 파일"
+            aria-label="업로드할 엑셀 파일"
             aria-describedby={error ? 'csv-import-error' : undefined}
             accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(e) => {
@@ -451,15 +451,15 @@ export default function CsvImportModal({
                 />
                 <span>
                   새 채널 {newChannelCols.length}개(
-                  {newChannelCols.map((c) => c.name).join(', ')})를 추가 — 해제하면 그 열은 무시합니다.
-                  새 채널은 자체 크롤러로 수집합니다.
+                  {newChannelCols.map((c) => c.name).join(', ')}) 추가 — 체크를 해제하면 그 열은 빼고 등록해요.
+                  새 채널은 자체 수집 방식으로 가격을 모아요.
                 </span>
               </label>
             )}
             {hiddenChannelCols.length > 0 && (
               <p className="text-[11px] text-gray-500">
                 {hiddenChannelCols.map((c) => c.name).join(', ')}은(는) 숨긴 채널이라 URL은 저장되지만
-                화면·수집에는 쓰이지 않습니다.
+                화면에 보이지 않고 수집하지도 않아요.
               </p>
             )}
           </div>
@@ -474,7 +474,7 @@ export default function CsvImportModal({
               <div className="text-xl font-bold text-red-700">{summary.duplicate}</div>
             </div>
             <div className="bg-orange-50 border border-orange-200 rounded p-2">
-              <div className="font-semibold text-orange-700">사방넷 중복</div>
+              <div className="font-semibold text-orange-700">사방넷코드 중복</div>
               <div className="text-xl font-bold text-orange-700">{summary.sabangnetConflict}</div>
             </div>
             <div className="bg-yellow-50 border border-yellow-200 rounded p-2">
@@ -490,8 +490,8 @@ export default function CsvImportModal({
           <div className="rounded border border-gray-200 bg-gray-50 p-3 space-y-2">
             <div className="text-xs font-semibold text-gray-700">브랜드 처리</div>
             <div className="flex flex-wrap gap-3 text-xs text-gray-700">
-              <span>✓ 기존 매칭: <strong>{summary.brandMatched}</strong></span>
-              <span className="text-blue-700">🆕 신규: <strong>{summary.brandNew}</strong></span>
+              <span>기존 브랜드: <strong>{summary.brandMatched}</strong></span>
+              <span className="text-blue-700">새 브랜드: <strong>{summary.brandNew}</strong></span>
               <span className="text-gray-500">미분류: <strong>{summary.brandEmpty}</strong></span>
             </div>
             {summary.newBrandList.length > 0 && (
@@ -513,7 +513,7 @@ export default function CsvImportModal({
                     onChange={(e) => setCreateMissingBrands(e.target.checked)}
                   />
                   <span>
-                    위 신규 브랜드 {summary.newBrandList.length}개를 새로 추가 (해제 시 미분류로 등록)
+                    위 새 브랜드 {summary.newBrandList.length}개 추가 (체크를 해제하면 미분류로 등록)
                   </span>
                 </label>
               </>
@@ -528,8 +528,8 @@ export default function CsvImportModal({
                 onChange={(e) => setIncludeSabangnetConflict(e.target.checked)}
               />
               <span>
-                사방넷코드 중복 항목도 등록 ({summary.sabangnetConflict}건) —{' '}
-                <span className="text-orange-700">같은 코드가 이미 존재함</span>
+                사방넷코드 중복 상품도 등록 ({summary.sabangnetConflict}건) —{' '}
+                <span className="text-orange-700">같은 코드를 쓰는 상품이 이미 있어요</span>
               </span>
             </label>
           )}
@@ -541,7 +541,7 @@ export default function CsvImportModal({
                 checked={includeSimilar}
                 onChange={(e) => setIncludeSimilar(e.target.checked)}
               />
-              이름 유사 항목도 등록 ({summary.similar}건)
+              이름 유사 상품도 등록 ({summary.similar}건)
             </label>
           )}
 
@@ -571,7 +571,7 @@ export default function CsvImportModal({
                     badge = { text: 'URL 중복', color: 'bg-red-100 text-red-700' };
                     note = `기존: ${dup.duplicates[0]?.productName ?? ''}`;
                   } else if (dup.status === 'sabangnet_conflict') {
-                    badge = { text: '사방넷 중복', color: 'bg-orange-100 text-orange-700' };
+                    badge = { text: '사방넷코드 중복', color: 'bg-orange-100 text-orange-700' };
                     const hit = dup.duplicates.find((d) => d.kind === 'sabangnetMatch');
                     note = `기존: ${hit?.productName ?? ''} (사방넷코드)`;
                   } else {
@@ -644,8 +644,7 @@ export default function CsvImportModal({
 
       {step === 'done' && (
         <div className="text-center py-8 space-y-4">
-          <div className="text-3xl">✅</div>
-          <div className="text-gray-700">{createdCount}건 등록 완료</div>
+          <div className="text-gray-700">{createdCount}건 등록했어요</div>
           <button
             type="button"
             onClick={handleClose}

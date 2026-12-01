@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   try {
     const body: BulkCreateBody = await request.json();
     if (!Array.isArray(body.items) || body.items.length === 0) {
-      return NextResponse.json({ error: 'items 배열이 필요합니다.' }, { status: 400 });
+      return NextResponse.json({ error: '등록할 상품이 없어요.' }, { status: 400 });
     }
 
     const createMissingBrands = body.createMissingBrands !== false;
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
 
     const validItems = body.items.filter((it) => it.name && it.name.trim() !== '');
     if (validItems.length === 0) {
-      return NextResponse.json({ error: '등록할 유효한 상품이 없습니다.' }, { status: 400 });
+      return NextResponse.json({ error: '등록할 수 있는 상품이 없어요.' }, { status: 400 });
     }
 
     // 새 채널은 업로드 모달이 먼저 POST /api/channels로 등록한다 — 여기선 미등록 코드를 거부만
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     const unknown = new Set(validItems.flatMap((it) => unknownChannelCodes(it.channel_urls, channels)));
     if (unknown.size > 0) {
       return NextResponse.json(
-        { error: `등록되지 않은 채널입니다: ${[...unknown].join(', ')}` },
+        { error: `등록되지 않은 채널이에요: ${[...unknown].join(', ')}` },
         { status: 400 }
       );
     }
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
       const shown = urlErrors.slice(0, 5).join(' / ');
       const rest = urlErrors.length > 5 ? ` 외 ${urlErrors.length - 5}건` : '';
       return NextResponse.json(
-        { error: `URL을 저장할 수 없는 상품이 있습니다: ${shown}${rest}` },
+        { error: `URL을 저장할 수 없는 상품이 있어요: ${shown}${rest}` },
         { status: 400 }
       );
     }
@@ -118,6 +118,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, created: data?.length ?? 0 });
   } catch (err) {
     console.error('[api/products/bulk-create]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
   }
 }
