@@ -147,10 +147,8 @@ async function lowFreqTargets(): Promise<void> {
   console.log('\n===== 3. 저빈도 차등 대상 (14일 무변동) =====');
   const prods = await fetchAll<{
     id: string;
-    coupang_url: string | null;
-    naver_url: string | null;
-    danawa_url: string | null;
-  }>('products', 'id,coupang_url,naver_url,danawa_url', (q) => q.eq('is_active', true));
+    channel_urls: Record<string, string> | null;
+  }>('products', 'id,channel_urls', (q) => q.eq('is_active', true));
 
   const logs = await fetchAll<{ product_id: string; channel: Ch; price: number; collected_at: string }>(
     'price_logs',
@@ -167,8 +165,7 @@ async function lowFreqTargets(): Promise<void> {
     arr.push(r.price);
     hist.set(key, arr);
   }
-  const urlOf = (p: (typeof prods)[number], ch: Ch) =>
-    ch === 'coupang' ? p.coupang_url : ch === 'naver' ? p.naver_url : p.danawa_url;
+  const urlOf = (p: (typeof prods)[number], ch: Ch) => p.channel_urls?.[ch] || null;
 
   let active = 0;
   let flat = 0;

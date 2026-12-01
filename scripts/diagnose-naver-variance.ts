@@ -11,7 +11,7 @@ async function main() {
 
   const { data: products } = await supabase
     .from('products')
-    .select('id, name, naver_url')
+    .select('id, name, channel_urls')
     .eq('is_active', true);
   if (!products) return;
 
@@ -179,7 +179,7 @@ async function main() {
     if (suspect.length > 0) {
       candidates.push({
         name: p.name,
-        naverUrl: (p as { naver_url?: string | null }).naver_url ?? null,
+        naverUrl: (p as { channel_urls?: Record<string, string> | null }).channel_urls?.naver || null,
         dominant,
         bundleStores: bundle.join(','),
         suspectStores: suspect,
