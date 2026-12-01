@@ -373,4 +373,9 @@ export interface ExportRow {
   channel: string;
   price: number;
   storeName: string | null;
+  /**
+   * 판매 상태 — 원본 기록은 그 수집 때 판정, 채널별 가격표(일별)는 그날 마지막 확인 때 판정.
+   * 근거가 없던 옛 기록은 null
+   */
+  stockStatus: 'in_stock' | 'sold_out' | null;
 }
