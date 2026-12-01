@@ -28,6 +28,7 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
     사방넷코드: row.sabangnetCode || '',
     채널: row.channel,
     가격: row.price,
+    '판매 상태': row.stockStatus === 'sold_out' ? '품절' : row.stockStatus === 'in_stock' ? '판매중' : '',
     판매처: row.storeName || '',
   }));
 
@@ -39,7 +40,8 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
     { wpx: 120 }, // 사방넷코드
     { wpx: 75 },  // 채널
     { wpx: 75 },  // 가격
-    { wpx: 150 }, // 스토어명
+    { wpx: 70 },  // 판매 상태
+    { wpx: 150 }, // 판매처
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '수집 기록');
@@ -47,7 +49,7 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
 }
 
 /**
- * 채널별 가격표 — 날짜·상품당 1행, 채널마다 1열(그날 최저가).
+ * 채널별 가격표 — 날짜·상품당 1행, 채널마다 1열(그날 최저가 + 그날 마지막 확인 때 품절이었는지).
  * 긴 표(채널당 1행)보다 행이 채널 수만큼 줄고, 엑셀에서 채널끼리 옆으로 비교된다.
  * 열 순서는 channelNames(쿠팡 먼저). 목록에 없는 채널 이름이 섞여 있으면 뒤에 붙여 값이 사라지지 않게 한다.
  * 행 순서는 들어온 순서(sortExportRows: 날짜 → 상품명)를 따른다.
@@ -55,8 +57,8 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
 export function pivotByChannel(
   data: ExportRow[],
   channelNames: string[]
-): { header: string[]; rows: (string | number)[][] } {
-  const groups = new Map<string, { row: ExportRow; prices: Map<string, number> }>();
+): { header: string[]; rows: (string | WideCell)[][] } {
+  const groups = new Map<string, { row: ExportRow; prices: Map<string, WideCell> }>();
   for (const r of data) {
     const key = `${r.date}|${r.productId}`;
     let g = groups.get(key);
@@ -65,7 +67,9 @@ export function pivotByChannel(
       groups.set(key, g);
     }
     const prev = g.prices.get(r.channel);
-    if (prev === undefined || r.price < prev) g.prices.set(r.channel, r.price);
+    if (prev === undefined || r.price < prev.price) {
+      g.prices.set(r.channel, { price: r.price, soldOut: r.stockStatus === 'sold_out' });
+    }
   }
   const known = new Set(channelNames);
   const extra = [...new Set(data.map((r) => r.channel))].filter((c) => !known.has(c));
@@ -81,14 +85,26 @@ export function pivotByChannel(
   return { header, rows };
 }
 
+export interface WideCell {
+  price: number;
+  soldOut: boolean;
+}
+
+// 칸 값은 숫자로 두고 표시 형식만 바꾼다 — 글자로 넣으면 엑셀에서 합계·정렬이 안 된다
+const PRICE_FORMAT = '#,##0';
+const SOLD_OUT_FORMAT = '#,##0" 품절"';
+
 /** 채널별 가격표를 엑셀로 — 만든 행 수를 돌려준다 */
 export async function exportWideToExcel(data: ExportRow[], channelNames: string[], filename: string): Promise<number> {
   const XLSX = await import('xlsx');
   const { header, rows } = pivotByChannel(data, channelNames);
-  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  const cells = rows.map((r) =>
+    r.map((c) =>
+      typeof c === 'object' ? { t: 'n', v: c.price, z: c.soldOut ? SOLD_OUT_FORMAT : PRICE_FORMAT } : c
+    )
+  );
+  const ws = XLSX.utils.aoa_to_sheet([header, ...cells]);
   ws['!cols'] = header.map((_, i) => ({ wpx: i === 2 ? 375 : i === 0 ? 85 : i < 4 ? 110 : 80 }));
-  // 첫 행(제목)과 상품명까지 고정 — 채널이 31개라 옆으로 넘겨도 무슨 상품인지 보이게
-  ws['!freeze'] = { xSplit: 3, ySplit: 1 };
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '채널별 가격');
   XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);

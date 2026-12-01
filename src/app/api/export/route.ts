@@ -36,6 +36,7 @@ type LogRow = {
   channel: string;
   price: number;
   store_name: string | null;
+  stock_status: 'in_stock' | 'sold_out' | null;
   collected_at: string;
   product: ProductJoin;
 };
@@ -46,6 +47,7 @@ type DailyRow = {
   channel: string;
   min_price: number | null;
   min_store_name: string | null;
+  latest_stock_status: 'in_stock' | 'sold_out' | null;
   product: ProductJoin;
 };
 
@@ -160,7 +162,7 @@ export async function POST(request: NextRequest) {
         let q = supabase
           .from('price_logs')
           .select(
-            'product_id, channel, price, store_name, collected_at, product:products(name, sabangnet_code, brand:brands(name))'
+            'product_id, channel, price, store_name, stock_status, collected_at, product:products(name, sabangnet_code, brand:brands(name))'
           )
           .in('channel', codes)
           .gte('collected_at', fromIso)
@@ -185,6 +187,7 @@ export async function POST(request: NextRequest) {
       channel: nameOf(row.channel),
       price: row.price,
       storeName: row.store_name || null,
+      stockStatus: row.stock_status,
     }));
 
     return NextResponse.json(rows);
@@ -234,7 +237,7 @@ async function handleDaily(
     dailyRows = await selectRangeWindow<DailyRow>(offset, limit, (from, to) => {
       let q = supabase
         .from('price_daily')
-        .select('product_id, date, channel, min_price, min_store_name, product:products(name, sabangnet_code, brand:brands(name))')
+        .select('product_id, date, channel, min_price, min_store_name, latest_stock_status, product:products(name, sabangnet_code, brand:brands(name))')
         .in('channel', codes)
         .gte('date', startDate)
         .lte('date', endDate)
@@ -259,6 +262,7 @@ async function handleDaily(
     channel: nameOf(r.channel),
     price: r.min_price as number,
     storeName: r.min_store_name,
+    stockStatus: r.latest_stock_status,
   }));
 
   return NextResponse.json(rows);

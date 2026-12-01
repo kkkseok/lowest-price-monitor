@@ -676,7 +676,7 @@ export default function ExportPage() {
                 {MODE_LABELS.daily} (날짜·상품당 1행)
               </div>
               <div className="text-xs text-gray-500">
-                채널마다 한 열에 그날 가장 낮은 가격을 담아요. 쿠팡이 맨 앞이에요. 기간 제한 없이 받을 수 있어요.
+                채널마다 한 열에 그날 가장 낮은 가격을 담아요. 그날 마지막 확인 때 품절이었으면 가격 옆에 &lsquo;품절&rsquo;이 붙어요. 쿠팡이 맨 앞이고, 기간 제한 없이 받을 수 있어요.
               </div>
             </div>
           </label>
@@ -693,7 +693,7 @@ export default function ExportPage() {
                 {MODE_LABELS.raw} (수집 1번당 1행)
               </div>
               <div className="text-xs text-gray-500">
-                기간 안에 수집한 가격을 빠짐없이 그대로 담아요. 최근{' '}
+                기간 안에 수집한 가격과 판매 상태를 빠짐없이 그대로 담아요. 최근{' '}
                 {RAW_RETENTION_MONTHS}개월 안의 기간만 받을 수 있어요.
               </div>
             </div>
