@@ -82,10 +82,11 @@ async function main(): Promise<void> {
     } else {
       targetCount = await countActiveProducts(supabase);
     }
-    // 관측성: 어떤 경로로 시작됐는지 남긴다 (016 미적용 환경이면 조용히 실패해도 무해)
+    // 관측성: 어떤 경로로 시작됐는지 남긴다 (016 미적용 환경이면 조용히 실패해도 무해).
+    // shards_total을 미리 박아야 일찍 끝난 샤드가 다른 샤드보다 먼저 row를 완료 처리하지 않는다.
     await supabase
       .from('collect_requests')
-      .update({ trigger_source: 'dashboard' })
+      .update({ trigger_source: 'dashboard', shards_total: shardCountFor(targetCount) })
       .eq('id', inputRequestId);
   } else {
     // 크론 (또는 입력 없는 수동 dispatch — 크론과 동일 취급: 저빈도 게이트·예산 가드 적용)
@@ -117,6 +118,9 @@ async function main(): Promise<void> {
       return;
     }
 
+    // shards_total을 생성 시점에 박는다 — 첫 start_collect_shard 전까지 비어 있으면
+    // finalize_collect_shard가 COALESCE(shards_total, 1)로 판정해, 상품 0개로 일찍 끝난 샤드가
+    // 다른 샤드가 도는 중에 row를 completed로 확정하고 전역 후처리를 먼저 돌린다.
     const { data: created, error } = await supabase
       .from('collect_requests')
       .insert({
@@ -124,6 +128,7 @@ async function main(): Promise<void> {
         trigger_source: 'cron',
         progress_total: 0,
         progress_done: 0,
+        shards_total: shardCountFor(targetCount),
       })
       .select('id')
       .single();
@@ -148,11 +153,12 @@ async function main(): Promise<void> {
   emitShardOutputs(targetCount);
 }
 
+function shardCountFor(targetCount: number): number {
+  return Math.min(MAX_SHARDS, Math.max(1, Math.ceil(targetCount / TARGET_PER_SHARD)));
+}
+
 function emitShardOutputs(targetCount: number): void {
-  const shardTotal = Math.min(
-    MAX_SHARDS,
-    Math.max(1, Math.ceil(targetCount / TARGET_PER_SHARD))
-  );
+  const shardTotal = shardCountFor(targetCount);
   console.log(`[prepare] 대상 상품 ${targetCount}개 → 샤드 ${shardTotal}개`);
   setOutput('shard_total', String(shardTotal));
   setOutput('shard_json', shardJson(shardTotal));
