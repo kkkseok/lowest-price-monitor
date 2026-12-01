@@ -37,7 +37,7 @@ Vercel (대시보드)  ──→  GitHub Actions (수집)  ──→  Supabase (
 |------|------|------|
 | **쿠팡** (기준) | Web Unlocker → Schema.org JSON-LD `offers.price` (+ DOM 폴백). 구매 버튼으로 품절 판정 | `src/scraper/channels/coupang.ts` |
 | **네이버** | `collector='crawler'`: Scrapling 워커(Chrome TLS 위장)로 직접 요청, `collector='brightdata'`: Web Unlocker. 파싱은 같다 — 카탈로그 요약 블록 → 최저가 판매처 행 → SSR JSON 순 | `src/scraper/channels/naver.ts`, `src/scraper/crawler/` |
-| **그 외 (업로드로 추가)** | 직접 요청 → JSON-LD Product / 가격 메타 태그 공통 추출. 실패하면 "전용 파서 필요"로 기록 | `src/scraper/channels/generic.ts` |
+| **그 외 (업로드로 추가)** | URL 도메인별 사이트 규칙(전송 방식·전용 파서·요청 간격). 규칙이 없으면 직접 요청 → JSON-LD Product / 가격 메타 태그 공통 추출, 실패하면 "전용 파서 필요"로 기록 | `src/scraper/sites/` |
 | 다나와 | 수집 중단 (`is_collected=false`) | `src/scraper/channels/danawa.ts` |
 
 수집 방식별 실행 위치:

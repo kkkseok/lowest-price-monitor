@@ -41,7 +41,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/components/` — React 컴포넌트 (대시보드는 `ComparisonTable`/`ComparisonCardList`)
 - `src/hooks/` — 클라이언트 데이터 훅 (`useDashboard`, `useChannels`, `useUrlState` 등)
 - `src/scraper/` — 수집 로직
-  - `channels/{coupang,naver,danawa}.ts` — 전용 파서, `generic.ts` — 그 외 채널 공통 추출(JSON-LD/메타 태그)
+  - `channels/{coupang,naver,danawa}.ts` — 전용 파서
+  - `sites/` — 그 외 채널. **채널 코드가 아니라 URL 도메인**으로 사이트 규칙(`registry.ts`: 전송 방식 http/scrapling·전용 파서·요청 예산)을 고른다. 규칙 없는 사이트는 JSON-LD/메타 태그 공통 추출. 점검: `npx tsx scripts/diagnose-sites.ts <업로드양식.xlsx>`
   - `brightdata.ts` — Web Unlocker 호출 + 사용량 버퍼 + 채널별 circuit breaker
   - `crawler/` — 크롤러 채널 공용: Scrapling Python 워커 클라이언트(`scripts/crawler/fetch_worker.py`), 사이트별 요청 예산(배치·휴식·차단 시 중단)
   - `index.ts` — `collectAll`: 레지스트리 기반 채널 병렬 수집, 이상치 재수집, bulk insert
