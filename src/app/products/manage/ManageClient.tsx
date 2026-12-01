@@ -86,24 +86,30 @@ export default function ManageProductsPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  // 필터가 바뀌면 1페이지로 리셋 — 기존 페이지 번호를 유지하면 빈 페이지가 보인다
+  // 필터가 바뀌면 1페이지로 리셋 — 기존 페이지 번호를 유지하면 빈 페이지가 보인다.
+  // 선택도 함께 비운다: "필터 결과 모두 선택" 뒤 검색으로 범위를 좁혀도 선택은 그대로라
+  // 화면엔 12개만 보이는데 삭제하면 이전 필터의 수천 개가 이력째 지워진다. (페이지 이동은 유지)
   const setSearch = (next: string | ((prev: string) => string)) => {
     setSearchRaw(next);
     setPage(1);
+    setSelected(new Set());
   };
   const setStatusFilter = (next: StatusFilter) => {
     setStatusFilterRaw(next);
     setPage(1);
+    setSelected(new Set());
   };
   const setOpsPreset = (next: OpsPreset) => {
     setOpsPresetRaw(next);
     setPage(1);
+    setSelected(new Set());
   };
   const setBrandSelection = (
     next: Set<string> | ((prev: Set<string>) => Set<string>)
   ) => {
     setBrandSelectionRaw(next);
     setPage(1);
+    setSelected(new Set());
   };
 
   const brandIdsArr = useMemo(() => [...brandSelection].sort(), [brandSelection]);
