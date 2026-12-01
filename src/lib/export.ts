@@ -47,6 +47,55 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
 }
 
 /**
+ * 채널별 가격표 — 날짜·상품당 1행, 채널마다 1열(그날 최저가).
+ * 긴 표(채널당 1행)보다 행이 채널 수만큼 줄고, 엑셀에서 채널끼리 옆으로 비교된다.
+ * 열 순서는 channelNames(쿠팡 먼저). 목록에 없는 채널 이름이 섞여 있으면 뒤에 붙여 값이 사라지지 않게 한다.
+ * 행 순서는 들어온 순서(sortExportRows: 날짜 → 상품명)를 따른다.
+ */
+export function pivotByChannel(
+  data: ExportRow[],
+  channelNames: string[]
+): { header: string[]; rows: (string | number)[][] } {
+  const groups = new Map<string, { row: ExportRow; prices: Map<string, number> }>();
+  for (const r of data) {
+    const key = `${r.date}|${r.productId}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { row: r, prices: new Map() };
+      groups.set(key, g);
+    }
+    const prev = g.prices.get(r.channel);
+    if (prev === undefined || r.price < prev) g.prices.set(r.channel, r.price);
+  }
+  const known = new Set(channelNames);
+  const extra = [...new Set(data.map((r) => r.channel))].filter((c) => !known.has(c));
+  const cols = [...channelNames, ...extra];
+  const header = ['날짜', '브랜드', '상품명', '사방넷코드', ...cols];
+  const rows = [...groups.values()].map(({ row, prices }) => [
+    row.date,
+    row.brandName || '',
+    row.productName,
+    row.sabangnetCode || '',
+    ...cols.map((c) => prices.get(c) ?? ''),
+  ]);
+  return { header, rows };
+}
+
+/** 채널별 가격표를 엑셀로 — 만든 행 수를 돌려준다 */
+export async function exportWideToExcel(data: ExportRow[], channelNames: string[], filename: string): Promise<number> {
+  const XLSX = await import('xlsx');
+  const { header, rows } = pivotByChannel(data, channelNames);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  ws['!cols'] = header.map((_, i) => ({ wpx: i === 2 ? 375 : i === 0 ? 85 : i < 4 ? 110 : 80 }));
+  // 첫 행(제목)과 상품명까지 고정 — 채널이 31개라 옆으로 넘겨도 무슨 상품인지 보이게
+  ws['!freeze'] = { xSplit: 3, ySplit: 1 };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '채널별 가격');
+  XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
+  return rows.length;
+}
+
+/**
  * 메인 화면 스냅샷(상품 1행 × 채널 컬럼 와이드 포맷) Excel 내보내기.
  * 검색·필터·정렬 적용 후 화면에 보이는 그대로 받기 위해 호출자가 정리된 데이터를 넘긴다.
  *
