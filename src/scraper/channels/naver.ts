@@ -17,13 +17,14 @@ type ScrapeResult = Omit<ChannelScrapeResult, 'stockStatus'>;
  */
 export async function scrapeNaver(
   url: string,
-  productName?: string,
+  // 상품명 검색 폴백(쇼핑 검색 API, 2026-07-31 종료)을 걷어낸 뒤에도 호출부 시그니처를 유지
+  _productName?: string,
   opts?: { collector?: CollectorKind }
 ): Promise<ChannelScrapeResult | null> {
   const result =
     opts?.collector === 'crawler'
       ? await scrapeNaverDirect(url)
-      : await scrapeNaverPrice(url, productName);
+      : await scrapeNaverPrice(url);
   // 카탈로그 최저가는 판매 중인 판매처가 있을 때만 노출된다 — 가격이 잡히면 판매중
   return result ? { ...result, stockStatus: 'in_stock' } : null;
 }
@@ -65,33 +66,14 @@ async function scrapeNaverDirect(url: string): Promise<ScrapeResult | null> {
   throw new Error(`네이버 차단으로 ${DIRECT_MAX_ATTEMPTS}회 시도 모두 실패`);
 }
 
-async function scrapeNaverPrice(
-  url: string,
-  productName?: string
-): Promise<ScrapeResult | null> {
-  const token = process.env.BRIGHTDATA_API_TOKEN;
-  const zone = process.env.BRIGHTDATA_ZONE;
-
-  if (token && zone) {
-    const result = await tryWebUnlocker(url);
-    if (result) return result;
-    console.warn('[naver] Web Unlocker HTML 수신 후 가격 파싱 실패 — API 폴백 시도');
-  } else {
-    console.warn('[naver] BRIGHTDATA_API_TOKEN / BRIGHTDATA_ZONE 미설정 — API 폴백 사용');
-  }
-
-  // 폴백: 네이버 쇼핑 검색 API
-  const clientId = process.env.NAVER_CLIENT_ID;
-  const clientSecret = process.env.NAVER_CLIENT_SECRET;
-  if (clientId && clientSecret && productName) {
-    const apiResult = await trySearchApi(productName, clientId, clientSecret);
-    if (apiResult) {
-      console.log('[naver] API 폴백 사용');
-      return apiResult;
-    }
-  }
-
-  throw new Error('네이버 수집 실패 — Web Unlocker와 API 폴백 모두 실패');
+/**
+ * 상품명 검색 폴백은 두지 않는다 — 검색 결과 최저가(items[0])는 다른 상품일 수 있어
+ * 틀린 가격을 조용히 저장하느니 실패로 남기는 편이 낫다 (쇼핑 검색 API도 2026-07-31 종료).
+ */
+async function scrapeNaverPrice(url: string): Promise<ScrapeResult | null> {
+  const result = await tryWebUnlocker(url);
+  if (result) return result;
+  throw new Error('네이버 수집 실패 — Web Unlocker 응답에서 가격을 찾지 못함');
 }
 
 /** URL에서 네이버 카탈로그 ID 추출 (예: /catalog/53668153183 → "53668153183") */
@@ -253,33 +235,4 @@ function parseFromJsonFallback(html: string): ScrapeResult | null {
   if (counts.size === 0) return { price, storeName: mallList[0].name };
   const top = [...counts].sort((a, b) => b[1] - a[1])[0];
   return { price, storeName: top[0] };
-}
-
-/** 네이버 쇼핑 검색 API 폴백 */
-async function trySearchApi(
-  productName: string,
-  clientId: string,
-  clientSecret: string
-): Promise<ScrapeResult | null> {
-  try {
-    const apiUrl = `https://openapi.naver.com/v1/search/shop.json?query=${encodeURIComponent(productName)}&display=5&sort=asc&exclude=used`;
-    const res = await fetch(apiUrl, {
-      headers: {
-        'X-Naver-Client-Id': clientId,
-        'X-Naver-Client-Secret': clientSecret,
-      },
-    });
-    if (!res.ok) return null;
-
-    const data = await res.json();
-    if (!data.items || data.items.length === 0) return null;
-
-    const item = data.items[0];
-    const price = parseInt(item.lprice, 10);
-    if (!price || price <= 0) return null;
-
-    return { price, storeName: item.mallName || null };
-  } catch {
-    return null;
-  }
 }

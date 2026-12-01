@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
-import { normalizeBrand } from '@/lib/brand-utils';
-import { getChannels } from '@/lib/channels';
-import { unknownChannelCodes } from '@/lib/channel-utils';
+import { resolveBrandId } from '@/lib/brands';
+import { getChannelsCovering } from '@/lib/channels';
+import { channelUrlErrors, unknownChannelCodes } from '@/lib/channel-utils';
 import { PRODUCT_SELECT, mapProduct, type ProductRowWithBrand } from '@/lib/product-row';
 import type { ChannelUrls, UpdateProductInput } from '@/types/database';
 
@@ -35,24 +35,6 @@ export async function GET(
   }
 }
 
-async function resolveBrandId(
-  supabase: ReturnType<typeof createServiceClient>,
-  brandName: string | null
-): Promise<string | null> {
-  if (!brandName) return null;
-  const key = normalizeBrand(brandName);
-  const { data: existing } = await supabase.from('brands').select('id, name');
-  const hit = (existing ?? []).find((b) => normalizeBrand(b.name as string) === key);
-  if (hit) return hit.id as string;
-  const { data: created, error } = await supabase
-    .from('brands')
-    .insert({ name: brandName })
-    .select('id')
-    .single();
-  if (error || !created) throw new Error(error?.message ?? '브랜드 생성 실패');
-  return created.id as string;
-}
-
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -70,11 +52,18 @@ export async function PUT(
 
     // 채널 URL은 부분 패치 — 보낸 채널만 바꾸고 나머지는 보존 (인라인 편집이 한 채널만 보낸다)
     if (body.channel_urls !== undefined) {
-      const channels = await getChannels(supabase);
+      const channels = await getChannelsCovering(supabase, Object.keys(body.channel_urls));
       const unknown = unknownChannelCodes(body.channel_urls, channels);
       if (unknown.length > 0) {
         return NextResponse.json(
           { error: `등록되지 않은 채널입니다: ${unknown.join(', ')}` },
+          { status: 400 }
+        );
+      }
+      const urlErrors = channelUrlErrors(body.channel_urls, channels);
+      if (urlErrors.length > 0) {
+        return NextResponse.json(
+          { error: `URL을 저장할 수 없습니다 — ${urlErrors.join(' / ')}` },
           { status: 400 }
         );
       }
@@ -102,9 +91,7 @@ export async function PUT(
     if (body.brand_id !== undefined) {
       updateData.brand_id = body.brand_id;
     } else if (body.brand_name !== undefined) {
-      updateData.brand_id = body.brand_name
-        ? await resolveBrandId(supabase, body.brand_name.trim())
-        : null;
+      updateData.brand_id = await resolveBrandId(supabase, { brand_name: body.brand_name });
     }
 
     const { data, error } = await supabase

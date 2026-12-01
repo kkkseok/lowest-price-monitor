@@ -10,7 +10,8 @@ import {
 } from '@/hooks/useUrlState';
 import DateRangePicker from '@/components/DateRangePicker';
 import BrandFilter from '@/components/BrandFilter';
-import { exportToExcel } from '@/lib/export';
+import { exportToExcel, sortExportRows } from '@/lib/export';
+import { chunkArray } from '@/lib/query-chunk';
 import { useToast } from '@/components/Toast';
 import {
   dateKeyKST,
@@ -18,7 +19,13 @@ import {
   monthsAgoKeyKST,
   startOfMonthKeyKST,
 } from '@/lib/date-utils';
-import type { ExportRequest, ExportRow, ProductIdsResponse } from '@/types/database';
+import {
+  EXPORT_IDS_PER_REQUEST,
+  EXPORT_PAGE_MAX,
+  type ExportRequest,
+  type ExportRow,
+  type ProductIdsResponse,
+} from '@/types/database';
 
 const STORAGE_KEY = 'export:lastSelectedIds';
 const LIST_PAGE_SIZE = 50;
@@ -26,6 +33,11 @@ const LIST_PAGE_SIZE = 50;
 const CHIP_DISPLAY_LIMIT = 50;
 /** 원본(raw) 모드 조회 가능 개월 수 — 서버(api/export)와 일치 */
 const RAW_RETENTION_MONTHS = 6;
+/**
+ * 한 번에 받는 총 행 상한 — 브라우저에서 xlsx를 만드는 메모리·시간 한계.
+ * 넘으면 받기 전에 기간·상품을 좁히라고 안내한다
+ */
+const EXPORT_MAX_ROWS = 300_000;
 
 type ActiveFilter = 'all' | 'active' | 'inactive';
 type ExportMode = 'raw' | 'daily';
@@ -86,6 +98,8 @@ export default function ExportPage() {
     };
   }, []);
   const [downloading, setDownloading] = useState(false);
+  // 페이지 단위로 받는 동안 받은 행 수 — 대량 다운로드가 멈춘 것처럼 보이지 않게
+  const [downloadedRows, setDownloadedRows] = useState<number | null>(null);
   const [bulkSelecting, setBulkSelecting] = useState(false);
   // 예전에는 "선택 0개 = 전체"라는 숨은 규칙이라 체크를 다 풀면 오히려 전부 받아졌다 — 범위를 명시한다
   const [scope, setScope] = useState<'all' | 'pick'>('all');
@@ -133,15 +147,11 @@ export default function ExportPage() {
     includeFacets: true,
   });
 
-  // 예상 행 수 — 필터 변경 후 디바운스로 count_only 호출
-  const [estCount, setEstCount] = useState<number | null>(null);
-  const [estLoading, setEstLoading] = useState(false);
-  // 예상 행 수 조회 실패를 "-"(값 없음)와 구분 — 실패를 빈 값처럼 보이게 하지 않는다
-  const [estFailed, setEstFailed] = useState(false);
-
-  // localStorage에서 마지막 선택 복원
+  // localStorage에서 마지막 선택 복원 — 서버 렌더에는 localStorage가 없어 초기값으로 읽으면
+  // hydration이 어긋난다. 마운트 후 1회 외부 저장소와 맞추는 것이라 effect 안 setState가 맞다
   useEffect(() => {
     const saved = loadSavedSelection();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected(saved);
     if (saved.size > 0) setScope('pick');
     setHydrated(true);
@@ -246,63 +256,109 @@ export default function ExportPage() {
     ...(selectAll ? {} : { product_ids: Array.from(selected.keys()) }),
   });
 
-  // 필터 변경 시 디바운스 (500ms) 후 예상 행 수 조회
+  // 예상 행 수 — 필터 변경 후 디바운스로 count_only 호출.
+  // 결과를 요청 객체와 함께 저장해 "지금 조건의 결과인지"로 로딩·표시를 파생한다 —
+  // 조건이 바뀌면 옛 결과는 자동으로 무효가 되고, effect 안에서 상태를 초기화할 필요가 없다
+  const estEnabled = hydrated && !rawTooOld && !(scope === 'pick' && selected.size === 0);
+  const estRequest = useMemo<ExportRequest>(
+    () => ({
+      start_date: startDate,
+      end_date: endDate,
+      mode,
+      count_only: true,
+      ...(selectAll ? {} : { product_ids: Array.from(selected.keys()) }),
+    }),
+    [startDate, endDate, mode, selectAll, selected]
+  );
+  const [est, setEst] = useState<{ req: ExportRequest; count: number | null; failed: boolean } | null>(
+    null
+  );
+  const estCurrent = est && est.req === estRequest ? est : null;
+  const estLoading = estEnabled && !estCurrent;
+  const estCount = estEnabled ? (estCurrent?.count ?? null) : null;
+  // 예상 행 수 조회 실패를 "-"(값 없음)와 구분 — 실패를 빈 값처럼 보이게 하지 않는다
+  const estFailed = estEnabled && !!estCurrent?.failed;
+
   useEffect(() => {
-    if (!hydrated) return;
-    if (rawTooOld || (scope === 'pick' && selected.size === 0)) {
-      setEstCount(null);
-      setEstLoading(false);
-      return;
-    }
-    setEstCount(null);
-    setEstFailed(false);
-    setEstLoading(true);
+    if (!estEnabled) return;
+    // clearTimeout은 이미 출발한 요청을 못 멈춘다 — 늦게 온 옛 응답이 새 예상치를 덮지 않게
+    // 정리 시 요청을 끊고 결과도 버린다
+    let active = true;
+    const controller = new AbortController();
     const handle = window.setTimeout(async () => {
+      let result: { count: number | null; failed: boolean };
       try {
         const res = await fetch('/api/export', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildRequest(true)),
+          body: JSON.stringify(estRequest),
+          signal: controller.signal,
         });
-        if (!res.ok) {
-          setEstCount(null);
-          setEstFailed(true);
-          return;
+        if (res.ok) {
+          const body = (await res.json()) as { rawCount: number };
+          result = { count: body.rawCount ?? 0, failed: false };
+        } else {
+          result = { count: null, failed: true };
         }
-        const body = (await res.json()) as { rawCount: number };
-        setEstCount(body.rawCount ?? 0);
       } catch {
-        setEstCount(null);
-        setEstFailed(true);
-      } finally {
-        setEstLoading(false);
+        result = { count: null, failed: true };
       }
+      if (active) setEst({ req: estRequest, ...result });
     }, 500);
     return () => {
+      active = false;
+      controller.abort();
       window.clearTimeout(handle);
-      setEstLoading(false);
     };
-    // buildRequest는 아래 상태들의 순수 함수
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, startDate, endDate, mode, selectAll, selected, rawTooOld, scope]);
+  }, [estEnabled, estRequest]);
 
-  const fetchData = async (): Promise<ExportRow[]> => {
-    const res = await fetch('/api/export', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildRequest(false)),
-    });
-    if (!res.ok) {
-      const body = await res.json();
-      throw new Error(body.error || 'Export 데이터 조회 실패');
+  /**
+   * 응답 한도(4.5MB) 때문에 API는 페이지로만 내려준다. 선택 상품은 요청당 상한 개수로 묶고,
+   * 묶음마다 마지막 페이지(limit보다 짧은 응답)까지 이어 받는다.
+   */
+  const fetchData = async (onProgress: (rows: number) => void): Promise<ExportRow[]> => {
+    const base = buildRequest(false);
+    const groups: Array<string[] | undefined> = base.product_ids
+      ? chunkArray([...base.product_ids].sort(), EXPORT_IDS_PER_REQUEST)
+      : [undefined];
+    const acc: ExportRow[] = [];
+    for (const ids of groups) {
+      for (let offset = 0; ; offset += EXPORT_PAGE_MAX) {
+        const req: ExportRequest = { ...base, product_ids: ids, offset, limit: EXPORT_PAGE_MAX };
+        const res = await fetch('/api/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(req),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || `Export 데이터 조회 실패 (HTTP ${res.status})`);
+        }
+        const page = (await res.json()) as ExportRow[];
+        acc.push(...page);
+        onProgress(acc.length);
+        if (acc.length > EXPORT_MAX_ROWS) {
+          throw new Error(
+            `${EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘어 중단했습니다. 기간이나 상품을 좁혀주세요`
+          );
+        }
+        if (page.length < EXPORT_PAGE_MAX) break;
+      }
     }
-    return res.json();
+    return sortExportRows(acc);
   };
 
   const runDownload = async () => {
+    if (estCount !== null && estCount > EXPORT_MAX_ROWS) {
+      toast.error(
+        `예상 ${estCount.toLocaleString('ko-KR')}행으로 한 번에 받을 수 있는 ${EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘습니다. 기간이나 상품을 좁히거나 일별 요약을 사용하세요.`
+      );
+      return;
+    }
     setDownloading(true);
+    setDownloadedRows(0);
     try {
-      const data = await fetchData();
+      const data = await fetchData(setDownloadedRows);
       if (data.length === 0) {
         toast.show('해당 기간에 데이터가 없습니다.', 'info');
         return;
@@ -316,6 +372,7 @@ export default function ExportPage() {
       );
     } finally {
       setDownloading(false);
+      setDownloadedRows(null);
     }
   };
 
@@ -660,7 +717,11 @@ export default function ExportPage() {
                 ) : (
                   <>
                     <strong className="tabular-nums">{estCount.toLocaleString('ko-KR')}</strong>행
-                    {estCount > 50000 && (
+                    {estCount > EXPORT_MAX_ROWS ? (
+                      <span className="ml-2 text-red-700 text-xs">
+                        <span aria-hidden="true">⚠ </span>상한 {EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행 초과 — 기간이나 상품을 좁혀주세요
+                      </span>
+                    ) : estCount > 50000 && (
                       <span className="ml-2 text-amber-700 text-xs">
                         <span aria-hidden="true">⚠ </span>행이 많아 Excel 열기가 느릴 수 있습니다
                       </span>
@@ -676,7 +737,11 @@ export default function ExportPage() {
             disabled={downloading || noSelection || rawTooOld || estCount === 0}
             className="shrink-0 px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
           >
-            {downloading ? '처리 중…' : 'Excel 다운로드'}
+            {downloading
+              ? downloadedRows
+                ? `받는 중… ${downloadedRows.toLocaleString('ko-KR')}행`
+                : '처리 중…'
+              : 'Excel 다운로드'}
           </button>
         </div>
       </div>

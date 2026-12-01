@@ -55,7 +55,7 @@ export default function BrightDataPage() {
   const [balance, setBalance] = useState<BalanceResponse | null>(null);
   const [balanceError, setBalanceError] = useState<string | null>(null);
   const [balanceErrorMeta, setBalanceErrorMeta] = useState<BalanceErrorResponse | null>(null);
-  const [balanceLoading, setBalanceLoading] = useState(false);
+  const [balanceLoading, setBalanceLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
   const projected = usage?.projected ?? null;
@@ -83,10 +83,15 @@ export default function BrightDataPage() {
     return balance.balance / officialMonthlyCostUsd;
   }, [balance, officialMonthlyCostUsd]);
 
-  const loadBalance = async () => {
+  // 마운트 조회는 effect 안에서 동기 setState를 하지 않도록 로딩 표시를 초기 state로 대신한다
+  const loadBalance = () => {
     setBalanceLoading(true);
     setBalanceError(null);
     setBalanceErrorMeta(null);
+    return fetchBalance();
+  };
+
+  const fetchBalance = async () => {
     try {
       const res = await fetch('/api/brightdata/balance', { cache: 'no-store' });
       const body = await res.json();
@@ -108,7 +113,7 @@ export default function BrightDataPage() {
 
   // 잔액은 usage/sync를 담당하는 useBrightdataUsage와 별개로 마운트 시 1회 조회
   useEffect(() => {
-    loadBalance();
+    fetchBalance();
   }, []);
 
   const runSync = async () => {

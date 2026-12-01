@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useProductList } from '@/hooks/useProductList';
+import { useBrands } from '@/hooks/useBrands';
 import {
   useUrlState,
   stringCodec,
@@ -20,7 +21,6 @@ import { ProductRowSkeleton } from '@/components/Skeleton';
 import { useToast } from '@/components/Toast';
 import type {
   Product,
-  Brand,
   ChannelInfo,
   CreateProductInput,
   ProductIdsResponse,
@@ -33,7 +33,7 @@ import { useChannels } from '@/hooks/useChannels';
 import { channelColor, visibleChannels } from '@/lib/channel-utils';
 import { dateKeyKST } from '@/lib/date-utils';
 
-// xlsx-js-style을 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
+// SheetJS를 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
 // open=true가 될 때까지 코드 다운로드를 미룬다.
 const CsvImportModal = dynamic(() => import('@/components/CsvImportModal'), {
   ssr: false,
@@ -86,24 +86,30 @@ export default function ManageProductsPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  // 필터가 바뀌면 1페이지로 리셋 — 기존 페이지 번호를 유지하면 빈 페이지가 보인다
+  // 필터가 바뀌면 1페이지로 리셋 — 기존 페이지 번호를 유지하면 빈 페이지가 보인다.
+  // 선택도 함께 비운다: "필터 결과 모두 선택" 뒤 검색으로 범위를 좁혀도 선택은 그대로라
+  // 화면엔 12개만 보이는데 삭제하면 이전 필터의 수천 개가 이력째 지워진다. (페이지 이동은 유지)
   const setSearch = (next: string | ((prev: string) => string)) => {
     setSearchRaw(next);
     setPage(1);
+    setSelected(new Set());
   };
   const setStatusFilter = (next: StatusFilter) => {
     setStatusFilterRaw(next);
     setPage(1);
+    setSelected(new Set());
   };
   const setOpsPreset = (next: OpsPreset) => {
     setOpsPresetRaw(next);
     setPage(1);
+    setSelected(new Set());
   };
   const setBrandSelection = (
     next: Set<string> | ((prev: Set<string>) => Set<string>)
   ) => {
     setBrandSelectionRaw(next);
     setPage(1);
+    setSelected(new Set());
   };
 
   const brandIdsArr = useMemo(() => [...brandSelection].sort(), [brandSelection]);
@@ -119,20 +125,7 @@ export default function ManageProductsPage() {
     includeFacets: true,
   });
 
-  // 브랜드 이름 매핑 (필터 칩 라벨·BrandFilter 목록) — 목록이 페이지 단위라 별도 조회
-  const [brands, setBrands] = useState<Brand[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/brands')
-      .then((r) => r.json())
-      .then((data) => {
-        if (!cancelled && Array.isArray(data)) setBrands(data as Brand[]);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const brands = useBrands();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -158,31 +151,31 @@ export default function ManageProductsPage() {
   }, [actionMenu]);
 
   // 상품 상세 → '상품 관리' 진입 시 해당 상품만 보여주는 포커스 모드 (단건 조회)
-  const [focusedProduct, setFocusedProduct] = useState<Product | null>(null);
-  const [focusLoading, setFocusLoading] = useState(false);
   const [focusVersion, setFocusVersion] = useState(0);
+  // 결과에 요청 키를 붙여 두고 로딩·표시 여부는 렌더에서 계산 — effect 안의 동기 setState를 피한다
+  const [focusResult, setFocusResult] = useState<{
+    id: string;
+    version: number;
+    product: Product | null;
+  } | null>(null);
   useEffect(() => {
-    if (!focusId) {
-      setFocusedProduct(null);
-      return;
-    }
+    if (!focusId) return;
     let cancelled = false;
-    setFocusLoading(true);
+    const done = (product: Product | null) => {
+      if (!cancelled) setFocusResult({ id: focusId, version: focusVersion, product });
+    };
     fetch(`/api/products/${focusId}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled) setFocusedProduct((data as Product | null) ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setFocusedProduct(null);
-      })
-      .finally(() => {
-        if (!cancelled) setFocusLoading(false);
-      });
+      .then((data) => done((data as Product | null) ?? null))
+      .catch(() => done(null));
     return () => {
       cancelled = true;
     };
   }, [focusId, focusVersion]);
+  // 뮤테이션 후 재조회 중에는 이전 단건을 그대로 보여 깜빡임을 막는다
+  const focusedProduct = focusResult?.id === focusId ? focusResult.product : null;
+  const focusLoading =
+    !!focusId && (focusResult?.id !== focusId || focusResult.version !== focusVersion);
 
   // 뮤테이션 후 목록 + (포커스 모드면) 단건도 함께 갱신
   const refetchAll = () => {
@@ -542,6 +535,7 @@ export default function ManageProductsPage() {
           />
         </div>
         <BrandFilter
+          brands={brands}
           selected={brandSelection}
           onChange={setBrandSelection}
           counts={brandCounts.byId}

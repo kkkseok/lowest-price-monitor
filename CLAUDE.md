@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 <!--
 이 파일은 점진적으로 개선됩니다.
 클로드가 실수하거나 의도와 다른 결과를 낼 때마다,
@@ -8,9 +12,9 @@
 # 최저가 모니터링 시스템
 
 ## 개요
-- 쿠팡·네이버·다나와 3개 채널의 상품 가격을 자동 수집·대시보드로 모니터링
+- 쿠팡(기준)과 네이버·업로드로 추가된 채널의 가격을 자동 수집해, 쿠팡 대비 차액을 대시보드로 모니터링. 다나와는 수집·화면 제외(이력 보존)
 - Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4
-- Supabase (DB) / GitHub Actions (수집 크론) / Bright Data Web Unlocker (차단 우회)
+- Supabase (DB) / GitHub Actions (수집·유지보수 크론) / Bright Data Web Unlocker (차단 우회) / Vercel (`vercel.json` 리전 `sin1` — Supabase와 같은 싱가포르)
 - 상세 아키텍처는 `README.md` 참조 — 여기에 중복 기술하지 말 것
 
 ## ⚠ Next.js 16 주의
@@ -22,26 +26,39 @@
 - 빌드: `npm run build`
 - 린트: `npm run lint`
 - 타입체크: `npx tsc --noEmit`
-- 로컬 수집 (1회): `npm run collect` — `.env.local` 자동 로드
+- 로컬 수집 (1회): `npm run collect` — `.env.local` 자동 로드. 수집 대상 채널 전부
+- 크롤러 채널만 로컬 수집: `npm run crawler:setup`(최초 1회, Python venv) → `npm run collect:crawler` (국내 IP 필요 → Actions에서 못 돌림). 네이버 시험만: `npm run diagnose:naver-crawler`
+- 상품 하나만 수집: `COLLECT_PRODUCT_ID=<uuid> npm run collect`
 - CI 수집: `npm run collect:ci` — 환경변수는 외부에서 주입
-- 크롤러 채널 로컬 수집: `npm run crawler:setup`(최초 1회, Python venv) → `npm run collect:crawler`. 네이버 시험만: `npm run diagnose:naver-crawler`
-- 테스트: **없음** (유닛 테스트 프레임워크 미도입)
+- 유지보수 (price_daily 35일 재계산 + 보존 정책 purge): `npm run maintenance`
+- Bright Data 사용량·과금 점검: `npm run usage-report`, `npm run diagnose-billing`
+- 테스트: `npm test` — node:test를 tsx로 실행 (새 의존성 없음). 파일은 `src/**/*.test.ts`, 순수 함수 위주(DB·네트워크 호출 없음)
 
 ## 디렉터리 구조
 - `src/app/` — Next.js App Router (페이지 + API 라우트)
-  - `api/products`, `api/prices`, `api/collect/health`, `api/export`, `api/brightdata`, `api/errors`
-  - `products/[id]` 상세, `products/manage` 상품 관리, `export` 엑셀
-- `src/components/` — React 컴포넌트 (PriceCardList, PriceTable, PriceChart 등)
+  - 페이지: `/` 대시보드, `products/[id]` 상세, `products/manage` 상품 관리, `export`, `errors`, `brightdata` 사용량
+  - API: `dashboard`(메인 화면 통합), `products`(CRUD·bulk·`[id]/current`), `channels`, `brands`, `prices`, `collect/health`, `export`, `errors`, `brightdata`
+- `src/components/` — React 컴포넌트 (대시보드는 `ComparisonTable`/`ComparisonCardList`)
+- `src/hooks/` — 클라이언트 데이터 훅 (`useDashboard`, `useChannels`, `useUrlState` 등)
 - `src/scraper/` — 수집 로직
-  - `channels/{coupang,naver,danawa}.ts` — 채널별 파서
-  - `brightdata.ts` — Web Unlocker 호출 + 사용량 카운트
+  - `channels/{coupang,naver,danawa}.ts` — 전용 파서, `generic.ts` — 그 외 채널 공통 추출(JSON-LD/메타 태그)
+  - `brightdata.ts` — Web Unlocker 호출 + 사용량 버퍼 + 채널별 circuit breaker
   - `crawler/` — 크롤러 채널 공용: Scrapling Python 워커 클라이언트(`scripts/crawler/fetch_worker.py`), 사이트별 요청 예산(배치·휴식·차단 시 중단)
-  - `index.ts` — 3채널 병렬 수집 오케스트레이터
-- `src/lib/` — `supabase.ts` (클라이언트), `price-utils.ts`, `export.ts`
+  - `index.ts` — `collectAll`: 레지스트리 기반 채널 병렬 수집, 이상치 재수집, bulk insert
+- `src/lib/` — 서버·공용 유틸 (아래 "아키텍처 핵심" 참조)
 - `src/types/database.ts` — DB/API 공용 타입 (단일 소스)
-- `scripts/collect.ts` — CLI/CI 수집 엔트리
-- `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션
-- `.github/workflows/collect-prices.yml` — cron + workflow_dispatch
+- `scripts/` — `collect.ts`(수집 엔트리), `prepare-collect.ts`(샤드·예산 가드), `maintenance.ts`, 진단 스크립트들
+- `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션 (001~022)
+- `.github/workflows/` — `collect-prices.yml`(08:00 KST cron + dispatch), `maintenance.yml`(05:00 KST)
+
+## 아키텍처 핵심 (여러 파일을 읽어야 보이는 것)
+- **수집 파이프라인**: `collect-prices.yml`의 `prepare` job(`scripts/prepare-collect.ts`)이 `collect_requests` row 확보 + 샤드 수 산정(최대 8) + 월 예산 가드 → `collect` job이 matrix 샤드마다 `scripts/collect.ts` → `collectAll()`. 샤드 진행률은 016의 원자적 RPC로 갱신. 수집 후 `price_daily` 요약을 갱신
+- **collector 분리**: Actions는 `COLLECT_COLLECTOR=brightdata`(쿠팡)만. `crawler` 채널은 로컬 PC 스케줄 작업(`scripts/register-local-collect-task.ps1`)으로
+- **현재가 계산 단일화**: 대시보드(`api/dashboard`)와 상품 상세(`api/products/[id]/current`)는 둘 다 `lib/current-prices`를 쓴다. 한쪽만 고치지 말 것
+- **대시보드는 서버 집계**: 5,000상품 규모라 검색·필터·정렬·카운트를 `api/dashboard`에서 하고 페이지 슬라이스만 내린다. 응답에 `channels`를 실어 화면이 따로 묻지 않음. `Server-Timing` 헤더로 단계별 소요 확인 가능
+- **Supabase 쿼리 한도**: 큰 `.in()` 목록은 URL 길이 초과(400), 결과는 max-rows 1000에서 잘린다 → `lib/query-chunk`의 `selectByIdChunks`/`selectAllRange`를 쓸 것. `refresh_price_daily` RPC는 statement timeout 때문에 `lib/price-daily`의 청크 헬퍼로만 호출
+- **날짜는 KST**: 날짜 키·하루 경계는 `lib/date-utils`(`dateKeyKST`, `daysAgoKeyKST`, `startOfDayKstISO`)로. `new Date().toISOString().split('T')[0]`는 UTC 날짜라 KST 00~09시에 하루 어긋난다
+- **채널 레지스트리 캐시**: `lib/channels.getChannels()`는 30초 메모리 캐시. 레지스트리를 바꾼 직후 같은 프로세스에서 읽으면 `{ fresh: true }`
 
 ## 도메인 용어
 - **Channel**: 수집 채널 코드(`string`). `channels` 테이블(레지스트리, 022)이 단일 소스 — 표시명·순서·비교 기준(`is_baseline`=쿠팡)·노출·수집 방식(`collector`). 채널 목록을 코드에 하드코딩하지 말 것 (서버 `getChannels()`, 클라이언트 `useChannels()` / 대시보드 응답의 `channels`)
@@ -51,7 +68,7 @@
 - **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다
 - **price_logs**: 모든 수집 이력 (히스토리). 차트·Export의 원천 데이터
 - **collect_requests**: 수집 실행 기록 — 크론 샤드의 진행률(`progress_done/total`)·결과. 화면에서 수집을 시작하는 기능(즉시 수집)은 2026-11-30 제거 — 다시 만들지 말 것 (외부 호출로 과금·차단 유발)
-- **scrape_errors**: 채널별 수집 실패 로그. 연속 3회 이상 실패 시 대시보드 경고(`FailureWarning`)
+- **scrape_errors**: 채널별 수집 실패 로그. `/errors` 화면이 상품×채널로 묶어 연속 실패 수를 보여 준다
 - **brightdata_usage**: Web Unlocker 호출 카운트 — 로컬 카운트 + 공식 통계 동기화
 - **ChannelPrice vs PriceLog**: `ChannelPrice`는 대시보드 표시용 계산 결과 (전일 대비 change 포함), `PriceLog`는 DB row. 혼동 금지
 - **Web Unlocker**: Bright Data의 차단 우회 HTTP 프록시. `collector='brightdata'` 채널(쿠팡)만 경유한다. `crawler` 채널은 자체 수집이며 국내 IP가 필요해 로컬에서 `COLLECT_COLLECTOR=crawler`로 실행
@@ -106,3 +123,5 @@
 ## 변경 이력
 - `2026-04-14`: 초기 작성. 솔로 프로젝트 기준이므로 팀 PR 공유 섹션은 생략
 - `2026-11-30`: 채널 레지스트리·쿠팡 기준 비교·판매 상태 반영 (022). 다나와는 수집·화면 제외
+- `2026-11-30`: /init 갱신 — 명령어·디렉터리 구조를 현재 코드에 맞춤, "아키텍처 핵심" 섹션 추가
+- `2026-12-01`: `npm test`(node:test + tsx) 도입 — deriveStatus·query-chunk 페이지 헬퍼 테스트

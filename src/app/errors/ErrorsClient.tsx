@@ -95,10 +95,12 @@ export default function ErrorsPage() {
     'all',
     CHANNEL_FILTER_CODEC
   );
+  // 렌더마다 Date.now()를 부르면 순수성 규칙 위반 — 화면을 연 시점 기준이면 충분하다
+  const [openedAt] = useState(() => Date.now());
   const noRecentAttempt =
     !!health &&
     (!health.last_attempt_at ||
-      Date.now() - Date.parse(health.last_attempt_at) > ERROR_WINDOW_DAYS * 86_400_000);
+      openedAt - Date.parse(health.last_attempt_at) > ERROR_WINDOW_DAYS * 86_400_000);
 
   const [causeFilter, setCauseFilter] = useUrlState<ErrorCause | 'all'>(
     'cause',

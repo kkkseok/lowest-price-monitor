@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "collect": "tsx --env-file=.env.local scripts/collect.ts",
     "collect:ci": "tsx scripts/collect.ts",
     "collect:crawler": "tsx --env-file=.env.local scripts/collect.ts --collector=crawler",
@@ -19,12 +20,11 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.101.1",
-    "next": "16.2.2",
+    "next": "^16.4.6",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "recharts": "^3.8.1",
-    "xlsx": "^0.18.5",
-    "xlsx-js-style": "^1.2.0"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -32,7 +32,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.2",
+    "eslint-config-next": "^16.4.6",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
     "typescript": "^5"

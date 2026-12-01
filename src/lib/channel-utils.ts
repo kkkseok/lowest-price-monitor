@@ -1,4 +1,5 @@
 import type { Channel, ChannelInfo, ChannelUrls, ChannelUrlsInput } from '@/types/database';
+import { validateUrl } from '@/lib/url-rules';
 
 /** 레지스트리 정렬 — sort_order, 같으면 이름 */
 export function sortChannels(channels: ChannelInfo[]): ChannelInfo[] {
@@ -146,6 +147,28 @@ export function cleanChannelUrls(input: ChannelUrlsInput | undefined): ChannelUr
     if (v) out[code] = v;
   }
   return out;
+}
+
+/**
+ * 저장 전 URL 검증 — 차단 사유가 있는 항목만 "채널명: 사유"로 돌려준다.
+ * 빈 값·null은 "URL 제거"라서 검사하지 않는다.
+ */
+export function channelUrlErrors(
+  input: ChannelUrlsInput | undefined,
+  channels: ChannelInfo[]
+): string[] {
+  const errors: string[] = [];
+  for (const [code, url] of Object.entries(input ?? {})) {
+    if (url !== null && typeof url !== 'string') {
+      errors.push(`${channelName(channels, code)}: URL은 문자열이어야 합니다.`);
+      continue;
+    }
+    const v = url?.trim();
+    if (!v) continue;
+    const check = validateUrl(code, v);
+    if (!check.ok) errors.push(`${channelName(channels, code)}: ${check.error}`);
+  }
+  return errors;
 }
 
 /** 레지스트리에 없는 채널 코드 — 저장 전에 막아야 아무 화면에도 안 보이는 URL이 쌓이지 않는다 */

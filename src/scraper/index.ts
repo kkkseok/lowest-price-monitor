@@ -30,6 +30,7 @@ import {
 } from './crawler/request-budget';
 import { shutdownScraplingWorker } from './crawler/scrapling-worker';
 import type { ScrapeResult } from './types';
+import { decideTier, TIER_LOOKBACK_DAYS, type Tier, type TierStat } from './tier';
 
 /**
  * hints: 채널별 선택적 수집 파라미터.
@@ -88,6 +89,11 @@ const FAILURE_BACKOFF_THRESHOLD = 3;
 const FAILURE_BACKOFF_LOOKBACK_DAYS = 30;
 const FAILURE_BACKOFF_MAX_DAYS = 3;
 /**
+ * 그룹당 조회할 최근 실패 수. backoffDays는 THRESHOLD + MAX_DAYS − 1(=5)회에서 상한에 닿으므로
+ * 그 이상은 세도 결과가 같다 — 행 수만 늘린다.
+ */
+const FAILURE_BACKOFF_COUNT_CAP = FAILURE_BACKOFF_THRESHOLD + FAILURE_BACKOFF_MAX_DAYS - 1;
+/**
  * zone 장애 창(전 채널 200+빈 본문) 판정 파라미터 — 시간 버킷 내 최소 호출 수 / 빈 응답 비율.
  * 이 창의 실패는 상품·URL 문제가 아니므로 백오프 카운트에서 제외한다 (2026-07-11~13 실측:
  * 장애 시간대 빈 응답 비율 99%+, 정상 시간대 최대 ~61% — 쿠팡 상시 빈 응답이 섞여도 못 미침).
@@ -96,25 +102,8 @@ const OUTAGE_MIN_CALLS = 20;
 const OUTAGE_ZERO_SHARE = 0.9;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** 이 기간(일) 내 정상 가격이 전혀 변하지 않았으면 "무변동"으로 보고 저빈도 수집으로 전환한다. */
-const STABLE_WINDOW_DAYS = 14;
-/** 무변동으로 판정된 (상품×채널)을 이 주기(일)마다 1회만 수집한다. */
-const LOW_FREQ_INTERVAL_DAYS = 3;
-/** 무변동 판정에 필요한 이력 조회 기간. STABLE_WINDOW_DAYS + 여유. */
-const DIFF_HISTORY_LOOKBACK_DAYS = 15;
-// --- 3단계 저빈도 등급제 (collection_tier_stats RPC 기반) ---
-// 마지막 가격 변동으로부터의 경과(안정 기간)에 따라 수집 주기를 차등한다.
-// RPC 미적용/실패 환경에서는 위의 기존 단일 등급(14일 무변동/3일 주기)으로 폴백.
-/** 안정 기간이 이 미만이면 HOT — 매일 수집 */
-const HOT_WINDOW_DAYS = 7;
-/** 안정 기간이 이 이상이면 COLD — 주 1회 수집. HOT~COLD 사이는 WARM */
-const COLD_WINDOW_DAYS = 30;
-const WARM_INTERVAL_DAYS = 2;
-const COLD_INTERVAL_DAYS = 7;
-/** cron 지터로 수집 시각이 흔들려도 주기가 밀리지 않도록 하는 마진(일) */
-const INTERVAL_MARGIN_DAYS = 0.5;
-/** 등급 판정 이력 조회 기간 = COLD 판정 창(30일) + COLD 주기(7일) 마진 */
-const TIER_LOOKBACK_DAYS = 37;
+/** 이상치 baseline(dominantPrice)을 잡는 정상 가격 조회 기간(일) */
+const BASELINE_LOOKBACK_DAYS = 7;
 
 interface FailureBackoff {
   consecutiveFailures: number;
@@ -187,130 +176,34 @@ function backoffDays(consecutiveFailures: number): number {
   );
 }
 
-/**
- * 크론 전역 수집에서, 최근 STABLE_WINDOW_DAYS 내 정상 가격이 전혀 변하지 않은
- * (상품×채널)은 LOW_FREQ_INTERVAL_DAYS 주기로만 수집한다.
- * 판정 근거(이력)가 부족하면 매일 수집(false)으로 폴백 — 절감보다 신선도 우선.
- */
-function shouldSkipByLowFreq(
-  history: { prices: number[]; times: number[] } | undefined,
-  now: number
-): boolean {
-  if (!history) return false;
-
-  const cutoff = now - STABLE_WINDOW_DAYS * DAY_MS;
-  const windowPrices: number[] = [];
-  for (let i = 0; i < history.times.length; i++) {
-    if (history.times[i] >= cutoff) windowPrices.push(history.prices[i]);
-  }
-  // 판정 근거가 1개 이하면 "무변동"이라 단정할 수 없다 → 수집
-  if (windowPrices.length < 2) return false;
-
-  let min = windowPrices[0];
-  let max = windowPrices[0];
-  for (const p of windowPrices) {
-    if (p < min) min = p;
-    if (p > max) max = p;
-  }
-  // 창 안에서 가격이 한 번이라도 달라졌으면 신선도 우선 → 매일 수집
-  if (min !== max) return false;
-
-  // cron 지터로 수집 시각이 앞뒤로 흔들려도 주기가 밀리지 않도록 0.5일 마진
-  const lastCollectedAt = Math.max(...history.times);
-  const daysSinceLast = (now - lastCollectedAt) / DAY_MS;
-  return daysSinceLast < LOW_FREQ_INTERVAL_DAYS - 0.5;
-}
-
-type Tier = 'hot' | 'warm' | 'cold';
-
-/** collection_tier_stats RPC의 (상품×채널) 1행 */
-interface TierStat {
-  product_id: string;
-  channel: Channel;
-  last_collected_at: string | null;
-  last_change_at: string | null;
-  first_normal_at: string | null;
-  normal_samples: number;
-}
-
-interface TierDecision {
-  skip: boolean;
-  tier: Tier;
-  daysSinceLast?: number;
-}
-
-/**
- * 3단계 등급 판정.
- * 안정 기간 = now − (마지막 가격 변동 시각 ?? 첫 정상 수집 시각).
- *   < 7일  → HOT: 매일 수집
- *   7~30일 → WARM: 2일 1회
- *   ≥ 30일 → COLD: 주 1회
- * 판정 근거가 부족하면(HOT 폴백) 절감보다 신선도 우선.
- * COLD 상품도 주기 수집에서 변동이 잡히면 last_change_at이 갱신돼 다음 실행에서 즉시 HOT 승격.
- *
- * intervalScale: 예산 soft cap 초과 시 주기를 일괄 늘리는 배수 (기본 1).
- */
-export function decideTier(
-  stat: TierStat | undefined,
-  nowMs: number,
-  intervalScale: number = 1
-): TierDecision {
-  if (!stat || stat.normal_samples < 2) return { skip: false, tier: 'hot' };
-
-  const anchorIso = stat.last_change_at ?? stat.first_normal_at;
-  if (!anchorIso) return { skip: false, tier: 'hot' };
-  const anchorMs = Date.parse(anchorIso);
-  if (!Number.isFinite(anchorMs)) return { skip: false, tier: 'hot' };
-
-  const stabilityDays = (nowMs - anchorMs) / DAY_MS;
-  let tier: Tier;
-  let intervalDays: number;
-  if (stabilityDays < HOT_WINDOW_DAYS) {
-    tier = 'hot';
-    intervalDays = 1;
-  } else if (stabilityDays < COLD_WINDOW_DAYS) {
-    tier = 'warm';
-    intervalDays = WARM_INTERVAL_DAYS;
-  } else {
-    tier = 'cold';
-    intervalDays = COLD_INTERVAL_DAYS;
-  }
-  intervalDays *= intervalScale;
-  // 스케일 1의 HOT은 매일 = 게이트 없음
-  if (intervalDays <= 1) return { skip: false, tier };
-
-  const lastMs = stat.last_collected_at ? Date.parse(stat.last_collected_at) : NaN;
-  if (!Number.isFinite(lastMs)) return { skip: false, tier };
-  const daysSinceLast = (nowMs - lastMs) / DAY_MS;
-  return {
-    skip: daysSinceLast < intervalDays - INTERVAL_MARGIN_DAYS,
-    tier,
-    daysSinceLast,
-  };
-}
-
 async function getRecentFailureRows(
   supabase: ReturnType<typeof createServiceClient>,
   productIds: string[],
   sinceIso: string
 ): Promise<Array<{ product_id: string; channel: Channel; created_at: string }>> {
-  const { data, error } = await supabase.rpc('recent_failures_per_channel', {
-    p_since: sinceIso,
-    p_product_ids: productIds,
-    p_per_group: 10,
-  });
-
-  if (!error) {
-    return (data ?? []) as Array<{
-      product_id: string;
-      channel: Channel;
-      created_at: string;
-    }>;
+  // RPC 결과도 PostgREST 행 상한(1,000)에서 잘린다 — 잘리면 뒤쪽 상품이 백오프에 못 들어가
+  // 매일 재시도(과금)된다. 결정적 정렬로 페이지를 이어 받는다.
+  try {
+    return await selectAllRange<{ product_id: string; channel: Channel; created_at: string }>(
+      (from, to) =>
+        supabase
+          .rpc('recent_failures_per_channel', {
+            p_since: sinceIso,
+            p_product_ids: productIds,
+            p_per_group: FAILURE_BACKOFF_COUNT_CAP,
+          })
+          .order('product_id', { ascending: true })
+          .order('channel', { ascending: true })
+          .order('created_at', { ascending: false })
+          .range(from, to)
+    );
+  } catch (e) {
+    console.warn(
+      `[collectAll] recent_failures_per_channel RPC 실패 — fallback 조회 사용: ${
+        e instanceof Error ? e.message : String(e)
+      }`
+    );
   }
-
-  console.warn(
-    `[collectAll] recent_failures_per_channel RPC 실패 — fallback 조회 사용: ${error.message}`
-  );
 
   return selectByIdChunks<{ product_id: string; channel: Channel; created_at: string }>(
     productIds,
@@ -446,6 +339,25 @@ interface CollectSummary {
   /** soft deadline에 걸려 처리하지 못하고 남긴 상품 수 (0이면 정상 완주) */
   unprocessed: number;
   deadlineHit: boolean;
+  /** 가격을 1건 이상 저장한 상품 — 호출측이 후처리 범위를 이 상품들로 좁힐 때 쓴다 */
+  collectedProductIds: string[];
+  /**
+   * 서킷브레이커(zone 장애)·크롤러 차단 중단으로 수집하지 못한 (상품×채널) 수.
+   * 상품 문제가 아니라 scrape_errors에는 남기지 않으므로, 이 값이 없으면 하루치 공백이 정상처럼 보인다.
+   */
+  circuitSkipped: number;
+}
+
+function emptySummary(): CollectSummary {
+  return {
+    success: 0,
+    failed: 0,
+    errors: [],
+    unprocessed: 0,
+    deadlineHit: false,
+    collectedProductIds: [],
+    circuitSkipped: 0,
+  };
 }
 
 /**
@@ -497,7 +409,7 @@ export async function collectAll(
     console.log(
       `수집 대상 채널이 없습니다${collector ? ` (collector=${collector})` : ''} — channels 레지스트리 확인`
     );
-    return { success: 0, failed: 0, errors: [], unprocessed: 0, deadlineHit: false };
+    return emptySummary();
   }
   console.log(`[collectAll] 수집 채널: ${channels.join(', ')}${collector ? ` (collector=${collector})` : ''}`);
 
@@ -541,7 +453,7 @@ export async function collectAll(
 
   if (!products || products.length === 0) {
     console.log('수집할 활성 상품이 없습니다.');
-    return { success: 0, failed: 0, errors: [], unprocessed: 0, deadlineHit: false };
+    return emptySummary();
   }
 
   // 전역 실행(productIds 미지정)에서는 현재 개별 수집 진행 중인 상품을 제외
@@ -582,7 +494,7 @@ export async function collectAll(
 
   if (filteredProducts.length === 0) {
     console.log('수집할 상품이 없습니다 (모두 제외됨).');
-    return { success: 0, failed: 0, errors: [], unprocessed: 0, deadlineHit: false };
+    return emptySummary();
   }
 
   console.log(`활성 상품 ${filteredProducts.length}개 발견`);
@@ -609,24 +521,18 @@ export async function collectAll(
   // 카운트로 이기는 경우가 있어, tie 상황에서는 묶음(고가) 쪽으로 편향시킨다.
   const baselineProductIds = filteredProducts.map((p) => p.id);
   const baselineMap = new Map<string, number>(); // key: "productId:channel" → dominantPrice
-  // 저빈도 차등 판정용 이력 — baseline 조회를 재활용해 별도 조회 없이 같은 결과로 구성한다.
-  const historyMap = new Map<string, { prices: number[]; times: number[] }>(); // key: "productId:channel"
   let failureBackoffMap = new Map<string, FailureBackoff>();
   try {
-    const nowMs = Date.now();
-    // 조회는 15일로 넓혀 저빈도 판정 이력을 확보하되, baseline은 아래에서 7일 경계로 다시 걸러 기존 동작을 보존한다.
-    const lookbackAgo = new Date(nowMs - DIFF_HISTORY_LOOKBACK_DAYS * DAY_MS).toISOString();
-    const baselineCutoffMs = nowMs - 7 * DAY_MS;
+    const lookbackAgo = new Date(Date.now() - BASELINE_LOOKBACK_DAYS * DAY_MS).toISOString();
     // 활성 상품이 많으면 .in(전체)가 URL 길이 한도를 넘어 baseline 조회가 통째로 실패한다 → 청크 분할.
     const recentLogs = await selectByIdChunks<{
       product_id: string;
       channel: Channel;
       price: number;
-      collected_at: string;
     }>(baselineProductIds, (ids, from, to) =>
       supabase
         .from('price_logs')
-        .select('product_id, channel, price, collected_at')
+        .select('product_id, channel, price')
         .in('product_id', ids)
         .eq('is_suspicious', false)
         .gte('collected_at', lookbackAgo)
@@ -637,22 +543,9 @@ export async function collectAll(
     for (const log of recentLogs) {
       const key = `${log.product_id}:${log.channel}`;
       const price = log.price as number;
-      const t = new Date(log.collected_at).getTime();
-      if (!Number.isFinite(t)) continue;
-      // baseline(dominantPrice)은 기존과 동일하게 최근 7일 값만 사용
-      if (t >= baselineCutoffMs) {
-        const arr = grouped.get(key);
-        if (arr) arr.push(price);
-        else grouped.set(key, [price]);
-      }
-      // 저빈도 판정은 조회 범위(15일) 전체를 사용
-      const entry = historyMap.get(key);
-      if (entry) {
-        entry.prices.push(price);
-        entry.times.push(t);
-      } else {
-        historyMap.set(key, { prices: [price], times: [t] });
-      }
+      const arr = grouped.get(key);
+      if (arr) arr.push(price);
+      else grouped.set(key, [price]);
     }
     for (const [key, prices] of grouped) {
       const dominant = computeDominantPrice(prices);
@@ -675,7 +568,7 @@ export async function collectAll(
   // 3단계 등급 판정 통계 (크론 전역 수집에서만).
   // RPC 결과도 PostgREST 행 상한(1,000)에 걸리므로 range 루프로 전량 수신 —
   // 5,000상품이면 (상품×채널) 최대 1.5만 행이다.
-  // 실패하면 null 유지 → 기존 단일 등급(shouldSkipByLowFreq) 폴백.
+  // 실패하면 null 유지 → 이번 실행은 등급 없이 전부 수집.
   let tierStatsMap: Map<string, TierStat> | null = null;
   // 예산 soft cap 초과 시 prepare job이 degrade 모드를 내려보내 주기를 2배로 늘린다
   const tierIntervalScale = process.env.COLLECT_BUDGET_MODE === 'degrade' ? 2 : 1;
@@ -699,7 +592,7 @@ export async function collectAll(
       }
     } catch (e) {
       console.warn(
-        '[collectAll] collection_tier_stats RPC 실패 — 기존 저빈도 게이트로 폴백:',
+        '[collectAll] collection_tier_stats RPC 실패 — 저빈도 등급 없이 전부 수집:',
         e
       );
     }
@@ -738,10 +631,9 @@ export async function collectAll(
     });
   };
 
-  // 저빈도 차등으로 이번 실행에서 skip한 채널 호출 수 (병렬 워커 공유 카운터, 단순 증가라 락 불필요)
-  let lowFreqSkipCount = 0;
+  // 저빈도 등급으로 이번 실행에서 skip한 채널 호출 수 (병렬 워커 공유 카운터, 단순 증가라 락 불필요)
   const tierSkipCounts: Record<Tier, number> = { hot: 0, warm: 0, cold: 0 };
-  // zone 장애 서킷브레이커로 이번 실행에서 차단돼 호출 자체를 건너뛴 (상품×채널) 수
+  // zone 장애 서킷브레이커·크롤러 차단 중단으로 이번 실행에서 수집하지 못한 (상품×채널) 수
   let circuitSkipCount = 0;
 
   const processProduct = async (product: Product): Promise<void> => {
@@ -753,30 +645,22 @@ export async function collectAll(
     // URL이 존재하는 채널만 수집 task를 만든다. URL 없는 채널은 Bright Data 호출 대상이 아니다.
     let activeChannels = channels.filter((channel) => !!getChannelUrl(product, channel));
     // 크론 전역 수집에서만: 오래 무변동인 (상품×채널)을 저빈도 주기로 낮춰 Bright Data 호출 자체를 아낀다.
-    if (applyLowFreqGate) {
+    // 3단계 등급제 (HOT 매일 / WARM 2일 / COLD 주 1회)
+    if (applyLowFreqGate && tierStatsMap) {
+      const stats = tierStatsMap;
       const now = Date.now();
       activeChannels = activeChannels.filter((channel) => {
-        const key = productChannelKey(product.id, channel);
-        if (tierStatsMap) {
-          // 3단계 등급제 (HOT 매일 / WARM 2일 / COLD 주 1회)
-          const decision = decideTier(tierStatsMap.get(key), now, tierIntervalScale);
-          channelTier.set(channel, decision.tier);
-          if (!decision.skip) return true;
-          tierSkipCounts[decision.tier]++;
-          console.log(
-            `[collectAll] ${decision.tier.toUpperCase()} 저빈도 skip [${channel}] ${product.name}: ` +
-              `마지막 수집 ${decision.daysSinceLast?.toFixed(1)}d 전`
-          );
-          return false;
-        }
-        // 폴백: 기존 단일 등급 (14일 무변동 → 3일 주기)
-        const history = historyMap.get(key);
-        if (!history || !shouldSkipByLowFreq(history, now)) return true;
-        lowFreqSkipCount++;
-        const daysSinceLast = ((now - Math.max(...history.times)) / DAY_MS).toFixed(1);
+        const decision = decideTier(
+          stats.get(productChannelKey(product.id, channel)),
+          now,
+          tierIntervalScale
+        );
+        channelTier.set(channel, decision.tier);
+        if (!decision.skip) return true;
+        tierSkipCounts[decision.tier]++;
         console.log(
-          `[collectAll] 저빈도 차등 skip [${channel}] ${product.name}: ` +
-            `${STABLE_WINDOW_DAYS}일 무변동, 마지막 수집 ${daysSinceLast}d 전`
+          `[collectAll] ${decision.tier.toUpperCase()} 저빈도 skip [${channel}] ${product.name}: ` +
+            `마지막 수집 ${decision.daysSinceLast?.toFixed(1)}d 전`
         );
         return false;
       });
@@ -976,7 +860,11 @@ export async function collectAll(
     for (const r of productResults) {
       if (r.error === 'no_url') continue; // URL 없음은 결과에서 제외
       if (r.error === 'failure_backoff') continue; // 의도적 skip은 실패 집계에서 제외
-      if (r.error === 'crawler_halted') continue; // 실행 요약에서 채널 단위로 보고
+      if (r.error === 'crawler_halted') {
+        // 실패 집계·scrape_errors 대신 실행 요약의 circuitSkipped로 보고
+        circuitSkipCount++;
+        continue;
+      }
       results.push(r);
     }
 
@@ -1042,12 +930,14 @@ export async function collectAll(
   const failed = results.filter((r) => !r.success).length;
 
   // zone 장애 서킷브레이커가 이번 실행에서 어떤 채널을 차단했는지 — 과금 누수 조기 차단 관측.
+  // 건너뛴 상품은 scrape_errors에 남지 않으므로 errors에 실어 collect_requests.error_message로 드러낸다.
   const tripped = trippedChannels();
   if (tripped.length > 0) {
-    console.warn(
-      `[collectAll] zone 장애 서킷브레이커 발동: 차단 채널 [${tripped.join(', ')}], ` +
-        `호출 건너뛴 (상품×채널) ${circuitSkipCount}개 — 헛과금 방지`
-    );
+    const message =
+      `zone 장애 서킷브레이커 발동: 차단 채널 [${tripped.join(', ')}] — ` +
+      `이후 상품은 이번 실행에서 건너뜀 (헛과금 방지, 다음 실행에서 재개)`;
+    console.error(`[collectAll] ${message}`);
+    errors.push(message);
   }
 
   const halted = haltedCrawlerChannels();
@@ -1059,23 +949,37 @@ export async function collectAll(
     errors.push(message);
   }
 
-  if (applyLowFreqGate) {
+  if (applyLowFreqGate && tierStatsMap) {
     const totalChannelCalls = filteredProducts.reduce(
       (sum, p) => sum + channels.filter((c) => !!getChannelUrl(p, c)).length,
       0
     );
-    if (tierStatsMap) {
-      const skipped = tierSkipCounts.warm + tierSkipCounts.cold;
-      console.log(
-        `[collectAll] 등급제 저빈도로 채널 호출 ${skipped}개 절감 ` +
-          `(WARM ${tierSkipCounts.warm}, COLD ${tierSkipCounts.cold} / 원래 ${totalChannelCalls}개 중)`
-      );
-    } else {
-      console.log(
-        `[collectAll] 저빈도 차등으로 채널 호출 ${lowFreqSkipCount}개 절감 (원래 ${totalChannelCalls}개 중)`
-      );
-    }
+    // degrade 모드(주기 ×2)에서는 HOT도 skip되므로 함께 센다
+    const skipped = tierSkipCounts.hot + tierSkipCounts.warm + tierSkipCounts.cold;
+    console.log(
+      `[collectAll] 등급제 저빈도로 채널 호출 ${skipped}개 절감 ` +
+        `(HOT ${tierSkipCounts.hot}, WARM ${tierSkipCounts.warm}, COLD ${tierSkipCounts.cold} / ` +
+        `원래 ${totalChannelCalls}개 중)`
+    );
   }
 
-  return { success, failed, errors, unprocessed, deadlineHit };
+  const collectedProductIds = [
+    ...new Set(results.filter((r) => r.success).map((r) => r.product_id)),
+  ];
+
+  if (circuitSkipCount > 0) {
+    console.warn(
+      `[collectAll] 차단으로 수집하지 못한 (상품×채널) ${circuitSkipCount}개 — 실패 집계에 미포함`
+    );
+  }
+
+  return {
+    success,
+    failed,
+    errors,
+    unprocessed,
+    deadlineHit,
+    collectedProductIds,
+    circuitSkipped: circuitSkipCount,
+  };
 }

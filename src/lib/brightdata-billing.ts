@@ -1,4 +1,5 @@
 import { createServiceClient } from './supabase';
+import { dateKeyKST, startOfMonthKeyKST } from './date-utils';
 
 /**
  * Bright Data Web Unlocker 과금 계산 공유 모듈.
@@ -84,21 +85,28 @@ function domainToChannel(domain: string): string | null {
 }
 
 /**
- * Bright Data 공식 과금 요청 수(/domains/req)를 이번 달(UTC 버킷) 기준으로 조회.
+ * Bright Data 공식 과금 요청 수(/domains/req)를 이번 달(KST 월) 기준으로 조회.
  * 실패 시 null → 호출측이 로컬 usage_logs로 폴백.
+ *
+ * 월 경계는 KST여야 한다 — 예산 가드(prepare-collect)의 경과 비율이 KST 월 기준이라,
+ * UTC 월로 조회하면 KST 1일 08:00(= UTC 전월 말일) 크론이 전월 전체 사용량을 1/31 경과로
+ * 나눠 월말 예상을 31배로 부풀리고 degrade/skip에 걸린다.
  */
-export async function fetchOfficialUsage(): Promise<OfficialUsage | null> {
+export async function fetchOfficialUsage(now: Date = new Date()): Promise<OfficialUsage | null> {
   const token = process.env.BRIGHTDATA_API_TOKEN;
   const zone = process.env.BRIGHTDATA_ZONE;
   if (!token || !zone) return null;
 
   const pricing = getBrightdataPricing();
-  const now = new Date();
-  const yyyy = now.getUTCFullYear();
-  const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(now.getUTCDate()).padStart(2, '0');
-  const from = `${yyyy}-${mm}-01`;
-  const to = `${yyyy}-${mm}-${dd}`;
+  const from = startOfMonthKeyKST(now);
+  // 공식 통계의 일 버킷은 UTC 날짜라 KST 오늘이 UTC로는 아직 오지 않은 날일 수 있다 — UTC 오늘에서 자른다
+  const utcTodayKey = now.toISOString().slice(0, 10);
+  const kstTodayKey = dateKeyKST(now);
+  const to = kstTodayKey < utcTodayKey ? kstTodayKey : utcTodayKey;
+  // KST 1일 00~09시: KST 이번 달에 해당하는 UTC 일 버킷이 아직 없다 → 사용량 0
+  if (from > to) {
+    return { byChannel: [], totalRequests: 0, estimatedCostUsd: 0 };
+  }
 
   try {
     const res = await fetch(

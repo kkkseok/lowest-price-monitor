@@ -1,4 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState } from 'react';
+import { createQueryCache, useCachedQuery } from './useCachedQuery';
+import { useDebouncedValue } from './useDebouncedValue';
 import type {
   ProductFacets,
   ProductListResponse,
@@ -9,7 +11,6 @@ import type {
   SortDirection,
 } from '@/types/database';
 
-const CACHE_TTL_MS = 30_000;
 const SEARCH_DEBOUNCE_MS = 300;
 
 export interface ProductListQuery {
@@ -23,24 +24,6 @@ export interface ProductListQuery {
   dir?: SortDirection;
   /** 관리 화면처럼 절대값 카운트(필터 칩)가 필요한 곳만 true */
   includeFacets?: boolean;
-}
-
-interface CacheEntry {
-  data: ProductListResponse | null;
-  cachedAt: number;
-  inflight: Promise<ProductListResponse> | null;
-}
-
-// 쿼리 직렬화 키별 캐시. 페이지 재진입 시 즉시 stale 결과 노출 후 백그라운드 갱신.
-const cache = new Map<string, CacheEntry>();
-
-function getEntry(key: string): CacheEntry {
-  let entry = cache.get(key);
-  if (!entry) {
-    entry = { data: null, cachedAt: 0, inflight: null };
-    cache.set(key, entry);
-  }
-  return entry;
 }
 
 function buildSearchParams(query: ProductListQuery, q: string): string {
@@ -68,15 +51,8 @@ async function fetchProductList(qs: string): Promise<ProductListResponse> {
   return (await res.json()) as ProductListResponse;
 }
 
-/** 검색 타이핑마다 서버를 치지 않도록 지연시킨 값 */
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const handle = window.setTimeout(() => setDebounced(value), delayMs);
-    return () => window.clearTimeout(handle);
-  }, [value, delayMs]);
-  return debounced;
-}
+// 쿼리 직렬화 키별 캐시. 페이지 재진입 시 즉시 stale 결과 노출 후 백그라운드 갱신.
+const productListCache = createQueryCache(fetchProductList);
 
 /**
  * 서버 페이지네이션 상품 목록 훅.
@@ -87,82 +63,17 @@ export function useProductList(query: ProductListQuery) {
   const debouncedQ = useDebouncedValue(query.q ?? '', SEARCH_DEBOUNCE_MS);
   const key = buildSearchParams(query, debouncedQ);
 
-  const initialEntry = getEntry(key);
-  const [data, setData] = useState<ProductListResponse | null>(initialEntry.data);
-  const [loading, setLoading] = useState<boolean>(initialEntry.cachedAt === 0);
-  const [error, setError] = useState<string | null>(null);
-  // 페이지/필터가 바뀌어도 마지막 facets를 유지해 칩 깜빡임 방지
-  const [facets, setFacets] = useState<ProductFacets | null>(
-    initialEntry.data?.facets ?? null
-  );
+  const { data, loading, error, refetch } = useCachedQuery(productListCache, key);
+  // 페이지/필터가 바뀌어도 마지막 facets를 유지해 칩 깜빡임 방지 — 렌더 중 보정 패턴으로
+  // 새 응답에 값이 있을 때만 갱신하고, 값이 없는 응답이면 이전 값을 그대로 둔다
+  const [facets, setFacets] = useState<ProductFacets | null>(data?.facets ?? null);
+  if (data?.facets && data.facets !== facets) setFacets(data.facets);
   const [missingByChannel, setMissingByChannel] = useState<ProductMissingByChannel | null>(
-    initialEntry.data?.missing_by_channel ?? null
+    data?.missing_by_channel ?? null
   );
-  const mountedRef = useRef(true);
-
-  const revalidate = useCallback(
-    async (force: boolean) => {
-      const entry = getEntry(key);
-      const now = Date.now();
-      if (!force && entry.cachedAt > 0 && now - entry.cachedAt < CACHE_TTL_MS) {
-        return;
-      }
-
-      if (!entry.inflight) {
-        entry.inflight = fetchProductList(key)
-          .then((next) => {
-            entry.data = next;
-            entry.cachedAt = Date.now();
-            return next;
-          })
-          .finally(() => {
-            entry.inflight = null;
-          });
-      }
-
-      try {
-        const next = await entry.inflight;
-        if (!mountedRef.current) return;
-        setData(next);
-        if (next.facets) setFacets(next.facets);
-        if (next.missing_by_channel) setMissingByChannel(next.missing_by_channel);
-        setError(null);
-      } catch (err) {
-        if (!mountedRef.current) return;
-        setError(err instanceof Error ? err.message : '알 수 없는 오류');
-      } finally {
-        if (mountedRef.current) setLoading(false);
-      }
-    },
-    [key]
-  );
-
-  useEffect(() => {
-    mountedRef.current = true;
-    const entry = getEntry(key);
-    if (entry.cachedAt > 0 && entry.data) {
-      // stale 캐시 즉시 표시 + 백그라운드 갱신
-      setData(entry.data);
-      if (entry.data.facets) setFacets(entry.data.facets);
-      if (entry.data.missing_by_channel) setMissingByChannel(entry.data.missing_by_channel);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-    revalidate(false);
-    return () => {
-      mountedRef.current = false;
-    };
-  }, [key, revalidate]);
-
-  // 뮤테이션 후 재조회 — 전체 키 캐시를 무효화해 다른 페이지/필터 조합도 다음 진입 시 갱신
-  const refetch = useCallback(() => {
-    for (const entry of cache.values()) {
-      entry.cachedAt = 0;
-    }
-    setLoading(getEntry(key).data === null);
-    return revalidate(true);
-  }, [key, revalidate]);
+  if (data?.missing_by_channel && data.missing_by_channel !== missingByChannel) {
+    setMissingByChannel(data.missing_by_channel);
+  }
 
   return {
     items: data?.items ?? [],

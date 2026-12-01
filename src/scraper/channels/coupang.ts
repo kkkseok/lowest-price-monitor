@@ -136,7 +136,9 @@ function parseFromJsonLd(html: string): PriceOnly | null {
       if (data['@type'] !== 'Product') continue;
 
       const raw = data?.offers?.price;
-      const price = typeof raw === 'string' ? parseInt(raw, 10) : Number(raw);
+      // parseInt는 "29,900"을 첫 쉼표에서 끊어 29로 읽는다 — 천 단위 구분자를 지우고 변환.
+      // price_logs.price가 integer라 소수("29900.00")는 반올림해 insert 실패를 막는다
+      const price = Math.round(Number(String(raw).replace(/,/g, '')));
       if (!Number.isFinite(price) || price <= 0) continue;
 
       return { price, storeName: null };
