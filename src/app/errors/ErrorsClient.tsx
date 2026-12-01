@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useHereHref } from '@/hooks/useHereHref';
+import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo } from '@/types/database';
 import { useScrapeErrors, type ErrorGroupRow } from '@/hooks/useScrapeErrors';
 import { ErrorsSkeleton } from '@/components/Skeleton';
@@ -287,6 +289,7 @@ interface ErrorGroupCardProps {
 }
 
 function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardProps) {
+  const here = useHereHref();
   const severe = row.consecutive_failures >= 3;
   const dot = channelColor(channels, row.channel);
   return (
@@ -303,7 +306,7 @@ function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardPro
             </div>
           )}
           <Link
-            href={`/products/${row.product_id}`}
+            href={detailHref(row.product_id, here)}
             className="font-medium text-gray-900 hover:text-blue-600 hover:underline text-sm leading-tight break-keep"
           >
             {row.product_name}
@@ -378,7 +381,7 @@ function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardPro
       {/* 원인을 본 자리에서 바로 조치하도록 — 상세로 갔다가 관리 화면으로 다시 가는 왕복을 줄인다 */}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <Link
-          href={`/products/manage?id=${row.product_id}`}
+          href={`/products/manage?id=${row.product_id}&panel=${row.product_id}`}
           className="min-h-8 inline-flex items-center px-2.5 py-1 text-xs rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
         >
           URL 수정
@@ -398,7 +401,7 @@ function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardPro
           )}
         </button>
         <Link
-          href={`/products/${row.product_id}`}
+          href={detailHref(row.product_id, here)}
           aria-label={`${row.product_name} 상세`}
           className="ml-auto text-xs text-blue-600 hover:underline"
         >

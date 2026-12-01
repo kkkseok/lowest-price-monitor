@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useHereHref } from '@/hooks/useHereHref';
+import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo, DashboardSortKey, PriceWithChange } from '@/types/database';
 import { CHANNEL_COL, CompactPriceCell, FitText, type CompareMode } from './CompactPriceCell';
 import { failureHint, shortFailureLabel } from '@/lib/failure-cause';
@@ -38,6 +40,7 @@ export default function ComparisonTable({
   compareMode,
   tolPct,
 }: ComparisonTableProps) {
+  const here = useHereHref();
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
   const baseName = base?.name ?? '기준';
@@ -89,8 +92,8 @@ export default function ComparisonTable({
               <tr key={item.product_id} className="group">
                 <td className={`${STICKY_NAME} px-3 py-1 border-b border-gray-100 group-hover:bg-gray-50`}>
                   <Link
-                    href={`/products/${item.product_id}`}
-                    title={`${title} — 누르면 상품 상세(가격 추이)로 가요`}
+                    href={detailHref(item.product_id, here)}
+                    title={`${title} — 누르면 가격 상세로 가요`}
                     className="line-clamp-2 text-[13px] leading-4 text-gray-900 hover:text-blue-700 hover:underline"
                   >
                     {item.brand_name && (

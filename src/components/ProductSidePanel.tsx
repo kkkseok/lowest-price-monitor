@@ -15,6 +15,10 @@ interface ProductSidePanelProps {
   onDirtyChange: (dirty: boolean) => void;
   onToggleActive?: () => void;
   onDelete?: () => void;
+  /** 가격 상세 주소 — 돌아올 상품 관리 주소를 담는다 */
+  detailHref?: string;
+  /** 저장 안 한 입력이 있으면 이동을 막고 확인을 띄우는 쪽은 부모 */
+  onOpenDetail?: (e: React.MouseEvent) => void;
 }
 
 /**
@@ -29,6 +33,8 @@ export default function ProductSidePanel({
   onDirtyChange,
   onToggleActive,
   onDelete,
+  detailHref,
+  onOpenDetail,
 }: ProductSidePanelProps) {
   // 패널 위에 뜬 확인창의 Esc는 확인창만 닫아야 한다
   useEffect(() => {
@@ -79,9 +85,15 @@ export default function ProductSidePanel({
           <button type="button" onClick={onDelete} className="min-h-8 px-3 border border-red-200 rounded text-red-600 hover:bg-red-50">
             삭제
           </button>
-          <Link href={`/products/${product.id}`} className="min-h-8 px-3 inline-flex items-center ml-auto text-blue-600 hover:underline">
-            가격 보기
-          </Link>
+          {detailHref && (
+            <Link
+              href={detailHref}
+              onClick={onOpenDetail}
+              className="min-h-8 px-3 inline-flex items-center ml-auto text-blue-600 hover:underline"
+            >
+              가격 상세
+            </Link>
+          )}
         </div>
         </>
         )}
