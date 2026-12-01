@@ -38,6 +38,37 @@ export async function selectAllRange<T>(
   return acc;
 }
 
+/**
+ * [offset, offset+limit) 구간만 조회 — 응답을 페이지로 나눠 내려주는 API용.
+ * max-rows(1,000) 단위 하위 구간을 병렬로 받아 순서대로 잇는다.
+ * build는 selectAllRange와 마찬가지로 결정적 정렬을 포함해야 한다.
+ */
+export async function selectRangeWindow<T>(
+  offset: number,
+  limit: number,
+  build: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
+): Promise<T[]> {
+  const end = offset + limit;
+  const ranges: Array<[number, number]> = [];
+  for (let from = offset; from < end; from += PAGE_SIZE) {
+    ranges.push([from, Math.min(from + PAGE_SIZE, end) - 1]);
+  }
+  const pages = await Promise.all(ranges.map(([from, to]) => build(from, to)));
+  const acc: T[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    const { data, error } = pages[i];
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) break;
+    acc.push(...(data as T[]));
+    const [from, to] = ranges[i];
+    if (data.length < to - from + 1) break;
+  }
+  return acc;
+}
+
 /** 배열을 size개 단위로 분할 — 대량 .in() update/delete의 URL 길이 한도 대응용 */
 export function chunkArray<T>(arr: T[], size: number = DEFAULT_CHUNK_SIZE): T[][] {
   const chunks: T[][] = [];

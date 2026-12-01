@@ -25,6 +25,19 @@ export function exportToCSV(data: ExportRow[], filename: string): void {
   downloadBlob(blob, filename.endsWith('.csv') ? filename : `${filename}.csv`);
 }
 
+/**
+ * 내보내기 행 정렬 — 날짜 → 상품명 → 채널. API는 페이지 경계가 안정적인 DB 키 순서로
+ * 내려주므로 화면용 순서는 전부 받은 뒤 여기서 맞춘다. 안정 정렬이라 같은 키 안에서는
+ * 수집 시각 순서가 유지된다.
+ */
+export function sortExportRows(rows: ExportRow[]): ExportRow[] {
+  return rows.sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    if (a.productName !== b.productName) return a.productName.localeCompare(b.productName);
+    return a.channel.localeCompare(b.channel);
+  });
+}
+
 // xlsx 라이브러리(약 600KB)는 사용 시점에만 로드한다.
 // 모듈 정적 import 시 모든 페이지 초기 번들에 포함돼 라우팅 체감 속도가 느려진다.
 export async function exportToExcel(data: ExportRow[], filename: string): Promise<void> {

@@ -347,16 +347,32 @@ export interface CollectionHealth {
   checked_at: string;
 }
 
-/** POST /api/export 요청 body — 대량 product_ids도 URL 한도 없이 전달 */
+/**
+ * POST /api/export 페이지 1회 최대 행 수. Vercel 비스트리밍 응답 한도(4.5MB) 아래로 —
+ * 상품명이 긴 행(≈450B) 기준으로도 여유를 둔 값
+ */
+export const EXPORT_PAGE_MAX = 5_000;
+/** POST /api/export 데이터 요청 1회의 product_ids 상한 (count_only는 제한 없음) */
+export const EXPORT_IDS_PER_REQUEST = 100;
+
+/**
+ * POST /api/export 요청 body — 대량 product_ids도 URL 한도 없이 전달.
+ * 데이터 요청은 offset/limit 페이지, 응답 ExportRow[]가 limit보다 짧으면 마지막 페이지.
+ * count_only면 { rawCount, mode }.
+ */
 export interface ExportRequest {
   start_date: string;
   end_date: string;
+  /** 데이터 요청은 EXPORT_IDS_PER_REQUEST개까지. 없으면 전체 상품 */
   product_ids?: string[];
-  brand_ids?: string[];
   /** raw: price_logs 원본 (보존 기간 내만) / daily: price_daily 요약 (기간 무제한) */
   mode: 'raw' | 'daily';
   include_suspicious?: boolean;
   count_only?: boolean;
+  /** 기본 0 */
+  offset?: number;
+  /** 1~EXPORT_PAGE_MAX, 기본 EXPORT_PAGE_MAX */
+  limit?: number;
 }
 
 /** Export 응답 1행 (xlsx 시트 행) */
