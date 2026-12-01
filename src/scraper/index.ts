@@ -459,6 +459,11 @@ interface CollectSummary {
   deadlineHit: boolean;
   /** 가격을 1건 이상 저장한 상품 — 호출측이 후처리 범위를 이 상품들로 좁힐 때 쓴다 */
   collectedProductIds: string[];
+  /**
+   * 서킷브레이커(zone 장애)·크롤러 차단 중단으로 수집하지 못한 (상품×채널) 수.
+   * 상품 문제가 아니라 scrape_errors에는 남기지 않으므로, 이 값이 없으면 하루치 공백이 정상처럼 보인다.
+   */
+  circuitSkipped: number;
 }
 
 function emptySummary(): CollectSummary {
@@ -469,6 +474,7 @@ function emptySummary(): CollectSummary {
     unprocessed: 0,
     deadlineHit: false,
     collectedProductIds: [],
+    circuitSkipped: 0,
   };
 }
 
@@ -765,7 +771,7 @@ export async function collectAll(
   // 저빈도 차등으로 이번 실행에서 skip한 채널 호출 수 (병렬 워커 공유 카운터, 단순 증가라 락 불필요)
   let lowFreqSkipCount = 0;
   const tierSkipCounts: Record<Tier, number> = { hot: 0, warm: 0, cold: 0 };
-  // zone 장애 서킷브레이커로 이번 실행에서 차단돼 호출 자체를 건너뛴 (상품×채널) 수
+  // zone 장애 서킷브레이커·크롤러 차단 중단으로 이번 실행에서 수집하지 못한 (상품×채널) 수
   let circuitSkipCount = 0;
 
   const processProduct = async (product: Product): Promise<void> => {
@@ -1000,7 +1006,11 @@ export async function collectAll(
     for (const r of productResults) {
       if (r.error === 'no_url') continue; // URL 없음은 결과에서 제외
       if (r.error === 'failure_backoff') continue; // 의도적 skip은 실패 집계에서 제외
-      if (r.error === 'crawler_halted') continue; // 실행 요약에서 채널 단위로 보고
+      if (r.error === 'crawler_halted') {
+        // 실패 집계·scrape_errors 대신 실행 요약의 circuitSkipped로 보고
+        circuitSkipCount++;
+        continue;
+      }
       results.push(r);
     }
 
@@ -1066,12 +1076,14 @@ export async function collectAll(
   const failed = results.filter((r) => !r.success).length;
 
   // zone 장애 서킷브레이커가 이번 실행에서 어떤 채널을 차단했는지 — 과금 누수 조기 차단 관측.
+  // 건너뛴 상품은 scrape_errors에 남지 않으므로 errors에 실어 collect_requests.error_message로 드러낸다.
   const tripped = trippedChannels();
   if (tripped.length > 0) {
-    console.warn(
-      `[collectAll] zone 장애 서킷브레이커 발동: 차단 채널 [${tripped.join(', ')}], ` +
-        `호출 건너뛴 (상품×채널) ${circuitSkipCount}개 — 헛과금 방지`
-    );
+    const message =
+      `zone 장애 서킷브레이커 발동: 차단 채널 [${tripped.join(', ')}] — ` +
+      `이후 상품은 이번 실행에서 건너뜀 (헛과금 방지, 다음 실행에서 재개)`;
+    console.error(`[collectAll] ${message}`);
+    errors.push(message);
   }
 
   const halted = haltedCrawlerChannels();
@@ -1105,5 +1117,19 @@ export async function collectAll(
     ...new Set(results.filter((r) => r.success).map((r) => r.product_id)),
   ];
 
-  return { success, failed, errors, unprocessed, deadlineHit, collectedProductIds };
+  if (circuitSkipCount > 0) {
+    console.warn(
+      `[collectAll] 차단으로 수집하지 못한 (상품×채널) ${circuitSkipCount}개 — 실패 집계에 미포함`
+    );
+  }
+
+  return {
+    success,
+    failed,
+    errors,
+    unprocessed,
+    deadlineHit,
+    collectedProductIds,
+    circuitSkipped: circuitSkipCount,
+  };
 }

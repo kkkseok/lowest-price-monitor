@@ -135,7 +135,10 @@ async function main(): Promise<void> {
       deadlineMs,
       collector,
     });
-    console.log(`수집 완료: ${result.success}건 성공, ${result.failed}건 실패`);
+    console.log(
+      `수집 완료: ${result.success}건 성공, ${result.failed}건 실패` +
+        (result.circuitSkipped > 0 ? `, 차단으로 건너뜀 ${result.circuitSkipped}건` : '')
+    );
     if (result.errors.length > 0) {
       console.error('에러:', result.errors);
     }
@@ -158,6 +161,7 @@ async function main(): Promise<void> {
             ...(result.deadlineHit
               ? { deadline_hit: true, unprocessed: result.unprocessed }
               : {}),
+            ...(result.circuitSkipped > 0 ? { circuit_skipped: result.circuitSkipped } : {}),
           },
         });
         if (error) {
