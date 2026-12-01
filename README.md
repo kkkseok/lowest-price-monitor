@@ -227,7 +227,7 @@ src/
       naver.ts               # 네이버 (Web Unlocker 또는 Scrapling 크롤러 + DOM modifier)
       danawa.ts              # 다나와 (Web Unlocker + DOM modifier)
     index.ts                 # collectAll — 채널 병렬 호출 + bulk insert + onProgress 콜백
-    utils.ts                 # parsePrice, randomDelay
+    utils.ts                 # delay
   lib/
     supabase.ts              # Supabase 클라이언트
     export.ts                # CSV/Excel 변환
