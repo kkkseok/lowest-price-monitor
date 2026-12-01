@@ -128,7 +128,6 @@ export default function ManageProductsPage() {
   const brands = useBrands();
 
   const [formOpen, setFormOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [csvOpen, setCsvOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{
     ids: string[];
@@ -331,7 +330,7 @@ export default function ManageProductsPage() {
   };
 
   // 같은 상품을 다시 누르면 닫는다
-  const togglePanel = (id: string) => setPanelId((cur) => (cur === id ? null : id));
+  const togglePanel = (id: string) => goPanel(panelId === id ? null : id);
 
   const handleCreate = async (data: CreateProductInput) => {
     const res = await fetch('/api/products', {
@@ -349,9 +348,8 @@ export default function ManageProductsPage() {
     refetchAll();
   };
 
-  const handleUpdate = async (data: CreateProductInput) => {
-    if (!editingProduct) return;
-    const res = await fetch(`/api/products/${editingProduct.id}`, {
+  const handleUpdate = async (id: string, data: CreateProductInput) => {
+    const res = await fetch(`/api/products/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
@@ -361,9 +359,8 @@ export default function ManageProductsPage() {
       toast.error(body.error || '변경 사항을 저장하지 못했어요.');
       return;
     }
-    toast.success(`"${data.name}" 수정했어요.`);
-    setEditingProduct(null);
-    setFormOpen(false);
+    toast.success(`"${data.name}" 저장했어요.`);
+    setPanelDirty(false);
     refetchAll();
   };
 
@@ -439,34 +436,36 @@ export default function ManageProductsPage() {
     }
   };
 
-  const openEditModal = (product: Product) => {
-    setEditingProduct(product);
-    setFormDirty(false);
-    setFormOpen(true);
-    setActionMenu(null);
-  };
-
   const openCreateModal = () => {
-    setEditingProduct(null);
     setFormDirty(false);
     setFormOpen(true);
   };
 
   // 저장 안 한 입력이 있으면 Esc·배경 클릭·취소로 닫을 때 한 번 묻는다
   const [formDirty, setFormDirty] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // 버리기를 누르면 실행할 일 — 등록 모달 닫기 또는 패널 상품 전환
+  const [confirmDiscard, setConfirmDiscard] = useState<(() => void) | null>(null);
   const forceCloseFormModal = () => {
-    setConfirmDiscard(false);
     setFormDirty(false);
     setFormOpen(false);
-    setEditingProduct(null);
   };
   const closeFormModal = () => {
     if (formDirty) {
-      setConfirmDiscard(true);
+      setConfirmDiscard(() => forceCloseFormModal);
       return;
     }
     forceCloseFormModal();
+  };
+
+  // 패널에서 고치던 상품을 저장 없이 떠나면 한 번 묻는다
+  const [panelDirty, setPanelDirty] = useState(false);
+  const goPanel = (next: string | null) => {
+    const go = () => {
+      setPanelDirty(false);
+      setPanelId(next);
+    };
+    if (panelDirty && panelProduct && next !== panelId) setConfirmDiscard(() => go);
+    else go();
   };
 
   return (
@@ -754,7 +753,10 @@ export default function ManageProductsPage() {
                       e.stopPropagation();
                       setActionMenu(actionMenu === product.id ? null : product.id);
                     }}
-                    onEdit={() => openEditModal(product)}
+                    onEdit={() => {
+                      setActionMenu(null);
+                      goPanel(product.id);
+                    }}
                     onToggleActive={() => handleToggleActive(product.id)}
                     onDelete={() =>
                       setConfirmDelete({
@@ -774,11 +776,11 @@ export default function ManageProductsPage() {
         <ProductSidePanel
           product={panelProduct}
           channels={channels}
-          onClose={() => setPanelId(null)}
-          onEdit={() => openEditModal(panelProduct)}
+          onClose={() => goPanel(null)}
+          onSave={(data) => handleUpdate(panelProduct.id, data)}
+          onDirtyChange={setPanelDirty}
           onToggleActive={() => handleToggleActive(panelProduct.id)}
           onDelete={() => setConfirmDelete({ ids: [panelProduct.id], label: panelProduct.name })}
-          onUrlSaved={refetchAll}
         />
       )}
 
@@ -814,13 +816,11 @@ export default function ManageProductsPage() {
       <Modal
         open={formOpen}
         onClose={closeFormModal}
-        title={editingProduct ? '상품 수정' : '상품 등록'}
+        title="상품 등록"
         size="md"
       >
         <ProductForm
-          key={editingProduct?.id || 'new'}
-          initialData={editingProduct || undefined}
-          onSubmit={editingProduct ? handleUpdate : handleCreate}
+          onSubmit={handleCreate}
           onCancel={closeFormModal}
           onDirtyChange={setFormDirty}
         />
@@ -828,26 +828,29 @@ export default function ManageProductsPage() {
 
       {/* 저장 안 한 입력 버리기 확인 */}
       <Modal
-        open={confirmDiscard}
-        onClose={() => setConfirmDiscard(false)}
-        title="저장하지 않고 닫을까요?"
+        open={confirmDiscard !== null}
+        onClose={() => setConfirmDiscard(null)}
+        title="저장하지 않고 넘어갈까요?"
         size="sm"
       >
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
-            아직 저장하지 않았어요. 닫으면 입력한 내용이 사라져요.
+            아직 저장하지 않았어요. 넘어가면 입력한 내용이 사라져요.
           </p>
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setConfirmDiscard(false)}
+              onClick={() => setConfirmDiscard(null)}
               className="min-h-9 px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
             >
               계속 입력
             </button>
             <button
               type="button"
-              onClick={forceCloseFormModal}
+              onClick={() => {
+                confirmDiscard?.();
+                setConfirmDiscard(null);
+              }}
               className="min-h-9 px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700"
             >
               변경 사항 버리기
