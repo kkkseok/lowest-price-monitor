@@ -136,6 +136,28 @@ function parseRow(
   return row;
 }
 
+/**
+ * 같은 파일 안에서 URL 또는 사방넷코드가 겹치는 행은 뒤쪽 행을 오류로 표시한다.
+ * check-duplicates는 DB의 기존 상품과만 비교하므로, 파일 내 중복은 둘 다 '신규'로 등록된다.
+ * URL은 parseRow에서 이미 정규화됐고, 서버처럼 채널 구분 없이 URL 문자열로 비교한다.
+ */
+function markInFileDuplicates(rows: ParsedRow[]): ParsedRow[] {
+  const firstByUrl = new Map<string, number>();
+  const firstBySabangnet = new Map<string, number>();
+  return rows.map((row) => {
+    if (row.error) return row;
+    const urls = Object.values(row.urlsByHeader);
+    const code = row.sabangnet_code?.trim() || null;
+    const hit =
+      urls.map((u) => firstByUrl.get(u)).find((n) => n !== undefined) ??
+      (code ? firstBySabangnet.get(code) : undefined);
+    if (hit !== undefined) return { ...row, error: `파일 내 중복 (${hit}행과 같음)` };
+    for (const u of urls) firstByUrl.set(u, row.rowIndex);
+    if (code) firstBySabangnet.set(code, row.rowIndex);
+    return row;
+  });
+}
+
 export default function CsvImportModal({
   open,
   onClose,
@@ -234,7 +256,7 @@ export default function CsvImportModal({
       defval: '',
       raw: false,
     });
-    const parsed = json.map((row, i) => parseRow(row, i + 1, nextPlan));
+    const parsed = markInFileDuplicates(json.map((row, i) => parseRow(row, i + 1, nextPlan)));
     if (parsed.length === 0) {
       setError('파일에서 데이터 행을 찾지 못했습니다.');
       return;
