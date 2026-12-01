@@ -390,7 +390,7 @@ export default function ExportPage() {
     const nameById = new Map(products.map((p) => [p.id, p.name]));
     return Array.from(selected.entries()).map(([id, name]) => ({
       id,
-      name: name ?? nameById.get(id) ?? '(이름 미확인 상품)',
+      name: name ?? nameById.get(id) ?? '(이름 없는 상품)',
     }));
   }, [selectAll, selected, products]);
 
@@ -405,8 +405,8 @@ export default function ExportPage() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">가격 이력 내보내기</h1>
       <p className="mt-1 mb-6 text-sm text-gray-500">
-        기간을 정해 수집 기록을 엑셀로 받아요. 지금 현재가만 필요하면 대시보드에서 바로
-        받을 수 있어요.
+        기간을 정해 수집 기록을 엑셀로 받아요. 지금 현재가만 필요하면 대시보드의 ‘현재가 엑셀
+        내려받기’로 바로 받을 수 있어요.
       </p>
 
       {/* 기간 선택 */}

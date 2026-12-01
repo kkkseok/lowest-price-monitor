@@ -93,8 +93,9 @@ export default function CsvImportModal({
     ws['!cols'] = headers.map((_, i) => (i === 0 ? { wpx: 300 } : i < 3 ? { wpx: 120 } : { wpx: 300 }));
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'products');
-    XLSX.writeFile(wb, 'products-template.xlsx');
+    // 업로드는 시트 이름과 상관없이 첫 시트를 읽는다
+    XLSX.utils.book_append_sheet(wb, ws, '상품');
+    XLSX.writeFile(wb, '상품등록양식.xlsx');
   };
 
   const reset = () => {
@@ -452,7 +453,7 @@ export default function CsvImportModal({
                 <span>
                   새 채널 {newChannelCols.length}개(
                   {newChannelCols.map((c) => c.name).join(', ')}) 추가 — 체크를 해제하면 그 열은 빼고 등록해요.
-                  새 채널은 자체 수집 방식으로 가격을 모아요.
+                  새 채널은 이 PC에서 자동 수집해요.
                 </span>
               </label>
             )}
