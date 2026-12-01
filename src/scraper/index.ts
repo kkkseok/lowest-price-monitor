@@ -457,6 +457,19 @@ interface CollectSummary {
   /** soft deadline에 걸려 처리하지 못하고 남긴 상품 수 (0이면 정상 완주) */
   unprocessed: number;
   deadlineHit: boolean;
+  /** 가격을 1건 이상 저장한 상품 — 호출측이 후처리 범위를 이 상품들로 좁힐 때 쓴다 */
+  collectedProductIds: string[];
+}
+
+function emptySummary(): CollectSummary {
+  return {
+    success: 0,
+    failed: 0,
+    errors: [],
+    unprocessed: 0,
+    deadlineHit: false,
+    collectedProductIds: [],
+  };
 }
 
 /**
@@ -508,7 +521,7 @@ export async function collectAll(
     console.log(
       `수집 대상 채널이 없습니다${collector ? ` (collector=${collector})` : ''} — channels 레지스트리 확인`
     );
-    return { success: 0, failed: 0, errors: [], unprocessed: 0, deadlineHit: false };
+    return emptySummary();
   }
   console.log(`[collectAll] 수집 채널: ${channels.join(', ')}${collector ? ` (collector=${collector})` : ''}`);
 
@@ -552,7 +565,7 @@ export async function collectAll(
 
   if (!products || products.length === 0) {
     console.log('수집할 활성 상품이 없습니다.');
-    return { success: 0, failed: 0, errors: [], unprocessed: 0, deadlineHit: false };
+    return emptySummary();
   }
 
   // 전역 실행(productIds 미지정)에서는 현재 개별 수집 진행 중인 상품을 제외
@@ -593,7 +606,7 @@ export async function collectAll(
 
   if (filteredProducts.length === 0) {
     console.log('수집할 상품이 없습니다 (모두 제외됨).');
-    return { success: 0, failed: 0, errors: [], unprocessed: 0, deadlineHit: false };
+    return emptySummary();
   }
 
   console.log(`활성 상품 ${filteredProducts.length}개 발견`);
@@ -1088,5 +1101,9 @@ export async function collectAll(
     }
   }
 
-  return { success, failed, errors, unprocessed, deadlineHit };
+  const collectedProductIds = [
+    ...new Set(results.filter((r) => r.success).map((r) => r.product_id)),
+  ];
+
+  return { success, failed, errors, unprocessed, deadlineHit, collectedProductIds };
 }

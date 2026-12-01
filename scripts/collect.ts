@@ -181,13 +181,26 @@ async function main(): Promise<void> {
       }
     }
 
-    if (allDone) {
+    if (allDone && productId) {
+      // 단일 상품 수집은 collectAll이 그 상품의 price_daily를 이미 갱신했다 — 전 상품 30일
+      // 이상치 마킹·재계산을 상품 하나 때문에 돌릴 이유가 없다
+      console.log('[collect] 단일 상품 수집 — 전역 이상치 마킹·요약 재계산 생략');
+    } else if (allDone) {
       // 마지막 샤드의 성공 수만 보면, 이 샤드가 0건이어도 다른 샤드가 쌓은 가격의 후처리가 빠진다
       const totalSuccess =
         supabase && requestId && !rpcUnavailable
           ? await readAggregatedSuccess(supabase, requestId)
           : result.success;
-      await runGlobalPostProcessing(supabase ?? createServiceClient(), totalSuccess);
+      // 로컬 크롤러 실행은 네이버 등 일부 채널만 쌓는다 — 30일 재계산을 전 상품이 아니라
+      // 이번에 가격이 쌓인 상품으로 좁힌다 (전 상품 재계산은 매일 크론이 한다).
+      // 샤딩된 실행이면 이 샤드가 다른 샤드의 상품을 모르므로 좁히지 않는다.
+      const refreshProductIds =
+        collector === 'crawler' && shardTotal === 1 ? result.collectedProductIds : undefined;
+      await runGlobalPostProcessing(
+        supabase ?? createServiceClient(),
+        totalSuccess,
+        refreshProductIds
+      );
     } else {
       console.log(`[collect] 샤드 ${shardIndex + 1}/${shardTotal} 완료 — 전역 후처리는 마지막 샤드가 실행`);
     }
@@ -269,11 +282,12 @@ async function readAggregatedSuccess(
 
 /**
  * 마지막 샤드가 1회 실행하는 전역 후처리 — 이상치 마킹 + 30일 일별 요약 재계산.
- * totalSuccess는 요청 전체의 성공 수(null = 모름).
+ * totalSuccess는 요청 전체의 성공 수(null = 모름). refreshProductIds가 있으면 재계산을 그 상품으로 한정.
  */
 async function runGlobalPostProcessing(
   sb: ReturnType<typeof createServiceClient>,
-  totalSuccess: number | null
+  totalSuccess: number | null,
+  refreshProductIds?: string[]
 ): Promise<void> {
   // 새로 쌓인 가격이 없으면 30일 재계산은 헛일이다 (크롤러 채널이 없는 로컬 실행 등)
   if (totalSuccess === 0) {
@@ -299,7 +313,8 @@ async function runGlobalPostProcessing(
     const { errors: refreshErrors } = await refreshPriceDailyRange(
       sb,
       daysAgoKeyKST(30),
-      dateKeyKST()
+      dateKeyKST(),
+      refreshProductIds ? { productIds: refreshProductIds } : undefined
     );
     if (refreshErrors.length > 0) {
       console.warn(`[refresh_price_daily] 일부 skip: ${refreshErrors.join('; ')}`);
