@@ -3,6 +3,7 @@
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
 import { channelColor } from '@/lib/channel-utils';
+import { failureHint } from '@/lib/failure-cause';
 import { baselineShown, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
 
 interface ChannelDetailListProps {
@@ -94,10 +95,13 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                 </td>
                 <td className="px-3 py-1.5">
                   {cp ? <StatusBadge cp={cp} /> : null}
-                  {/* 표 칸에서는 짧은 원인만 보이고 전문은 title(마우스 전용)이라 — 펼친 상세에서는 글로 보여준다 */}
-                  {cp?.status === 'failed' && cp.failure_message && (
-                    <p className="mt-0.5 max-w-[280px] text-[11px] leading-snug text-red-700 break-words">
-                      {cp.failure_message}
+                  {/* 사용자 말로 된 이유를 글로 — 수집기 원문은 개발용이라 마우스를 올렸을 때만 */}
+                  {(cp?.status === 'failed' || cp?.status === 'sold_out') && cp.failure_message && (
+                    <p
+                      className="mt-0.5 max-w-[280px] text-[11px] leading-snug text-gray-600 break-words"
+                      title={`수집 기록: ${cp.failure_message}`}
+                    >
+                      {failureHint(cp.failure_message)}
                     </p>
                   )}
                 </td>

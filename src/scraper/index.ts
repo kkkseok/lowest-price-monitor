@@ -22,6 +22,7 @@ import { scrapeCoupang } from './channels/coupang';
 import { scrapeNaver } from './channels/naver';
 import { scrapeDanawa } from './channels/danawa';
 import { scrapeSite } from './sites';
+import { SKIPPED_PREFIX } from '@/lib/failure-cause';
 import {
   CrawlerHaltedError,
   haltedCrawlerChannels,
@@ -213,6 +214,7 @@ async function getRecentFailureRows(
         .select('product_id, channel, created_at')
         .in('product_id', ids)
         .gte('created_at', sinceIso)
+        .eq('skipped', false)
         .order('created_at', { ascending: false })
         .range(from, to)
   );
@@ -343,7 +345,7 @@ interface CollectSummary {
   collectedProductIds: string[];
   /**
    * 서킷브레이커(zone 장애)·크롤러 차단 중단으로 수집하지 못한 (상품×채널) 수.
-   * 상품 문제가 아니라 scrape_errors에는 남기지 않으므로, 이 값이 없으면 하루치 공백이 정상처럼 보인다.
+   * 상품별로는 scrape_errors에 skipped로 남지만(실패 집계 제외), 실행 단위로 몇 건인지는 이 값으로 본다.
    */
   circuitSkipped: number;
 }
@@ -615,7 +617,14 @@ export async function collectAll(
     is_suspicious: boolean;
     stock_status: StockStatus | null;
   };
-  type ErrorRow = { product_id: string; channel: Channel; error_message: string };
+  /** skipped: 판매처 접속이 막혀 요청하지 않은 기록 — 화면엔 '건너뜀', 연속 실패 백오프에서는 제외(024) */
+  type ErrorRow = { product_id: string; channel: Channel; error_message: string; skipped?: boolean };
+  const skippedRow = (productId: string, channel: Channel): ErrorRow => ({
+    product_id: productId,
+    channel,
+    error_message: `${SKIPPED_PREFIX} — 같은 판매처 접속이 막혀 이번 수집에서 요청하지 않음`,
+    skipped: true,
+  });
 
   // 진행률 콜백을 직렬화: 워커들이 동시에 완료해도 done 값이 역행하지 않도록
   // (값 capture는 워커 안에서 동기적으로 ++ 한 직후 enqueue → enqueue 순서 = done 순서)
@@ -671,6 +680,7 @@ export async function collectAll(
     activeChannels = activeChannels.filter((channel) => {
       if (!isCircuitTripped(channel) && !isCrawlerHalted(channel)) return true;
       circuitSkipCount++;
+      productErrorRows.push(skippedRow(product.id, channel));
       return false;
     });
     // 한 상품의 채널들은 서로 다른 호스트이므로 동시에 호출
@@ -807,9 +817,10 @@ export async function collectAll(
           });
         }
       } catch (error) {
-        // 차단 누적으로 채널을 멈춘 경우는 상품·URL 문제가 아니다 — scrape_errors에 남기면
-        // 연속 실패 백오프에 잡혀 멀쩡한 상품이 며칠 쉬게 된다. 실행 요약에서 한 번만 알린다.
+        // 차단 누적으로 채널을 멈춘 경우는 상품·URL 문제가 아니다 — 실패가 아니라 '건너뜀'(skipped)으로 남겨
+        // 화면에는 이유가 보이되 연속 실패 백오프에는 잡히지 않게 한다.
         if (error instanceof CrawlerHaltedError) {
+          productErrorRows.push(skippedRow(product.id, channel));
           return { ...result, error: 'crawler_halted' };
         }
         const message = error instanceof Error ? error.message : String(error);
@@ -930,7 +941,7 @@ export async function collectAll(
   const failed = results.filter((r) => !r.success).length;
 
   // zone 장애 서킷브레이커가 이번 실행에서 어떤 채널을 차단했는지 — 과금 누수 조기 차단 관측.
-  // 건너뛴 상품은 scrape_errors에 남지 않으므로 errors에 실어 collect_requests.error_message로 드러낸다.
+  // 건너뛴 상품은 실패 집계에 들어가지 않으므로 errors에 실어 collect_requests.error_message로 드러낸다.
   const tripped = trippedChannels();
   if (tripped.length > 0) {
     const message =

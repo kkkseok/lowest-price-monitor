@@ -55,3 +55,13 @@ test('가격의 collected_at이 없고 실패도 없으면 판매 상태를 따�
 test('가격도 실패도 없으면 pending', () => {
   assert.deepEqual(deriveStatus(undefined, undefined), { status: 'pending' });
 });
+
+test('건너뜀은 오늘·어제 받은 가격을 가리지 않는다', () => {
+  const r = deriveStatus(price(), error('2026-12-01T00:00:00.000Z', '건너뜀 — 같은 판매처 접속이 막혀 이번 수집에서 요청하지 않음'));
+  assert.deepEqual(r, { status: 'on_sale' });
+});
+
+test('가격 없이 건너뜀만 있으면 실패 상태(화면 문구는 건너뜀)', () => {
+  const msg = '건너뜀 — 같은 판매처 접속이 막혀 이번 수집에서 요청하지 않음';
+  assert.deepEqual(deriveStatus(undefined, error('2026-12-01T00:00:00.000Z', msg)), { status: 'failed', failure_message: msg });
+});

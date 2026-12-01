@@ -2,7 +2,7 @@
 
 import type { ChannelPrice } from '@/types/database';
 import { CHANNEL_STATUS_LABELS, CHANNEL_STATUS_STYLES } from '@/lib/channel-status';
-import { shortFailureLabel } from '@/lib/failure-cause';
+import { failureHint, shortFailureLabel } from '@/lib/failure-cause';
 import { withGwa } from '@/lib/korean';
 import {
   GAP_ALERT_PCT,
@@ -23,9 +23,13 @@ export function StatusBadge({ cp }: { cp: ChannelPrice }) {
       : cp.status === 'stale' && cp.last_known
         ? `${shortDate(cp.last_known.date)} 기준`
         : CHANNEL_STATUS_LABELS[cp.status];
-  const title =
-    cp.failure_message ??
-    (cp.status === 'stale' ? '오늘·어제 수집 기록이 없어 마지막으로 수집된 가격입니다' : undefined);
+  const title = cp.failure_message
+    ? failureHint(cp.failure_message)
+    : cp.status === 'stale'
+      ? '최근 수집이 없어 마지막 가격'
+      : cp.status === 'unknown'
+        ? '판매처 페이지에 품절 여부 표시가 없어 판단하지 못함'
+        : undefined;
   const chip = cp.status === 'sold_out' || cp.status === 'failed';
   const shown = shownPrice(cp);
   const staleDate = shown?.stale && shown.date && cp.status !== 'stale' ? shortDate(shown.date) : null;

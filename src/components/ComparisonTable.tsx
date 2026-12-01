@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { Channel, ChannelInfo, DashboardSortKey, PriceWithChange } from '@/types/database';
 import { CHANNEL_COL, CompactPriceCell, FitText, type CompareMode } from './CompactPriceCell';
-import { shortFailureLabel } from '@/lib/failure-cause';
+import { failureHint, shortFailureLabel } from '@/lib/failure-cause';
 import { baselineShown, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
 
 interface ComparisonTableProps {
@@ -137,7 +137,7 @@ function BaseCell({
 }) {
   if (!cp || cp.status === 'no_url') {
     return (
-      <span className="text-xs font-medium text-red-700" title="쿠팡 URL 미등록 — 다른 채널과 비교할 기준이 없습니다">
+      <span className="text-xs font-medium text-red-700" title="쿠팡 URL 미등록 — 다른 판매처와 비교할 기준이 없음">
         URL 없음
       </span>
     );
@@ -159,7 +159,7 @@ function BaseCell({
     </>
   );
   return url ? (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="block hover:underline" title={cp.failure_message ?? '쿠팡 판매 페이지를 새 탭으로 엽니다'}>
+    <a href={url} target="_blank" rel="noopener noreferrer" className="block hover:underline" title={cp.failure_message ? failureHint(cp.failure_message) : '누르면 쿠팡 판매 페이지가 새 탭으로 열림'}>
       {body}
     </a>
   ) : (

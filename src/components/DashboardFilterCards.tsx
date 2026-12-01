@@ -1,7 +1,6 @@
 'use client';
 
 import type { DashboardFilterCounts, DashboardFilterKey } from '@/types/database';
-import { withGwa } from '@/lib/korean';
 
 interface DashboardFilterCardsProps {
   value: DashboardFilterKey;
@@ -10,6 +9,7 @@ interface DashboardFilterCardsProps {
   baseName: string;
   /** 검색·브랜드가 걸려 있으면 "전체"가 아니라 결과 수임을 밝힌다 */
   isScoped: boolean;
+  tolPct: number;
 }
 
 /**
@@ -22,42 +22,43 @@ export default function DashboardFilterCards({
   counts,
   baseName,
   isScoped,
+  tolPct,
 }: DashboardFilterCardsProps) {
   const cards: Array<{ key: DashboardFilterKey; label: string; hint: string; tone: string }> = [
     {
       key: 'all',
       label: isScoped ? '검색 결과' : '전체 상품',
-      hint: '활성 상품',
+      hint: '등록된 상품 전체',
       tone: 'text-gray-900',
+    },
+    {
+      key: 'cheaper',
+      label: `${baseName}보다 싼 곳 있음`,
+      hint: `판매중인 판매처 중 ${baseName}보다 싸게 파는 곳이 있는 상품`,
+      tone: 'text-blue-700',
+    },
+    {
+      key: 'outOfRange',
+      label: '허용 범위 밖 있음',
+      hint: `${baseName}보다 허용 범위(±${tolPct}%)를 넘게 비싸게 파는 판매처가 있는 상품`,
+      tone: 'text-red-700',
     },
     {
       key: 'soldOut',
-      label: '품절 채널 있음',
-      hint: `가장 최근 수집에서 품절로 확인된 채널이 있음 (${baseName} 포함)`,
-      tone: 'text-orange-700',
-    },
-    {
-      key: 'failed',
-      label: '수집 실패',
-      hint: '가장 최근 수집이 실패한 채널이 있음',
-      tone: 'text-purple-700',
-    },
-    {
-      key: 'changed',
-      label: '가격 변동',
-      hint: '어제 대비 가격이 바뀐 채널이 있음',
+      label: '품절 있음',
+      hint: `품절로 표시된 판매처가 있는 상품 (${baseName} 포함)`,
       tone: 'text-gray-900',
     },
     {
-      key: 'suspect',
-      label: 'URL 확인 필요',
-      hint: `${withGwa(baseName)} 가격이 ±50% 이상 차이 나는 채널이 있음 — 수량·묶음이 다른 페이지가 등록됐을 가능성`,
+      key: 'failed',
+      label: '수집 안 된 곳 있음',
+      hint: '최근 수집에서 가격을 받지 못한 판매처가 있는 상품 (접속 막힘·가격 못 읽음·건너뜀 등)',
       tone: 'text-amber-700',
     },
     {
       key: 'noBaseline',
-      label: `${baseName}가 없음`,
-      hint: `${baseName} URL이 없거나 수집 이력이 없어 비교 불가`,
+      label: `${baseName} 가격 없음`,
+      hint: `${baseName} URL이 없거나 아직 수집되지 않아 비교할 수 없는 상품`,
       tone: 'text-gray-500',
     },
   ];

@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
-import type {
-  DashboardFilterKey,
-  DashboardResponse,
-  DashboardSortKey,
-  ProductIdsResponse,
+import {
+  DASHBOARD_FILTER_KEYS,
+  DEFAULT_TOL_PCT,
+  type DashboardFilterKey,
+  type DashboardResponse,
+  type DashboardSortKey,
+  type ProductIdsResponse,
 } from '@/types/database';
 import { selectAllRangeParallel } from '@/lib/query-chunk';
 import { escapeIlikeTerm, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
@@ -18,7 +20,6 @@ type Supabase = ReturnType<typeof createServiceClient>;
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
 const SORT_KEYS: DashboardSortKey[] = ['default', 'spread', 'drop', 'rise', 'price_asc', 'price_desc', 'name'];
-const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed', 'suspect', 'noBaseline'];
 
 /**
  * 대시보드 메인 화면용 통합 라우트 (v3 — 비교 기준 채널 중심).
@@ -65,9 +66,12 @@ export async function GET(request: NextRequest) {
       .map((s) => s.trim())
       .filter(Boolean);
     const rawFilter = searchParams.get('filter');
-    const filter: DashboardFilterKey = FILTER_KEYS.includes(rawFilter as DashboardFilterKey)
+    const filter: DashboardFilterKey = DASHBOARD_FILTER_KEYS.includes(rawFilter as DashboardFilterKey)
       ? (rawFilter as DashboardFilterKey)
       : 'all';
+    // 허용 범위(%) — '범위 밖' 필터 판정에 쓴다. 화면 버튼과 같은 값만 받는다
+    const rawTol = Number(searchParams.get('tol'));
+    const tolPct = [5, 10, 20].includes(rawTol) ? rawTol : DEFAULT_TOL_PCT;
     const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1);
     const pageSize = Math.min(
       MAX_PAGE_SIZE,
@@ -136,7 +140,7 @@ export async function GET(request: NextRequest) {
         total: 0,
         page,
         page_size: pageSize,
-        counts: computeFilterCounts([], baseline),
+        counts: computeFilterCounts([], baseline, tolPct),
         brand_counts: buildBrandCounts(searchedProducts),
         lastCollectedAt: await buildLastCollectedAt(supabase),
       };
@@ -151,9 +155,9 @@ export async function GET(request: NextRequest) {
     timer.mark('current');
 
     // 3) 전체 기준 집계 + 필터
-    const counts = computeFilterCounts(allItems, baseline);
+    const counts = computeFilterCounts(allItems, baseline, tolPct);
     const brandCounts = buildBrandCounts(searchedProducts);
-    const filteredItems = allItems.filter((item) => matchesFilter(item, filter, baseline));
+    const filteredItems = allItems.filter((item) => matchesFilter(item, filter, baseline, tolPct));
 
     if (idsOnly) {
       const body: ProductIdsResponse = {

@@ -68,8 +68,12 @@ export function deriveStatus(
 ): { status: ChannelStatus; failure_message?: string } {
   const currentAt = current?.collected_at ? Date.parse(current.collected_at) : NaN;
   const errorAt = latestError ? Date.parse(latestError.created_at) : NaN;
+  // 건너뜀은 이번에 요청하지 않았다는 뜻일 뿐 — 오늘·어제 받은 가격이 있으면 그 가격이 현재 상태다
+  const skipped = !!latestError && classifyFailure(latestError.error_message) === 'skipped';
   const errorIsLatest =
-    !!latestError && (!current || !Number.isFinite(currentAt) || errorAt > currentAt);
+    !!latestError &&
+    !(skipped && current) &&
+    (!current || !Number.isFinite(currentAt) || errorAt > currentAt);
 
   if (errorIsLatest && latestError) {
     const soldOut = classifyFailure(latestError.error_message) === 'soldout';

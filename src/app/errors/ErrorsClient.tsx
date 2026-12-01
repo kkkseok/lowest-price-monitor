@@ -15,6 +15,7 @@ import { useUrlState, enumCodec } from '@/hooks/useUrlState';
 import {
   FAILURE_CAUSE_LABELS as CAUSE_LABELS,
   classifyFailure as classifyCause,
+  failureHint,
   type FailureCause as ErrorCause,
 } from '@/lib/failure-cause';
 
@@ -364,9 +365,15 @@ function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardPro
         </div>
       </dl>
 
-      <div className="mt-2 text-[11px] text-red-600 font-mono break-words bg-red-50 rounded px-2 py-1">
-        {row.last_failure_message}
-      </div>
+      <p className="mt-2 text-sm text-gray-800">
+        <span className="font-medium">{CAUSE_LABELS[classifyCause(row.last_failure_message)]}</span>
+        <span className="text-gray-500"> — {failureHint(row.last_failure_message)}</span>
+      </p>
+      {/* 수집기 원문은 사이트 규칙을 고칠 때만 필요 — 접어 둔다 */}
+      <details className="mt-1 text-[11px] text-gray-500">
+        <summary className="cursor-pointer select-none">수집 기록 원문</summary>
+        <p className="mt-1 font-mono break-words">{row.last_failure_message}</p>
+      </details>
 
       {/* 원인을 본 자리에서 바로 조치하도록 — 상세로 갔다가 관리 화면으로 다시 가는 왕복을 줄인다 */}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">

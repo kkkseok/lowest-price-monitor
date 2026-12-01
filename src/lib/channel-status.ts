@@ -7,7 +7,7 @@ export const CHANNEL_STATUS_LABELS: Record<ChannelStatus, string> = {
   failed: '수집 실패',
   stale: '지난 가격',
   pending: '수집 전',
-  unknown: '상태 미확인',
+  unknown: '품절 여부 모름',
   no_url: 'URL 없음',
 };
 
