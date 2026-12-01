@@ -1,76 +1,47 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import type { PricePoint } from '@/types/database';
 
 interface UsePriceHistoryOptions {
-  channel?: string;
   startDate?: string;
-  endDate?: string;
-  limit?: number;
+}
+
+interface Loaded {
+  key: string;
+  data: PricePoint[];
+  error: string | null;
 }
 
 /**
- * 상품의 가격 이력을 조회한다.
- * initialData가 주어지면 첫 마운트의 fetch는 건너뛰고 그 값을 그대로 사용 (서버 프리페치 결과 재사용).
- * options가 바뀌면(기간 토글 등) 클라이언트에서 다시 fetch.
+ * 상품의 가격 이력을 조회한다. 기간이 바뀌면 다시 불러온다.
+ * 로딩 여부는 "마지막으로 받은 응답이 지금 요청의 것인가"로 계산한다 — effect 안에서 바로
+ * setState하지 않고, 늦게 온 예전 기간 응답이 새 기간 화면을 덮어쓰지도 않는다.
  */
-export function usePriceHistory(
-  productId: string | null,
-  options: UsePriceHistoryOptions = {},
-  initialData?: PricePoint[]
-) {
-  const [data, setData] = useState<PricePoint[]>(initialData ?? []);
-  const [loading, setLoading] = useState<boolean>(initialData ? false : true);
-  const [error, setError] = useState<string | null>(null);
-  // 서버에서 받은 초기 데이터가 있을 때 첫 effect 호출 1회만 스킵
-  const skipFirstFetchRef = useRef<boolean>(!!initialData);
+export function usePriceHistory(productId: string, options: UsePriceHistoryOptions = {}) {
+  const params = new URLSearchParams({ product_id: productId });
+  if (options.startDate) params.set('start_date', options.startDate);
+  const key = params.toString();
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
 
-  // 마지막 요청 번호 — 90일을 누른 직후 7일을 누르면 늦게 온 90일 응답이 7일 화면을 덮어쓴다
-  const latestRequestRef = useRef(0);
-
-  const fetchHistory = useCallback(
-    async (signal?: AbortSignal) => {
-      if (!productId) return;
-      const requestId = ++latestRequestRef.current;
-      const isStale = () => signal?.aborted === true || requestId !== latestRequestRef.current;
-
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams({ product_id: productId });
-        if (options.channel) params.set('channel', options.channel);
-        if (options.startDate) params.set('start_date', options.startDate);
-        if (options.endDate) params.set('end_date', options.endDate);
-        if (options.limit) params.set('limit', String(options.limit));
-
-        const res = await fetch(`/api/prices?${params.toString()}`, { signal });
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/prices?${key}`, { signal: controller.signal })
+      .then(async (res) => {
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
           throw new Error(body.error || '가격 기록을 불러오지 못했어요.');
         }
-        const result: PricePoint[] = await res.json();
-        if (isStale()) return;
-        setData(result);
-      } catch (err) {
-        if (isStale()) return;
-        setError(err instanceof Error ? err.message : '알 수 없는 오류');
-      } finally {
-        if (!isStale()) setLoading(false);
-      }
-    },
-    [productId, options.channel, options.startDate, options.endDate, options.limit]
-  );
-
-  useEffect(() => {
-    if (skipFirstFetchRef.current) {
-      skipFirstFetchRef.current = false;
-      return;
-    }
-    const controller = new AbortController();
-    fetchHistory(controller.signal);
+        return (await res.json()) as PricePoint[];
+      })
+      .then(
+        (data) => setLoaded({ key, data, error: null }),
+        (err: unknown) => {
+          if (controller.signal.aborted) return;
+          setLoaded({ key, data: [], error: err instanceof Error ? err.message : '알 수 없는 오류' });
+        }
+      );
     return () => controller.abort();
-  }, [fetchHistory]);
+  }, [key]);
 
-  const refetch = useCallback(() => fetchHistory(), [fetchHistory]);
-
-  return { data, loading, error, refetch };
+  const current = loaded?.key === key ? loaded : null;
+  return { data: current?.data ?? [], loading: current === null, error: current?.error ?? null };
 }

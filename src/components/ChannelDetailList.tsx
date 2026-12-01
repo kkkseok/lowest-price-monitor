@@ -2,7 +2,6 @@
 
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
-import { channelColor } from '@/lib/channel-utils';
 import { failureHint } from '@/lib/failure-cause';
 import { baselineShown, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
 
@@ -20,11 +19,12 @@ function formatCollectedAt(iso: string | null | undefined): string {
 }
 
 /**
- * 한 상품의 전체 채널 — 표 펼침·모바일 카드 펼침 공용.
- * 순서: 기준 채널 → 현재가 있는 채널(싼 순) → 가격 없는 채널 → URL 미등록.
+ * 한 상품의 전체 채널 — 가격 상세의 중심 표.
+ * 순서: 기준 채널 → 현재가 있는 채널(싼 순 = 쿠팡 대비 차액 작은 순) → 가격 없는 채널 → URL 미등록.
  */
 export default function ChannelDetailList({ item, channels, baseline }: ChannelDetailListProps) {
   const base = baselineShown(item, baseline);
+  const baseName = channels.find((c) => c.code === baseline)?.name ?? '기준';
   const rank = (code: Channel): [number, number] => {
     const cp = channelPrice(item, code);
     if (code === baseline) return [0, 0];
@@ -45,9 +45,8 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
           <tr>
             <th className="px-3 py-1.5 text-left font-medium">채널</th>
             <th className="px-3 py-1.5 text-right font-medium">가격</th>
-            <th className="px-3 py-1.5 text-right font-medium">기준 대비</th>
+            <th className="px-3 py-1.5 text-right font-medium">{baseName} 대비</th>
             <th className="px-3 py-1.5 text-left font-medium">상태</th>
-            <th className="px-3 py-1.5 text-left font-medium hidden sm:table-cell">판매처</th>
             <th className="px-3 py-1.5 text-left font-medium hidden sm:table-cell">수집</th>
           </tr>
         </thead>
@@ -57,15 +56,15 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
             const url = item.urls[ch.code];
             const shown = shownPrice(cp);
             const isBase = ch.code === baseline;
+            // 지난 가격이면 그 가격을 판 판매처·날짜 — 가격과 판매처가 엇갈리지 않게 같은 출처에서
+            const store = shown?.stale ? cp?.last_known?.store_name : cp?.store_name;
+            const when = shown?.stale
+              ? cp?.last_known && shortDate(cp.last_known.date)
+              : formatCollectedAt(cp?.collected_at);
             return (
               <tr key={ch.code} className="border-t border-gray-100">
-                <td className="px-3 py-1.5 whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: channelColor(channels, ch.code) }}
-                      aria-hidden
-                    />
+                <td className="px-3 py-1.5">
+                  <div className="whitespace-nowrap">
                     {url ? (
                       <a
                         href={url}
@@ -80,8 +79,14 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                     ) : (
                       <span className="text-gray-400">{ch.name}</span>
                     )}
-                    {isBase && <span className="text-[11px] text-gray-400">기준</span>}
-                  </span>
+                    {isBase && <span className="ml-1 text-[11px] text-blue-600">기준</span>}
+                  </div>
+                  {/* 판매처는 네이버 카탈로그 같은 곳에만 있어 열 대신 채널 아래에 */}
+                  {store && (
+                    <div className="text-[11px] text-gray-500 max-w-[180px] truncate" title={store}>
+                      {store}
+                    </div>
+                  )}
                 </td>
                 <td
                   className={`px-3 py-1.5 text-right tabular-nums ${
@@ -91,7 +96,7 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                   {shown ? `${shown.price.toLocaleString('ko-KR')}원` : '—'}
                 </td>
                 <td className="px-3 py-1.5 text-right">
-                  {!isBase && cp ? <BaselineDiff cp={cp} base={base} /> : null}
+                  {!isBase && cp ? <BaselineDiff cp={cp} base={base} baseName={baseName} /> : null}
                 </td>
                 <td className="px-3 py-1.5">
                   {cp ? <StatusBadge cp={cp} /> : null}
@@ -105,23 +110,9 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                     </p>
                   )}
                 </td>
-                {/* 지난 가격이면 그 가격을 판 판매처·날짜 — 가격과 판매처가 엇갈리지 않게 같은 출처에서 */}
-                {(() => {
-                  const store = shown?.stale ? cp?.last_known?.store_name : cp?.store_name;
-                  const when = shown?.stale
-                    ? cp?.last_known && shortDate(cp.last_known.date)
-                    : formatCollectedAt(cp?.collected_at);
-                  return (
-                    <>
-                      <td className="px-3 py-1.5 text-gray-600 hidden sm:table-cell max-w-[160px] truncate" title={store ?? undefined}>
-                        {store ?? ''}
-                      </td>
-                      <td className="px-3 py-1.5 text-gray-400 hidden sm:table-cell whitespace-nowrap tabular-nums">
-                        {when ?? ''}
-                      </td>
-                    </>
-                  );
-                })()}
+                <td className="px-3 py-1.5 text-gray-400 hidden sm:table-cell whitespace-nowrap tabular-nums">
+                  {when ?? ''}
+                </td>
               </tr>
             );
           })}

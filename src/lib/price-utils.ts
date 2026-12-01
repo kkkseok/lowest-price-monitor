@@ -63,11 +63,6 @@ export function vsBaseline(
 
 /** 이 비율 이상 쿠팡과 차이 나면 화면에서 굵게 — 훑어볼 때 눈에 걸리도록 */
 export const GAP_ALERT_PCT = 10;
-/**
- * 이 비율 이상이면 가격 차이라기보다 다른 구성(수량·묶음)의 페이지가 등록됐을 가능성이 크다
- * (실측: x18개 상품의 네이버 URL이 단품 카탈로그라 −94%). 수집 이상치 판정(±50%)과 같은 폭.
- */
-export const GAP_SUSPECT_PCT = 50;
 
 /**
  * 쿠팡과 가장 크게 벌어진 채널의 차이(%, 절댓값). 같은 날짜끼리의 비교를 우선하고,
@@ -97,7 +92,7 @@ export function hasAnyUrl(item: PriceWithChange): boolean {
  * 판매중 채널의 현재가 대비 쿠팡 % 목록 — 품절·수집 안 됨·지난 가격은 지금 살 수 있는 가격이 아니라 뺀다.
  * 화면 칸 색(파랑·빨강)과 같은 기준이어야 필터 개수와 표가 맞는다.
  */
-function freshGaps(item: PriceWithChange, baseline: Channel | null): number[] {
+export function freshGaps(item: PriceWithChange, baseline: Channel | null): number[] {
   const base = baselineShown(item, baseline);
   if (!base || base.stale) return [];
   const out: number[] = [];
