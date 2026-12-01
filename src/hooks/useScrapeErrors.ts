@@ -22,7 +22,7 @@ async function fetchErrors(): Promise<ErrorGroupRow[]> {
   const res = await fetch('/api/errors?group_by=product_channel');
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || '에러 로그를 불러오지 못했습니다.');
+    throw new Error(body.error || '잠시 후 다시 시도해 주세요.');
   }
   return (await res.json()) as ErrorGroupRow[];
 }

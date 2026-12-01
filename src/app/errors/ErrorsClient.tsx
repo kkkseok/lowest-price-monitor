@@ -78,13 +78,13 @@ export default function ErrorsPage() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        toast.error(`비활성화 실패: ${body.error ?? res.statusText}. 잠시 후 다시 시도하세요.`);
+        toast.error(`비활성화하지 못했어요: ${body.error ?? res.statusText}. 잠시 후 다시 시도해 주세요.`);
         return;
       }
-      toast.success('비활성화했습니다. 상품 관리에서 다시 켤 수 있습니다.');
+      toast.success('비활성화했어요. 상품 관리에서 다시 켤 수 있어요.');
       refetch();
     } catch {
-      toast.error('비활성화 중 네트워크 오류가 났습니다. 연결을 확인하고 다시 시도하세요.');
+      toast.error('네트워크 오류로 비활성화하지 못했어요. 연결을 확인하고 다시 시도해 주세요.');
     } finally {
       setBusy(productId, null);
     }
@@ -136,9 +136,9 @@ export default function ErrorsPage() {
           <div className="space-y-4 text-sm text-gray-700">
             <p>
               <strong className="break-words">{confirmDeactivate.product_name}</strong>을(를)
-              수집 대상에서 뺍니다. 모든 채널의 수집이 멈추고 대시보드에서도 빠집니다.
+              수집 대상에서 빼요. 모든 채널의 수집이 멈추고 대시보드에서도 빠져요.
             </p>
-            <p className="text-gray-500">상품 관리 화면에서 언제든 다시 활성화할 수 있습니다.</p>
+            <p className="text-gray-500">상품 관리 화면에서 언제든 다시 활성화할 수 있어요.</p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -164,9 +164,9 @@ export default function ErrorsPage() {
       </Modal>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">수집 에러 로그</h1>
+          <h1 className="text-2xl font-bold text-gray-900">수집 실패 기록</h1>
           <p className="text-xs text-gray-500 mt-1">
-            최근 14일 기준 · 상품 × 채널 그룹 · 연속 실패 많은 순
+            최근 14일 · 상품·채널별로 묶음 · 연속 실패가 많은 순
           </p>
         </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="채널 필터">
@@ -219,7 +219,7 @@ export default function ErrorsPage() {
 
       {fetchError && (
         <div role="alert" className="mx-auto max-w-md py-12 text-center">
-          <p className="text-red-600">에러 로그를 불러오지 못했습니다: {fetchError}</p>
+          <p className="text-red-600">수집 실패 기록을 불러오지 못했어요: {fetchError}</p>
           <button
             type="button"
             onClick={() => refetch()}
@@ -234,16 +234,16 @@ export default function ErrorsPage() {
         noRecentAttempt ? (
           // 실패 기록이 없는 이유가 "수집이 돌지 않아서"일 수 있다 — 정상으로 오독하지 않게 구분
           <div className="mx-auto max-w-md text-center py-12">
-            <div className="text-gray-700 font-medium">최근 14일간 수집 시도가 없습니다</div>
+            <div className="text-gray-700 font-medium">최근 14일 동안 수집한 적이 없어요</div>
             <p className="mt-1 text-sm text-gray-500">
-              에러가 없는 것이 아니라 수집 자체가 돌지 않았습니다.
+              실패가 없는 게 아니라 수집이 아예 돌지 않았어요.
               {health?.last_attempt_at &&
                 ` 마지막 시도: ${formatAbsolute(health.last_attempt_at)}.`}
             </p>
           </div>
         ) : causeFilter !== 'all' && channelRows.length > 0 ? (
           <div className="text-center py-12 text-gray-500">
-            선택한 원인({CAUSE_LABELS[causeFilter]})에 해당하는 에러가 없습니다.
+            선택한 원인({CAUSE_LABELS[causeFilter]})으로 실패한 곳이 없어요.
             <button
               type="button"
               onClick={() => setCauseFilter('all')}
@@ -255,8 +255,8 @@ export default function ErrorsPage() {
         ) : (
           <div className="text-center py-12 text-gray-400">
             {channelFilter === 'all'
-              ? '최근 14일간 수집 에러가 없습니다.'
-              : `${channelName(channels, channelFilter)} 채널의 수집 에러가 없습니다.`}
+              ? '최근 14일 동안 수집 실패가 없어요.'
+              : `${channelName(channels, channelFilter)} 채널의 수집 실패가 없어요.`}
           </div>
         )
       )}
@@ -332,7 +332,7 @@ function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardPro
         <span className="text-xs text-gray-500">연속 실패</span>
         {severe && (
           <span className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded px-1.5 py-0.5 ml-auto">
-            <span aria-hidden="true">⚠ </span>점검 필요
+            점검 필요
           </span>
         )}
       </div>
@@ -381,7 +381,7 @@ function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardPro
           href={`/products/manage?id=${row.product_id}`}
           className="min-h-8 inline-flex items-center px-2.5 py-1 text-xs rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
         >
-          <span aria-hidden="true">✏ </span>URL 수정
+          URL 수정
         </Link>
         <button
           type="button"
@@ -393,7 +393,7 @@ function ErrorGroupCard({ row, channels, busy, onDeactivate }: ErrorGroupCardPro
             '처리 중…'
           ) : (
             <>
-              <span aria-hidden="true">🚫 </span>비활성화
+              비활성화
             </>
           )}
         </button>

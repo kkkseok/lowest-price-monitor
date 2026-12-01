@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
         return q.range(from, to);
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : '수집 실패 로그 조회 실패';
+      const message = e instanceof Error ? e.message : '수집 실패 기록을 불러오지 못했어요';
       return NextResponse.json({ error: message }, { status: 500 });
     }
 
@@ -180,6 +180,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(result);
   } catch (err) {
     console.error('[api/errors]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }

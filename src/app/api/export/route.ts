@@ -72,13 +72,13 @@ export async function POST(request: NextRequest) {
     try {
       body = (await request.json()) as ExportRequest;
     } catch {
-      return NextResponse.json({ error: '잘못된 요청 본문입니다.' }, { status: 400 });
+      return NextResponse.json({ error: '요청 내용을 읽지 못했어요.' }, { status: 400 });
     }
 
     const { start_date: startDate, end_date: endDate } = body;
     if (!isDateKey(startDate) || !isDateKey(endDate)) {
       return NextResponse.json(
-        { error: 'start_date와 end_date는 YYYY-MM-DD 형식으로 필수입니다.' },
+        { error: '시작일과 종료일을 모두 골라 주세요.' },
         { status: 400 }
       );
     }
@@ -95,13 +95,13 @@ export async function POST(request: NextRequest) {
     if (!countOnly) {
       if (!isNonNegativeInt(offset) || !isNonNegativeInt(limit) || limit === 0 || limit > EXPORT_PAGE_MAX) {
         return NextResponse.json(
-          { error: `offset은 0 이상, limit은 1~${EXPORT_PAGE_MAX} 사이 정수여야 합니다.` },
+          { error: `한 번에 1~${EXPORT_PAGE_MAX}행까지만 요청할 수 있어요.` },
           { status: 400 }
         );
       }
       if (targetIds && targetIds.length > EXPORT_IDS_PER_REQUEST) {
         return NextResponse.json(
-          { error: `product_ids는 요청당 ${EXPORT_IDS_PER_REQUEST}개까지입니다. 나눠서 요청하세요.` },
+          { error: `한 번에 상품 ${EXPORT_IDS_PER_REQUEST}개까지만 요청할 수 있어요. 나눠서 요청해 주세요.` },
           { status: 400 }
         );
       }
@@ -123,8 +123,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            `원본 수집 로그는 최근 ${RAW_RETENTION_MONTHS}개월(${cutoff} 이후)만 보관됩니다. ` +
-            `그 이전 기간은 "일별 최저가 요약" 모드를 사용하세요.`,
+            `모든 수집 기록은 최근 ${RAW_RETENTION_MONTHS}개월치(${cutoff} 이후)만 보관해요. ` +
+            `그보다 오래된 기간은 '일별 최저가 요약'으로 받아 주세요.`,
         },
         { status: 400 }
       );
@@ -170,7 +170,7 @@ export async function POST(request: NextRequest) {
         return q.range(from, to);
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : '가격 이력 조회 실패';
+      const message = e instanceof Error ? e.message : '가격 기록을 불러오지 못했어요';
       return NextResponse.json({ error: message }, { status: 500 });
     }
 
@@ -187,7 +187,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(rows);
   } catch (err) {
     console.error('[api/export]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }
 
@@ -243,7 +243,7 @@ async function handleDaily(
       return q.range(from, to);
     });
   } catch (e) {
-    const message = e instanceof Error ? e.message : '일별 요약 조회 실패';
+    const message = e instanceof Error ? e.message : '일별 최저가 요약을 불러오지 못했어요';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 

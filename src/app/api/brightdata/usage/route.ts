@@ -180,6 +180,6 @@ export async function GET() {
     });
   } catch (err) {
     console.error('[api/brightdata/usage]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }

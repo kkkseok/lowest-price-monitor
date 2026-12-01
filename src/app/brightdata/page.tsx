@@ -96,7 +96,7 @@ export default function BrightDataPage() {
       const res = await fetch('/api/brightdata/balance', { cache: 'no-store' });
       const body = await res.json();
       if (!res.ok) {
-        setBalanceError(body.error ?? `잔액 조회 실패 (${res.status})`);
+        setBalanceError(body.error ?? '잔액을 불러오지 못했어요.');
         setBalanceErrorMeta({
           code: body.code,
           permissionUrl: body.permissionUrl,
@@ -105,7 +105,7 @@ export default function BrightDataPage() {
       }
       setBalance(body);
     } catch (err) {
-      setBalanceError(err instanceof Error ? err.message : '잔액 조회 실패');
+      setBalanceError(err instanceof Error ? err.message : '잔액을 불러오지 못했어요.');
     } finally {
       setBalanceLoading(false);
     }
@@ -123,15 +123,15 @@ export default function BrightDataPage() {
       const body = await res.json();
       if (!res.ok) {
         toast.error(
-          `동기화 실패: ${body.error ?? `HTTP ${res.status}`}. 잠시 후 다시 시도하고, 계속되면 Bright Data 토큰을 확인하세요.`
+          `Bright Data 집계를 가져오지 못했어요: ${body.error ?? '응답이 없어요'}. 잠시 후 다시 시도해 주세요. 계속 안 되면 Bright Data 접속 키를 확인해 주세요.`
         );
         return;
       }
-      toast.success('Bright Data 공식 통계 동기화 완료');
+      toast.success('Bright Data 집계를 가져왔어요');
       await refetch();
     } catch (err) {
       toast.error(
-        `동기화 중 오류: ${err instanceof Error ? err.message : '알 수 없는 오류'}. 연결을 확인하고 다시 시도하세요.`
+        `Bright Data 집계를 가져오다 오류가 났어요: ${err instanceof Error ? err.message : '알 수 없는 오류'}. 연결을 확인하고 다시 시도해 주세요.`
       );
     } finally {
       setSyncing(false);
@@ -159,7 +159,7 @@ export default function BrightDataPage() {
   if (error) {
     return (
       <div role="alert" className="mx-auto max-w-md py-12 text-center">
-        <p className="text-red-600">사용량을 불러오지 못했습니다: {error}</p>
+        <p className="text-red-600">사용량을 불러오지 못했어요: {error}</p>
         <button
           type="button"
           onClick={() => refetch()}
@@ -181,7 +181,7 @@ export default function BrightDataPage() {
         <HeadlineStat
           label="이번 달 비용"
           value={formatUsd(official ? official.estimatedCostUsd : usage.month.estimatedCostUsd)}
-          note={official ? '공식 과금 기준' : '로컬 추정'}
+          note={official ? 'Bright Data 청구 기준' : '자체 집계로 추정'}
         />
         <HeadlineStat
           label="월말 예상"
@@ -192,18 +192,18 @@ export default function BrightDataPage() {
                 ? formatUsd(projected.estimatedCostUsd)
                 : '—'
           }
-          note={official ? '공식 기준 추정' : '로컬 추정'}
+          note={official ? 'Bright Data 청구 기준으로 추정' : '자체 집계로 추정'}
         />
         <HeadlineStat
           label="계정 잔액"
           value={balance && balance.balance !== null ? formatUsd(balance.balance) : '—'}
           note={
             balanceError
-              ? '조회 실패 — 아래 참고'
+              ? '불러오지 못했어요 (아래 참고)'
               : balanceRunwayMonths !== null
-                ? `현재 페이스로 ${balanceRunwayMonths.toFixed(1)}개월`
+                ? `지금 쓰는 속도면 ${balanceRunwayMonths.toFixed(1)}개월`
                 : balance === null
-                  ? '조회 중'
+                  ? '불러오는 중'
                   : ''
           }
           danger={!!balanceError || (balanceRunwayMonths !== null && balanceRunwayMonths < 1)}
@@ -226,15 +226,15 @@ export default function BrightDataPage() {
                     rel="noreferrer"
                     className="inline-block mt-1 text-blue-600 hover:text-blue-700 underline"
                   >
-                    Bright Data 토큰 권한 설정 열기
+                    Bright Data 접속 키 권한 설정 열기
                   </a>
                 )}
                 <div className="mt-1 text-xs text-gray-500">
-                  잔액만 조회하지 못했습니다. 사용량과 예상 비용은 로컬 수집 로그 기준으로 계속 계산됩니다.
+                  잔액만 불러오지 못했어요. 사용량과 예상 비용은 자체 집계로 계속 계산해요.
                 </div>
               </div>
             ) : balance === null ? (
-              <div className="text-sm text-gray-500">조회 중…</div>
+              <div className="text-sm text-gray-500">불러오는 중…</div>
             ) : (
               <div className="flex items-baseline gap-6 flex-wrap">
                 <div>
@@ -247,7 +247,7 @@ export default function BrightDataPage() {
                   <div className="text-xl font-semibold text-gray-700">
                     {balance.pendingCosts !== null ? formatUsd(balance.pendingCosts) : '—'}
                   </div>
-                  <div className="text-xs text-gray-400 mt-1">미청구 비용 (pending)</div>
+                  <div className="text-xs text-gray-400 mt-1">이번 달 미청구 금액</div>
                 </div>
                 {balanceRunwayMonths !== null && officialMonthlyCostUsd !== null && (
                   <div>
@@ -259,7 +259,7 @@ export default function BrightDataPage() {
                       {balanceRunwayMonths.toFixed(1)}개월
                     </div>
                     <div className="text-xs text-gray-400 mt-1">
-                      현재 페이스 기준 (월 {formatUsd(officialMonthlyCostUsd)})
+                      지금 쓰는 속도 기준 (월 {formatUsd(officialMonthlyCostUsd)})
                     </div>
                   </div>
                 )}
@@ -274,14 +274,14 @@ export default function BrightDataPage() {
             disabled={balanceLoading}
             className="px-3 py-1.5 text-sm border rounded-md hover:bg-gray-50 disabled:opacity-50"
           >
-            {balanceLoading ? '조회 중…' : '새로고침'}
+            {balanceLoading ? '불러오는 중…' : '새로고침'}
           </button>
         </div>
       </div>
 
       {/* 오늘/이번 달/예상 KPI */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <BucketCard title="오늘 (KST)" bucket={usage.today} costLabel="로컬 관측 · 참고용" />
+        <BucketCard title="오늘" bucket={usage.today} costLabel="자체 집계 · 참고용" />
 
         {/* 이번 달 비용 — 공식 과금 기준 우선, 없으면 로컬 추정 */}
         <div className="bg-white rounded-lg shadow-sm border p-6">
@@ -292,20 +292,20 @@ export default function BrightDataPage() {
           <div className="text-lg font-semibold text-blue-600 mb-3">
             {formatUsd(official ? official.estimatedCostUsd : usage.month.estimatedCostUsd)}
             <span className="text-xs text-gray-400 ml-1">
-              {official ? '공식 과금 기준' : '로컬 추정'}
+              {official ? 'Bright Data 청구 기준' : '자체 집계로 추정'}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div>
               <div className="text-gray-500">
-                {official ? '공식 과금 요청' : '로컬 성공'}
+                {official ? 'Bright Data 청구 요청 수' : '자체 집계 성공'}
               </div>
               <div className="font-semibold text-gray-700">
                 {formatNumber(official ? official.totalRequests : usage.month.success)}
               </div>
             </div>
             <div>
-              <div className="text-gray-500">로컬 관측 호출</div>
+              <div className="text-gray-500">자체 집계 요청 수</div>
               <div className="font-semibold text-gray-700">
                 {formatNumber(usage.month.total)}
               </div>
@@ -322,18 +322,18 @@ export default function BrightDataPage() {
             <div className="text-lg font-semibold text-blue-600 mb-3">
               {formatUsd(officialMonthlyCostUsd ?? projected.estimatedCostUsd)}
               <span className="text-xs text-gray-400 ml-1">
-                {official ? '예상 비용 (공식 기준)' : '예상 비용 (로컬 추정)'}
+                {official ? '예상 비용 (Bright Data 청구 기준)' : '예상 비용 (자체 집계로 추정)'}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <div className="text-gray-500">예상 대역폭</div>
+                <div className="text-gray-500">예상 데이터 양</div>
                 <div className="font-semibold text-gray-700">
                   {formatBytes(projected.bytes)}
                 </div>
               </div>
               <div>
-                <div className="text-gray-500">월 경과율</div>
+                <div className="text-gray-500">이번 달 지난 비율</div>
                 <div className="font-semibold text-gray-700">
                   {(projected.elapsedMonthRatio * 100).toFixed(1)}%
                 </div>
@@ -350,8 +350,8 @@ export default function BrightDataPage() {
             </div>
             <div className="mt-2 text-xs text-gray-500">
               {official
-                ? `공식 과금 요청 ${formatNumber(officialProjectedRequests ?? 0)}건 기준`
-                : `성공 요청 ${formatNumber(projected.success)}건 기준 (로컬 추정)`}
+                ? `Bright Data 청구 요청 ${formatNumber(officialProjectedRequests ?? 0)}건 기준`
+                : `성공 요청 ${formatNumber(projected.success)}건 기준 (자체 집계로 추정)`}
             </div>
           </div>
         )}
@@ -361,17 +361,17 @@ export default function BrightDataPage() {
       <details className="bg-blue-50 border border-blue-100 rounded-lg px-4 py-3 mb-6 text-sm text-blue-900">
         <summary className="cursor-pointer font-medium">비용은 어떻게 계산하나요?</summary>
         <div className="mt-2">
-        비용은 Bright Data 공식 과금 요청 수(/domains/req)를 기준으로 계산합니다
-        {official ? '' : ' (공식 API 조회 실패 시 로컬 추정으로 폴백)'}. 로컬 수집 로그는
-        재시도·무효응답(200 OK지만 차단·빈 응답)까지 포함해 실제 과금보다 많을 수 있어 참고용
-        관측치입니다. 단가는 {formatUsd(usage.pricing.cpmUsd)}/1K 요청
+        비용은 Bright Data가 청구하는 요청 수를 기준으로 계산해요
+        {official ? '' : ' (Bright Data 집계를 불러오지 못하면 자체 집계로 추정해요)'}. 자체 집계는
+        다시 시도한 요청과 막히거나 빈 응답까지 세서 실제 청구보다 많을 수 있어 참고용
+        이에요. 요금은 1,000건당 {formatUsd(usage.pricing.cpmUsd)}
         {usage.pricing.includedRequests > 0
-          ? `, 포함 요청 ${formatNumber(usage.pricing.includedRequests)}건`
+          ? `, 기본 포함 요청 ${formatNumber(usage.pricing.includedRequests)}건`
           : ''}
         {usage.pricing.monthlyCommitmentUsd > 0
           ? `, 월 기본료 ${formatUsd(usage.pricing.monthlyCommitmentUsd)}`
           : ''}
-        입니다.
+        이에요.
         </div>
       </details>
 
@@ -380,7 +380,7 @@ export default function BrightDataPage() {
         {official ? (
           <>
             <h2 className="text-lg font-semibold text-gray-800 mb-4">
-              채널별 (이번 달 · 공식 과금 기준)
+              채널별 (이번 달 · Bright Data 청구 기준)
             </h2>
             {official.byChannel.length === 0 ? (
               <div className="text-sm text-gray-500">데이터 없음</div>
@@ -389,8 +389,8 @@ export default function BrightDataPage() {
                 <thead className="text-gray-500 text-left">
                   <tr>
                     <th className="py-2">채널</th>
-                    <th className="py-2 text-right">공식 요청수</th>
-                    <th className="py-2 text-right">공식 비용</th>
+                    <th className="py-2 text-right">청구 요청 수</th>
+                    <th className="py-2 text-right">청구 비용</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -423,7 +423,7 @@ export default function BrightDataPage() {
         ) : (
           <>
             <h2 className="text-lg font-semibold text-gray-800 mb-4">
-              채널별 (이번 달 · 로컬 관측)
+              채널별 (이번 달 · 자체 집계)
             </h2>
             {usage.byChannel.length === 0 ? (
               <div className="text-sm text-gray-500">데이터 없음</div>
@@ -432,12 +432,12 @@ export default function BrightDataPage() {
                 <thead className="text-gray-500 text-left">
                   <tr>
                     <th className="py-2">채널</th>
-                    <th className="py-2 text-right">호출</th>
+                    <th className="py-2 text-right">요청 수</th>
                     <th className="py-2 text-right">성공</th>
                     <th className="py-2 text-right">예상 비용</th>
                     <th className="py-2 text-right">실패율</th>
-                    <th className="py-2 text-right">평균 소요</th>
-                    <th className="py-2 text-right">대역폭</th>
+                    <th className="py-2 text-right">평균 응답 시간</th>
+                    <th className="py-2 text-right">데이터 양</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -471,17 +471,17 @@ export default function BrightDataPage() {
           <div>
             <h2 className="text-lg font-semibold text-gray-800">일별 추이 (최근 14일)</h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              로컬 관측 · 재시도·무효응답 포함, 참고용
+              자체 집계 · 다시 시도·막힘·빈 응답 포함 · 참고용
             </p>
           </div>
           {usage.daily.length >= 2 && (
             <div className="flex items-center gap-2 text-xs text-gray-500">
-              <span>호출 수</span>
+              <span>요청 수</span>
               <Sparkline
                 values={usage.daily.map((d) => d.total)}
                 width={140}
                 height={28}
-                label="최근 14일 호출 수"
+                label="최근 14일 요청 수"
                 unit="건"
               />
             </div>
@@ -494,11 +494,11 @@ export default function BrightDataPage() {
             <thead className="text-gray-500 text-left">
               <tr>
                 <th className="py-2">날짜</th>
-                <th className="py-2 text-right">호출</th>
+                <th className="py-2 text-right">요청 수</th>
                 <th className="py-2 text-right">실패</th>
                 <th className="py-2 text-right">예상 비용</th>
-                <th className="py-2 text-right">평균 소요</th>
-                <th className="py-2 text-right">대역폭</th>
+                <th className="py-2 text-right">평균 응답 시간</th>
+                <th className="py-2 text-right">데이터 양</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -522,19 +522,19 @@ export default function BrightDataPage() {
       {/* 공식 통계 동기화 (A) */}
       <div className="bg-white rounded-lg shadow-sm border p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold text-gray-800">공식 통계 비교 (Bright Data API)</h2>
+          <h2 className="text-lg font-semibold text-gray-800">Bright Data 집계와 비교</h2>
           <button
             onClick={runSync}
             disabled={syncing}
             className="px-4 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
           >
-            {syncing ? '동기화 중…' : '지금 동기화'}
+            {syncing ? '가져오는 중…' : '지금 가져오기'}
           </button>
         </div>
 
         {!sync || !sync.latest ? (
           <div className="text-sm text-gray-500">
-            아직 동기화된 스냅샷이 없습니다. &ldquo;지금 동기화&rdquo; 버튼을 눌러 Bright Data 공식 통계를 가져오세요.
+            아직 가져온 집계가 없어요. &ldquo;지금 가져오기&rdquo;를 눌러 Bright Data 집계를 가져와 주세요.
           </div>
         ) : (
           <div className="space-y-1 text-sm">
@@ -543,10 +543,10 @@ export default function BrightDataPage() {
               <span className="font-semibold">
                 {sync.latest.period_start} ~ {sync.latest.period_end}
               </span>{' '}
-              <span className="text-gray-500">({formatKstDateTime(sync.latest.fetched_at)} 동기화)</span>
+              <span className="text-gray-500">({formatKstDateTime(sync.latest.fetched_at)}에 가져옴)</span>
             </div>
             <div className="text-gray-700">
-              공식 요청 수:{' '}
+              Bright Data 집계 요청 수:{' '}
               <span className="font-semibold">
                 {sync.latest.request_count !== null ? formatNumber(sync.latest.request_count) : '—'}
               </span>
@@ -557,7 +557,7 @@ export default function BrightDataPage() {
               )}
             </div>
             <div className="text-gray-700">
-              로컬 카운트:{' '}
+              자체 집계 요청 수:{' '}
               <span className="font-semibold">{formatNumber(sync.localCount ?? 0)}</span>
               <span className="ml-2 text-gray-500">
                 성공 {formatNumber(sync.localSuccessCount ?? 0)}건
@@ -568,16 +568,16 @@ export default function BrightDataPage() {
             </div>
             {sync.drift !== null && (
               <div className={sync.drift !== 0 ? 'text-amber-700' : 'text-green-700'}>
-                Drift: {sync.drift > 0 ? '+' : ''}
+                차이: {sync.drift > 0 ? '+' : ''}
                 {formatNumber(sync.drift)}{' '}
                 <span className="text-xs text-gray-500">
-                  (공식 - 로컬, 0에 가까울수록 정확)
+                  (Bright Data 집계 - 자체 집계, 0에 가까울수록 정확해요)
                 </span>
               </div>
             )}
             {sync.latest.bandwidth_bytes !== null && (
               <div className="text-gray-700">
-                공식 대역폭: <span className="font-semibold">{formatBytes(sync.latest.bandwidth_bytes)}</span>
+                Bright Data 집계 데이터 양: <span className="font-semibold">{formatBytes(sync.latest.bandwidth_bytes)}</span>
               </div>
             )}
           </div>
@@ -620,11 +620,11 @@ function BucketCard({
           </div>
         </div>
         <div>
-          <div className="text-gray-500">평균 소요</div>
+          <div className="text-gray-500">평균 응답 시간</div>
           <div className="font-semibold text-gray-700">{formatMs(bucket.avgDurationMs)}</div>
         </div>
         <div>
-          <div className="text-gray-500">대역폭</div>
+          <div className="text-gray-500">데이터 양</div>
           <div className="font-semibold text-gray-700">{formatBytes(bucket.bytes)}</div>
         </div>
       </div>

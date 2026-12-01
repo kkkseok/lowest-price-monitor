@@ -63,7 +63,7 @@ export default function DateRangePicker({
       </div>
       {reversed && (
         <p id={errorId} role="alert" className="mt-1 text-xs text-red-600">
-          시작일이 종료일보다 늦습니다. 시작일을 앞당기거나 종료일을 늦추세요.
+          시작일이 종료일보다 늦어요. 시작일을 앞당기거나 종료일을 늦춰 주세요.
         </p>
       )}
     </div>
