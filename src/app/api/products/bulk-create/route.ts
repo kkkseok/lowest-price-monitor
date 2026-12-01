@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { normalizeBrand } from '@/lib/brand-utils';
 import { getChannels } from '@/lib/channels';
-import { cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
+import { listBrands } from '@/lib/brands';
+import { channelUrlErrors, cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
 import type { CreateProductInput } from '@/types/database';
 
 interface BulkCreateBody {
@@ -49,6 +50,17 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    const urlErrors = validItems.flatMap((it) =>
+      channelUrlErrors(it.channel_urls, channels).map((e) => `${it.name.trim()} — ${e}`)
+    );
+    if (urlErrors.length > 0) {
+      const shown = urlErrors.slice(0, 5).join(' / ');
+      const rest = urlErrors.length > 5 ? ` 외 ${urlErrors.length - 5}건` : '';
+      return NextResponse.json(
+        { error: `URL을 저장할 수 없는 상품이 있습니다: ${shown}${rest}` },
+        { status: 400 }
+      );
+    }
 
     // 입력 브랜드명을 정규화 키별로 묶기
     const inputBrandKeys = new Map<string, string>(); // key -> 첫 표기
@@ -61,10 +73,9 @@ export async function POST(request: NextRequest) {
     }
 
     // 기존 brands 적재
-    const { data: existing } = await supabase.from('brands').select('id, name');
     const keyToId = new Map<string, string>();
-    for (const b of existing ?? []) {
-      keyToId.set(normalizeBrand(b.name as string), b.id as string);
+    for (const b of await listBrands(supabase)) {
+      keyToId.set(normalizeBrand(b.name), b.id);
     }
 
     // 신규 브랜드 후보 — 기존에 없는 키만

@@ -1,17 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { selectAllRange } from '@/lib/query-chunk';
-import { startOfDayKstISO } from '@/lib/date-utils';
+import { endOfDayKstISO, monthsAgoKeyKST, startOfDayKstISO } from '@/lib/date-utils';
 import type { PriceLog, PricePoint } from '@/types/database';
 
 /** price_logs 원본 보존 개월 수 — purge_old_data(019)·api/export와 일치해야 한다 */
 const RAW_RETENTION_MONTHS = 6;
 
-/** 원본/요약 경계 KST 일자 — 이 날짜 이전은 price_daily 합성 행으로 응답 */
-function rawCutoffKey(): string {
-  const kst = new Date(Date.now() + 9 * 3600_000);
-  kst.setUTCMonth(kst.getUTCMonth() - RAW_RETENTION_MONTHS);
-  return kst.toISOString().split('T')[0];
+function isDateKey(s: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(s);
 }
 
 /**
@@ -39,16 +36,22 @@ export async function GET(request: NextRequest) {
     const includeSuspicious = searchParams.get('include_suspicious') === 'true';
     const supabase = createServiceClient();
 
-    const cutoffKey = rawCutoffKey();
+    // 원본/요약 경계 KST 일자 — 이 날짜 이전은 price_daily 합성 행으로 응답
+    const cutoffKey = monthsAgoKeyKST(RAW_RETENTION_MONTHS);
     const startKey = startDate ? startDate.slice(0, 10) : null;
+    const endKey = endDate ? endDate.slice(0, 10) : null;
+    if ((startKey && !isDateKey(startKey)) || (endKey && !isDateKey(endKey))) {
+      return NextResponse.json(
+        { error: 'start_date와 end_date는 YYYY-MM-DD 형식이어야 합니다.' },
+        { status: 400 }
+      );
+    }
     const needDaily = startKey === null || startKey < cutoffKey;
 
-    // 원본 구간: 경계 이후만 (경계 이전 원본이 purge 전에 남아 있어도 요약과 중복되지 않도록)
-    const rawSince = (() => {
-      const boundaryIso = startOfDayKstISO(cutoffKey);
-      if (!startDate) return boundaryIso;
-      return startDate > boundaryIso ? startDate : boundaryIso;
-    })();
+    // 원본 구간: 경계 이후만 (경계 이전 원본이 purge 전에 남아 있어도 요약과 중복되지 않도록).
+    // 날짜 키끼리 비교한 뒤 KST 자정으로 바꾼다 — 키와 ISO 문자열을 사전순 비교하면 틀린다
+    const rawSince = startOfDayKstISO(startKey && startKey > cutoffKey ? startKey : cutoffKey);
+    const rawUntil = endKey ? endOfDayKstISO(endKey) : null;
 
     let rawRows: PricePoint[];
     try {
@@ -62,7 +65,7 @@ export async function GET(request: NextRequest) {
           .order('id', { ascending: true });
         if (!includeSuspicious) query = query.eq('is_suspicious', false);
         if (channel) query = query.eq('channel', channel);
-        if (endDate) query = query.lte('collected_at', endDate + 'T23:59:59.999Z');
+        if (rawUntil) query = query.lte('collected_at', rawUntil);
         return query.range(from, to);
       });
     } catch (e) {
@@ -90,7 +93,7 @@ export async function GET(request: NextRequest) {
             .order('date', { ascending: false })
             .order('channel', { ascending: true });
           if (startKey) query = query.gte('date', startKey);
-          if (endDate) query = query.lte('date', endDate.slice(0, 10));
+          if (endKey) query = query.lte('date', endKey);
           if (channel) query = query.eq('channel', channel);
           return query.range(from, to);
         });

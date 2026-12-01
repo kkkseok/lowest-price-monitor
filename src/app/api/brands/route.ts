@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
-import { normalizeBrand } from '@/lib/brand-utils';
+import { findOrCreateBrand } from '@/lib/brands';
 import type { Brand } from '@/types/database';
 
 export async function GET() {
@@ -34,26 +34,11 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createServiceClient();
-
-    const { data: existing } = await supabase.from('brands').select('id, name');
-    const key = normalizeBrand(name);
-    const hit = (existing ?? []).find((b) => normalizeBrand(b.name as string) === key);
-    if (hit) {
-      return NextResponse.json(hit as Brand, { status: 200 });
-    }
-
-    const { data, error } = await supabase
-      .from('brands')
-      .insert({ name })
-      .select()
-      .single();
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-    return NextResponse.json(data as Brand, { status: 201 });
+    const { brand, created } = await findOrCreateBrand(supabase, name);
+    return NextResponse.json(brand, { status: created ? 201 : 200 });
   } catch (err) {
     console.error('[api/brands POST]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Internal server error';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

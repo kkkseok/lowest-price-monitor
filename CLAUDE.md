@@ -32,7 +32,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - CI 수집: `npm run collect:ci` — 환경변수는 외부에서 주입
 - 유지보수 (price_daily 35일 재계산 + 보존 정책 purge): `npm run maintenance`
 - Bright Data 사용량·과금 점검: `npm run usage-report`, `npm run diagnose-billing`
-- 테스트: **없음** (유닛 테스트 프레임워크 미도입)
+- 테스트: `npm test` — node:test를 tsx로 실행 (새 의존성 없음). 파일은 `src/**/*.test.ts`, 순수 함수 위주(DB·네트워크 호출 없음)
 
 ## 디렉터리 구조
 - `src/app/` — Next.js App Router (페이지 + API 라우트)
@@ -124,3 +124,4 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `2026-04-14`: 초기 작성. 솔로 프로젝트 기준이므로 팀 PR 공유 섹션은 생략
 - `2026-11-30`: 채널 레지스트리·쿠팡 기준 비교·판매 상태 반영 (022). 다나와는 수집·화면 제외
 - `2026-11-30`: /init 갱신 — 명령어·디렉터리 구조를 현재 코드에 맞춤, "아키텍처 핵심" 섹션 추가
+- `2026-12-01`: `npm test`(node:test + tsx) 도입 — deriveStatus·query-chunk 페이지 헬퍼 테스트

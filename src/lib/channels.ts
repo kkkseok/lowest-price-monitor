@@ -28,6 +28,22 @@ export async function getChannels(supabase: Supabase, opts?: { fresh?: boolean }
   return channels;
 }
 
+/**
+ * 입력에 쓰인 채널 코드를 검증할 레지스트리. 캐시에 없는 코드가 있으면 한 번 새로 읽는다 —
+ * 다른 서버리스 인스턴스에서 방금 등록한 채널이 캐시(30초) 때문에 "미등록"으로 거부되지 않게.
+ */
+export async function getChannelsCovering(
+  supabase: Supabase,
+  codes: Iterable<string>
+): Promise<ChannelInfo[]> {
+  const channels = await getChannels(supabase);
+  const known = new Set(channels.map((c) => c.code));
+  for (const code of codes) {
+    if (!known.has(code)) return getChannels(supabase, { fresh: true });
+  }
+  return channels;
+}
+
 export function invalidateChannelCache(): void {
   cache = null;
 }
