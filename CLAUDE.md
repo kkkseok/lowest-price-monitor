@@ -33,16 +33,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 유지보수 (price_daily 35일 재계산 + 보존 정책 purge): `npm run maintenance`
 - Bright Data 사용량·과금 점검: `npm run usage-report`, `npm run diagnose-billing`
 - 테스트: `npm test` — node:test를 tsx로 실행 (새 의존성 없음). 파일은 `src/**/*.test.ts`, 순수 함수 위주(DB·네트워크 호출 없음)
+- 테스트 파일 하나만: `npx tsx --test src/lib/auth.test.ts`
 
 ## 디렉터리 구조
 - `src/app/` — Next.js App Router (페이지 + API 라우트)
-  - 페이지: `/` 대시보드, `products/[id]` 상세, `products/manage` 상품 관리, `export`, `errors`, `brightdata` 사용량
+  - 페이지: `/` 대시보드, `products/[id]` 가격 상세, `products/manage` 상품 관리, `export` 이력 내보내기, `errors` 수집 실패, `brightdata` 사용량(개발자 전용)
   - API: `dashboard`(메인 화면 통합), `products`(CRUD·bulk·`[id]/current`), `channels`, `brands`, `prices`, `collect/health`, `export`, `errors`, `brightdata`
-- `src/components/` — React 컴포넌트 (대시보드는 `ComparisonTable`/`ComparisonCardList`)
+- `src/components/` — React 컴포넌트. 대시보드 `ComparisonTable`/`ComparisonCardList`, 상품 관리의 오른쪽 패널 `ProductSidePanel`(본문은 등록·수정 공용 `ProductForm`), 가격 상세 `ProductCurrentPanel`·`ChannelDetailList`(현재가 표)·`PriceHistorySection`(접힌 이력, 펼칠 때 조회)
 - `src/hooks/` — 클라이언트 데이터 훅 (`useDashboard`, `useChannels`, `useUrlState` 등)
 - `src/scraper/` — 수집 로직
   - `channels/{coupang,naver,danawa}.ts` — 전용 파서
-  - `sites/` — 그 외 채널. **채널 코드가 아니라 URL 도메인**으로 사이트 규칙(`registry.ts`: 전송 방식 http/scrapling·전용 파서·요청 예산)을 고른다. 규칙 없는 사이트는 JSON-LD/메타 태그 공통 추출. 점검: `npx tsx scripts/diagnose-sites.ts <업로드양식.xlsx>`
+  - `sites/` — 그 외 채널. **채널 코드가 아니라 URL 도메인**으로 사이트 규칙(`registry.ts`: 전송 방식 http/scrapling/browser·전용 파서·요청 예산)을 고른다. browser는 렌더 후 가격이 생기는 사이트용(Scrapling 워커의 브라우저 모드, `waitFor` 셀렉터로 대기). 규칙 없는 사이트는 JSON-LD/메타 태그 공통 추출. 점검: `npx tsx scripts/diagnose-sites.ts <업로드양식.xlsx>`
   - `brightdata.ts` — Web Unlocker 호출 + 사용량 버퍼 + 채널별 circuit breaker
   - `crawler/` — 크롤러 채널 공용: Scrapling Python 워커 클라이언트(`scripts/crawler/fetch_worker.py`), 사이트별 요청 예산(배치·휴식·차단 시 중단)
   - `index.ts` — `collectAll`: 레지스트리 기반 채널 병렬 수집, 이상치 재수집, bulk insert
@@ -54,8 +55,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 아키텍처 핵심 (여러 파일을 읽어야 보이는 것)
 - **수집 파이프라인**: `collect-prices.yml`의 `prepare` job(`scripts/prepare-collect.ts`)이 `collect_requests` row 확보 + 샤드 수 산정(최대 8) + 월 예산 가드 → `collect` job이 matrix 샤드마다 `scripts/collect.ts` → `collectAll()`. 샤드 진행률은 016의 원자적 RPC로 갱신. 수집 후 `price_daily` 요약을 갱신
-- **collector 분리**: Actions는 `COLLECT_COLLECTOR=brightdata`(쿠팡)만. `crawler` 채널은 로컬 PC 스케줄 작업(`scripts/register-local-collect-task.ps1`)으로
-- **현재가 계산 단일화**: 대시보드(`api/dashboard`)와 상품 상세(`api/products/[id]/current`)는 둘 다 `lib/current-prices`를 쓴다. 한쪽만 고치지 말 것
+- **collector 분리**: Actions는 `COLLECT_COLLECTOR=brightdata`(쿠팡)만. `crawler` 채널은 로컬 PC 스케줄 작업(`scripts/register-local-collect-task.ps1`)으로. 이 작업은 형제 폴더 `../lowest-price-monitor-collector`(이 저장소의 git worktree, main을 detached checkout)에서 돌고 **자동 갱신되지 않는다** — 수집 관련 코드를 병합하면 그 폴더를 `origin/main`으로 갱신하고(의존성이 바뀌었으면 `npm ci`) `COLLECT_PRODUCT_ID=<id> npm run collect:crawler`로 시험할 것
+- **현재가 계산 단일화**: 대시보드(`api/dashboard`)와 가격 상세(`api/products/[id]/current`)는 둘 다 `lib/current-prices`를 쓴다. 한쪽만 고치지 말 것
+- **화면 간 이동(돌아가기)**: 목록 화면(대시보드·상품 관리·수집 실패)은 가격 상세 링크를 `lib/back-link`의 `detailHref(id, useHereHref())`로 만들어 자기 주소를 `?back=`으로 넘긴다. 상세는 `parseBack`으로 같은 출처·정해진 세 경로만 받아 그 화면으로 돌아간다(아니면 대시보드). 그래서 목록 화면의 검색·필터·정렬·페이지·열린 패널은 전부 URL(`useUrlState`)에 있어야 복원된다 — 새 목록 상태를 `useState`로만 두지 말 것. 상품 관리의 `?id=`는 단건 모드, 패널은 `?panel=`로만 열린다. 이전/다음 상품은 대시보드에서 왔고 `lib/dashboard-nav`의 저장 목록이 그 주소의 것일 때만
+- **이력 내보내기**: 기본 '채널별 가격표'는 `price_daily`(일별 최저가 + 그날 마지막 판매 상태 `latest_stock_status`)를 `lib/export`의 `pivotByChannel`로 날짜·상품 × 채널로 펼친다. 품절은 숫자 칸의 표시 형식(`#,##0" 품절"`)으로 — 값은 숫자로 둔다. 무료판 SheetJS는 셀 스타일·틀 고정을 파일에 쓰지 않는다. '원본 기록'은 `price_logs`(보존 6개월)
 - **대시보드는 서버 집계**: 5,000상품 규모라 검색·필터·정렬·카운트를 `api/dashboard`에서 하고 페이지 슬라이스만 내린다. 응답에 `channels`를 실어 화면이 따로 묻지 않음. `Server-Timing` 헤더로 단계별 소요 확인 가능
 - **Supabase 쿼리 한도**: 큰 `.in()` 목록은 URL 길이 초과(400), 결과는 max-rows 1000에서 잘린다 → `lib/query-chunk`의 `selectByIdChunks`/`selectAllRange`를 쓸 것. `refresh_price_daily` RPC는 statement timeout 때문에 `lib/price-daily`의 청크 헬퍼로만 호출
 - **로그인**: `src/proxy.ts`(Next 16의 middleware)가 `/login`·`/api/auth/login`을 뺀 모든 페이지·API를 막는다. 계정은 담당 실무자(`ADMIN_*`, 역할 operator)와 선택인 개발자(`DEV_*`, 역할 developer, 전부) 둘. 세션은 `lib/auth`의 HMAC 서명 쿠키(`AUTH_SECRET`)에 역할을 담는다. 운영자 차단 경로는 `lib/auth`의 `isDeveloperOnlyPath`(proxy가 막음), 화면의 개발자 전용 표시는 `useIsDeveloper()`. 새 라우트를 추가해도 matcher가 정적 파일만 빼므로 자동 보호된다 — matcher에서 경로를 빼지 말 것
@@ -64,10 +67,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 도메인 용어
 - **Channel**: 수집 채널 코드(`string`). `channels` 테이블(레지스트리, 022)이 단일 소스 — 표시명·순서·비교 기준(`is_baseline`=쿠팡)·노출·수집 방식(`collector`). 채널 목록을 코드에 하드코딩하지 말 것 (서버 `getChannels()`, 클라이언트 `useChannels()` / 대시보드 응답의 `channels`)
-- **비교 기준(baseline)**: 대시보드의 모든 비교는 쿠팡 대비. 다른 채널은 채널마다 한 열로 가격과 쿠팡 대비 차액(원)만 단순 표시한다 (어느 한쪽이 지난 가격이면 차액을 회색으로)
+- **비교 기준(baseline)**: 대시보드의 모든 비교는 쿠팡 대비. 다른 채널은 채널마다 한 열로 가격과 쿠팡 대비 차액(원)만 단순 표시한다 (어느 한쪽이 지난 가격이면 차액을 회색으로). 가격 차이만으로 "URL이 틀렸다"는 경고를 띄우지 않는다 — 쿠팡 특가 하나에 거의 모든 채널이 걸려 2026-12-01 제거했다. 수집 단계의 이상치는 `is_suspicious`로 따로 다룬다
 - **channel_urls**: `products.channel_urls` jsonb `{채널코드: URL}`. 구 컬럼 `coupang_url/naver_url/danawa_url`과 동기화 트리거는 023에서 삭제 — 다시 만들지 말 것
 - **stock_status**: 파서가 판정한 판매 상태(`in_stock`/`sold_out`, 근거 없으면 null). 가격과 독립 — 품절이어도 가격을 기록할 수 있다
-- **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다
+- **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다. 가격 상세 화면에는 표시하지 않는다(채널명이 두 줄이 돼 사용자 요청으로 뺌) — DB·원본 기록 엑셀에만
 - **price_logs**: 모든 수집 이력 (히스토리). 차트·Export의 원천 데이터
 - **collect_requests**: 수집 실행 기록 — 크론 샤드의 진행률(`progress_done/total`)·결과. 화면에서 수집을 시작하는 기능(즉시 수집)은 2026-11-30 제거 — 다시 만들지 말 것 (외부 호출로 과금·차단 유발)
 - **scrape_errors**: 채널별 수집 실패 로그. `/errors` 화면이 상품×채널로 묶어 연속 실패 수를 보여 준다. 판매처 접속이 막혀 요청하지 않은 것은 `skipped=true`(024)로 남겨 대시보드엔 "건너뜀"으로 보이되 연속 실패 백오프·에러 화면에서는 뺀다. 원문은 기술 메시지라 화면 문구는 `lib/failure-cause`(사유 분류·사용자 문구)로만 보여 준다
@@ -128,3 +131,4 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `2026-11-30`: /init 갱신 — 명령어·디렉터리 구조를 현재 코드에 맞춤, "아키텍처 핵심" 섹션 추가
 - `2026-12-01`: `npm test`(node:test + tsx) 도입 — deriveStatus·query-chunk 페이지 헬퍼 테스트
 - `2026-12-01`: 관리자 아이디·비밀번호 로그인(`proxy.ts` + `lib/auth`) 추가
+- `2026-12-01`: 화면 개편 반영 — 상품 관리 오른쪽 패널, 가격 상세(돌아가기 `back`·현재가 표 중심), 수집 실패 표, 실무자/개발자 계정, 이력 채널별 가격표. collector 작업 트리 갱신 규칙 추가
