@@ -36,6 +36,6 @@ export async function PATCH(
     return NextResponse.json(data as Product);
   } catch (err) {
     console.error('[api/products/:id/toggle]', err);
-    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }

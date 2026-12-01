@@ -119,7 +119,7 @@ export function useBrightdataUsage() {
         },
         (err) => {
           if (!mountedRef.current) return;
-          setError(err instanceof Error ? err.message : '로드 실패');
+          setError(err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.');
         }
       )
       .finally(() => {

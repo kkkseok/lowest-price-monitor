@@ -118,6 +118,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, created: data?.length ?? 0 });
   } catch (err) {
     console.error('[api/products/bulk-create]', err);
-    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }

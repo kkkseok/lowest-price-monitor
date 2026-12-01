@@ -187,7 +187,7 @@ export async function GET(request: NextRequest) {
     return withTiming(body);
   } catch (err) {
     console.error('[api/dashboard]', err);
-    const msg = err instanceof Error ? err.message : '서버에서 오류가 났어요';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

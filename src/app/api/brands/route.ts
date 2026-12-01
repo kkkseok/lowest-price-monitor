@@ -17,7 +17,7 @@ export async function GET() {
     return NextResponse.json(data as Brand[]);
   } catch (err) {
     console.error('[api/brands GET]', err);
-    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }
 
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(brand, { status: created ? 201 : 200 });
   } catch (err) {
     console.error('[api/brands POST]', err);
-    const msg = err instanceof Error ? err.message : '서버 오류가 났어요.';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

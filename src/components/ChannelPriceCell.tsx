@@ -26,9 +26,9 @@ export function StatusBadge({ cp }: { cp: ChannelPrice }) {
   const title = cp.failure_message
     ? failureHint(cp.failure_message)
     : cp.status === 'stale'
-      ? '최근 수집이 없어 마지막 가격'
+      ? '최근 수집이 없어 마지막으로 확인한 가격이에요'
       : cp.status === 'unknown'
-        ? '판매처 페이지에 품절 여부 표시가 없어 판단하지 못함'
+        ? '판매 페이지에 품절 여부가 나와 있지 않아 판매 상태를 알 수 없어요'
         : undefined;
   const chip = cp.status === 'sold_out' || cp.status === 'failed';
   const shown = shownPrice(cp);
@@ -43,7 +43,7 @@ export function StatusBadge({ cp }: { cp: ChannelPrice }) {
         {label}
       </span>
       {staleDate && (
-        <span className="text-[11px] text-amber-700" title="보이는 가격의 수집일">
+        <span className="text-[11px] text-amber-700" title="이 가격을 수집한 날이에요">
           {staleDate} 가격
         </span>
       )}
@@ -84,7 +84,7 @@ export function BaselineDiff({
       <span
         className={`tabular-nums text-xs ${weight} ${tone}`}
         title={`${baseName} 대비 ${amount} (${sign}${Math.abs(cmp.pct).toFixed(1)}%)${
-          cmp.stale ? ' · 수집 날짜가 다른 가격끼리의 차이' : ''
+          cmp.stale ? ' · 수집한 날짜가 서로 다른 가격끼리 비교했어요' : ''
         }`}
       >
         {amount}
@@ -92,9 +92,9 @@ export function BaselineDiff({
       {suspect && (
         <span
           className="rounded bg-amber-50 border border-amber-200 px-1 text-[11px] leading-4 text-amber-700"
-          title={`${withGwa(baseName)} ${Math.abs(cmp.pct).toFixed(0)}% 차이 — 수량·묶음 구성이 다른 상품 페이지일 수 있습니다. 상품 관리에서 URL을 확인하세요.`}
+          title={`${withGwa(baseName)} ${Math.abs(cmp.pct).toFixed(0)}% 차이 나요. 수량·묶음 구성이 다른 상품 페이지일 수 있어요. 상품 관리에서 URL을 확인해 주세요.`}
         >
-          ⚠ URL
+          URL 확인
         </span>
       )}
     </span>

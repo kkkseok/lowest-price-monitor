@@ -18,13 +18,13 @@ export async function POST(req: NextRequest) {
 
     if (!token) {
       return NextResponse.json(
-        { error: 'BRIGHTDATA_API_TOKEN 미설정' },
+        { error: 'Bright Data 접속 키가 설정되지 않았어요.' },
         { status: 400 }
       );
     }
     if (!zone) {
       return NextResponse.json(
-        { error: 'BRIGHTDATA_ZONE 미설정' },
+        { error: 'Bright Data 수집 계정이 설정되지 않았어요.' },
         { status: 400 }
       );
     }
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
       reqRaw = JSON.parse(reqText);
     } catch {
       return NextResponse.json(
-        { error: '응답이 JSON이 아닙니다', bwPreview: bwText.slice(0, 300), reqPreview: reqText.slice(0, 300) },
+        { error: 'Bright Data 응답을 읽지 못했어요.', bwPreview: bwText.slice(0, 300), reqPreview: reqText.slice(0, 300) },
         { status: 502 }
       );
     }
@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     console.error('[api/brightdata/sync]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }
 
@@ -160,7 +160,7 @@ export async function GET() {
     });
   } catch (err) {
     console.error('[api/brightdata/sync GET]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }
 

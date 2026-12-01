@@ -28,7 +28,7 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
     사방넷코드: row.sabangnetCode || '',
     채널: row.channel,
     가격: row.price,
-    스토어명: row.storeName || '',
+    판매처: row.storeName || '',
   }));
 
   const ws = XLSX.utils.json_to_sheet(wsData);
@@ -42,7 +42,7 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
     { wpx: 150 }, // 스토어명
   ];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+  XLSX.utils.book_append_sheet(wb, ws, '수집 기록');
   XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
 }
 
@@ -77,7 +77,7 @@ export async function exportSnapshotToExcel(
     header.push(`${ch.name} 판매처`);
     cols.push({ wpx: 120 });
     linkColumns.push(header.length);
-    header.push(`${ch.name} 링크`);
+    header.push(`${ch.name} URL`);
     cols.push({ wpx: 200 });
   }
 

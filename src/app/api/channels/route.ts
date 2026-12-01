@@ -11,7 +11,7 @@ export async function GET() {
     return NextResponse.json(body);
   } catch (err) {
     console.error('[api/channels GET]', err);
-    const msg = err instanceof Error ? err.message : '서버 오류가 났어요.';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(res);
   } catch (err) {
     console.error('[api/channels POST]', err);
-    const msg = err instanceof Error ? err.message : '서버 오류가 났어요.';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

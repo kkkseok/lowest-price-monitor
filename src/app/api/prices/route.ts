@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     const limit = searchParams.get('limit');
 
     if (!productId) {
-      return NextResponse.json({ error: 'product_id는 필수입니다.' }, { status: 400 });
+      return NextResponse.json({ error: '상품을 지정해 주세요.' }, { status: 400 });
     }
 
     const includeSuspicious = searchParams.get('include_suspicious') === 'true';
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
     const endKey = endDate ? endDate.slice(0, 10) : null;
     if ((startKey && !isDateKey(startKey)) || (endKey && !isDateKey(endKey))) {
       return NextResponse.json(
-        { error: 'start_date와 end_date는 YYYY-MM-DD 형식이어야 합니다.' },
+        { error: '시작일과 종료일을 확인해 주세요.' },
         { status: 400 }
       );
     }
@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
         return query.range(from, to);
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : '가격 이력 조회 실패';
+      const message = e instanceof Error ? e.message : '가격 기록을 불러오지 못했어요';
       return NextResponse.json({ error: message }, { status: 500 });
     }
 
@@ -125,6 +125,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(merged);
   } catch (err) {
     console.error('[api/prices]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }

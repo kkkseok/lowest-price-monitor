@@ -31,7 +31,7 @@ export async function GET(
     return NextResponse.json(mapProduct(data as unknown as ProductRowWithBrand));
   } catch (err) {
     console.error('[api/products/:id GET]', err);
-    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }
 
@@ -112,7 +112,7 @@ export async function PUT(
     return NextResponse.json(mapProduct(data as unknown as ProductRowWithBrand));
   } catch (err) {
     console.error('[api/products/:id PUT]', err);
-    const msg = err instanceof Error ? err.message : '서버 오류가 났어요.';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
@@ -138,6 +138,6 @@ export async function DELETE(
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('[api/products/:id DELETE]', err);
-    return NextResponse.json({ error: '서버 오류가 났어요.' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }
