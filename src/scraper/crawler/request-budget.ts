@@ -14,7 +14,7 @@ import { delay } from '../utils';
  * 환경변수로 조정: CRAWL_<CHANNEL>_BATCH / _REST_MS / _GAP_MS / _BLOCK_LIMIT (예: CRAWL_NAVER_BATCH=40)
  */
 
-interface BudgetConfig {
+export interface BudgetConfig {
   batchSize: number;
   restMs: number;
   gapMs: number;
@@ -42,13 +42,13 @@ function envInt(name: string, fallback: number, min: number): number {
   return Math.floor(v);
 }
 
-function configFor(channel: Channel): BudgetConfig {
+function configFor(channel: Channel, base: BudgetConfig): BudgetConfig {
   const p = `CRAWL_${channel.toUpperCase()}_`;
   return {
-    batchSize: envInt(`${p}BATCH`, DEFAULTS.batchSize, 1),
-    restMs: envInt(`${p}REST_MS`, DEFAULTS.restMs, 0),
-    gapMs: envInt(`${p}GAP_MS`, DEFAULTS.gapMs, 0),
-    blockLimit: envInt(`${p}BLOCK_LIMIT`, DEFAULTS.blockLimit, 1),
+    batchSize: envInt(`${p}BATCH`, base.batchSize, 1),
+    restMs: envInt(`${p}REST_MS`, base.restMs, 0),
+    gapMs: envInt(`${p}GAP_MS`, base.gapMs, 0),
+    blockLimit: envInt(`${p}BLOCK_LIMIT`, base.blockLimit, 1),
   };
 }
 
@@ -69,8 +69,8 @@ export class RequestBudget {
   private blocks = 0;
   private halted = false;
 
-  constructor(private readonly channel: Channel) {
-    this.cfg = configFor(channel);
+  constructor(private readonly channel: Channel, base: BudgetConfig = DEFAULTS) {
+    this.cfg = configFor(channel, base);
   }
 
   get isHalted(): boolean {
@@ -131,10 +131,14 @@ export class RequestBudget {
 
 const budgets = new Map<Channel, RequestBudget>();
 
-export function budgetFor(channel: Channel): RequestBudget {
+/**
+ * 채널(또는 사이트) 키별 예산. defaults는 그 키의 첫 호출에서만 쓰인다 — 키마다 차단 성격이 달라
+ * 네이버 실측값(40건→10분)을 모든 사이트에 강제하지 않는다. 환경변수가 있으면 그쪽이 이긴다.
+ */
+export function budgetFor(channel: Channel, defaults?: Partial<BudgetConfig>): RequestBudget {
   let b = budgets.get(channel);
   if (!b) {
-    b = new RequestBudget(channel);
+    b = new RequestBudget(channel, { ...DEFAULTS, ...defaults });
     budgets.set(channel, b);
   }
   return b;

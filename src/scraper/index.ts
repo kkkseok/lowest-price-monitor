@@ -21,7 +21,7 @@ import { selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
 import { scrapeCoupang } from './channels/coupang';
 import { scrapeNaver } from './channels/naver';
 import { scrapeDanawa } from './channels/danawa';
-import { scrapeGeneric } from './channels/generic';
+import { scrapeSite } from './sites';
 import {
   CrawlerHaltedError,
   haltedCrawlerChannels,
@@ -42,7 +42,7 @@ type Scraper = (
   hints?: { maxAttempts?: number; collector?: CollectorKind }
 ) => Promise<ScrapeResult | null>;
 
-/** 전용 파서가 있는 채널. 레지스트리의 나머지 채널은 공통 추출기(scrapeGeneric)로 수집한다. */
+/** 전용 파서가 있는 채널. 레지스트리의 나머지 채널은 URL 도메인별 사이트 규칙(sites/)으로 수집한다. */
 const CHANNEL_SCRAPERS: Record<string, Scraper> = {
   coupang: (url, _productName, hints) => scrapeCoupang(url, hints),
   naver: (url, productName, hints) =>
@@ -55,7 +55,7 @@ const CHANNEL_SCRAPERS: Record<string, Scraper> = {
 };
 
 function scraperFor(channel: Channel): Scraper {
-  return CHANNEL_SCRAPERS[channel] ?? ((url) => scrapeGeneric(url));
+  return CHANNEL_SCRAPERS[channel] ?? ((url) => scrapeSite(url));
 }
 
 /**

@@ -2,51 +2,11 @@ import type { StockStatus } from '@/types/database';
 import type { ScrapeResult } from '../types';
 
 /**
- * 전용 파서가 없는 채널(업로드 양식으로 새로 추가된 판매처)의 공통 추출기.
- *
- * 직접 HTTP 요청 → 상품 구조화 데이터(Schema.org Product JSON-LD) → 가격 메타 태그 순으로 찾는다.
- * 많은 쇼핑몰이 검색 노출용으로 둘 중 하나를 넣지만, 없거나 봇 차단이 있는 사이트는 실패한다 —
- * 그때는 "전용 파서 필요"를 사유로 남겨 어떤 채널에 파서를 만들어야 하는지 보이게 한다.
- * Bright Data를 쓰지 않는다 (쿠팡 전용).
+ * 상품 구조화 데이터(Schema.org Product JSON-LD) → 가격 메타 태그 순으로 판매가를 찾는다.
+ * 많은 쇼핑몰이 검색 노출용으로 둘 중 하나를 넣는다. 사이트 전용 파서가 없을 때의 기본 추출기.
  */
-
-const FETCH_TIMEOUT_MS = 20_000;
-const MIN_HTML_BYTES = 1_000;
-
-const BROWSER_HEADERS: Record<string, string> = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-  'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-};
-
-export async function scrapeGeneric(url: string): Promise<ScrapeResult | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  let html: string;
-  try {
-    const res = await fetch(url, { headers: BROWSER_HEADERS, redirect: 'follow', signal: controller.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status} — 접근 차단 또는 페이지 없음`);
-    html = await res.text();
-  } catch (e) {
-    if (e instanceof Error && e.name === 'AbortError') {
-      throw new Error(`시간 초과 (${FETCH_TIMEOUT_MS / 1000}초)`);
-    }
-    throw e;
-  } finally {
-    clearTimeout(timer);
-  }
-
-  if (html.length < MIN_HTML_BYTES) {
-    throw new Error(`빈 응답 (${html.length}B) — 봇 차단 의심, 전용 파서 필요`);
-  }
-
-  const fromLd = parseJsonLd(html);
-  if (fromLd) return fromLd;
-  const fromMeta = parseMeta(html);
-  if (fromMeta) return fromMeta;
-
-  throw new Error('가격 추출 실패 — 구조화 데이터 없음, 전용 파서 필요');
+export function parseStructured(html: string): ScrapeResult | null {
+  return parseJsonLd(html) ?? parseMeta(html);
 }
 
 type LdNode = Record<string, unknown>;
@@ -72,7 +32,7 @@ function collectProducts(data: unknown, out: LdNode[], depth = 0): void {
   if (node['@graph']) collectProducts(node['@graph'], out, depth + 1);
 }
 
-function toPrice(raw: unknown): number | null {
+export function toPrice(raw: unknown): number | null {
   if (raw === undefined || raw === null) return null;
   const n = typeof raw === 'number' ? raw : Number(String(raw).replace(/[^0-9.]/g, ''));
   if (!Number.isFinite(n) || n <= 0) return null;
