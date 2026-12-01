@@ -73,6 +73,8 @@ export const SITE_RULES: SiteRule[] = [
   { id: 'hnsmall', hosts: ['hnsmall.com'], transport: 'browser', parse: parseHnsmall, waitFor: '#sale_price', budget: { gapMs: 2_000 } },
   // 띵샵: Nuxt 클라이언트 렌더링, 가격 요청은 페이지 코드가 암호화해 보낸다
   { id: 'locashop', hosts: ['locashop.lottecard.co.kr'], transport: 'browser', parse: parseLocashop, waitFor: 'span:text-is("판매가")', budget: { gapMs: 2_000 } },
+  // 알리익스프레스: 서버 HTML엔 가격이 없고(CSR) 렌더 후 JSON-LD가 생긴다. 그 값은 비로그인에도 적용되는 신규 회원 혜택가(판매가로 채택)
+  { id: 'aliexpress', hosts: ['aliexpress.com'], transport: 'browser', budget: { gapMs: 2_000 } },
 ];
 
 /** 규칙이 없는 사이트도 일반 요청 + 구조화 데이터로 시도한다 (업로드로 새로 생긴 판매처) */
