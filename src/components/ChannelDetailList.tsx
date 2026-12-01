@@ -56,37 +56,28 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
             const url = item.urls[ch.code];
             const shown = shownPrice(cp);
             const isBase = ch.code === baseline;
-            // 지난 가격이면 그 가격을 판 판매처·날짜 — 가격과 판매처가 엇갈리지 않게 같은 출처에서
-            const store = shown?.stale ? cp?.last_known?.store_name : cp?.store_name;
+            // 지난 가격이면 그 가격의 날짜
             const when = shown?.stale
               ? cp?.last_known && shortDate(cp.last_known.date)
               : formatCollectedAt(cp?.collected_at);
             return (
               <tr key={ch.code} className="border-t border-gray-100">
-                <td className="px-3 py-1.5">
-                  <div className="whitespace-nowrap">
-                    {url ? (
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-gray-800 hover:text-blue-600 hover:underline"
-                        title={`${ch.name} 페이지 열기`}
-                      >
-                        {ch.name} <span aria-hidden="true">↗</span>
-                        <span className="sr-only">(새 탭)</span>
-                      </a>
-                    ) : (
-                      <span className="text-gray-400">{ch.name}</span>
-                    )}
-                    {isBase && <span className="ml-1 text-[11px] text-blue-600">기준</span>}
-                  </div>
-                  {/* 판매처는 네이버 카탈로그 같은 곳에만 있어 열 대신 채널 아래에 */}
-                  {store && (
-                    <div className="text-[11px] text-gray-500 max-w-[180px] truncate" title={store}>
-                      {store}
-                    </div>
+                <td className="px-3 py-1.5 whitespace-nowrap">
+                  {url ? (
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-gray-800 hover:text-blue-600 hover:underline"
+                      title={`${ch.name} 페이지 열기`}
+                    >
+                      {ch.name} <span aria-hidden="true">↗</span>
+                      <span className="sr-only">(새 탭)</span>
+                    </a>
+                  ) : (
+                    <span className="text-gray-400">{ch.name}</span>
                   )}
+                  {isBase && <span className="ml-1 text-[11px] text-blue-600">기준</span>}
                 </td>
                 <td
                   className={`px-3 py-1.5 text-right tabular-nums ${
