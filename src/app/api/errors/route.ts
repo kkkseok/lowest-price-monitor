@@ -45,6 +45,8 @@ export async function GET(request: NextRequest) {
       let query = supabase
         .from('scrape_errors')
         .select('*, products(name, brand:brands(name))')
+        // 건너뜀은 상품 문제가 아니라 판매처 접속 차단의 결과 — 실패 목록에 섞지 않는다
+        .eq('skipped', false)
         .order('created_at', { ascending: false })
         .limit(limit);
 
@@ -86,6 +88,7 @@ export async function GET(request: NextRequest) {
           .from('scrape_errors')
           .select('id, product_id, channel, error_message, created_at, products(name, brand:brands(name))')
           .gte('created_at', since)
+          .eq('skipped', false)
           .order('created_at', { ascending: false })
           .order('id', { ascending: true });
         if (productId) q = q.eq('product_id', productId);

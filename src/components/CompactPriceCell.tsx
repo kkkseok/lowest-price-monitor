@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import type { ChannelPrice } from '@/types/database';
-import { shortFailureLabel } from '@/lib/failure-cause';
+import { failureHint, shortFailureLabel } from '@/lib/failure-cause';
 import { shortDate, shownPrice, vsBaseline } from '@/lib/price-utils';
 
 /** 쿠팡 대비 둘째 줄 표시 — 차액(원) 또는 % */
@@ -46,10 +46,10 @@ export function lookOf(
 ): Look | null {
   if (!cp || cp.status === 'no_url') return null;
   if (cp.status === 'failed') {
-    return { line1: shortFailureLabel(cp.failure_message), line2: '', tone: 'warn', note: cp.failure_message };
+    return { line1: shortFailureLabel(cp.failure_message), line2: '', tone: 'warn', note: failureHint(cp.failure_message) };
   }
   if (cp.status === 'pending') {
-    return { line1: '수집 전', line2: '', tone: 'mute', note: 'URL은 있지만 아직 수집 기록이 없습니다' };
+    return { line1: '수집 전', line2: '', tone: 'mute', note: '아직 한 번도 수집하지 않음' };
   }
   const shown = shownPrice(cp);
   const cmp = vsBaseline(cp, base);
@@ -58,7 +58,7 @@ export function lookOf(
       line1: '품절',
       line2: cmp ? compareText(cmp.diff, cmp.pct, mode) : '',
       tone: 'mute',
-      note: shown ? `마지막 가격 ${won(shown.price)}원` : undefined,
+      note: shown ? `판매처에서 품절로 표시됨 · 마지막 가격 ${won(shown.price)}원` : '판매처에서 품절로 표시됨',
     };
   }
   if (!shown) return { line1: '—', line2: '', tone: 'mute' };
@@ -67,13 +67,13 @@ export function lookOf(
       line1: won(shown.price),
       line2: shown.date ? `${shortDate(shown.date)} 가격` : '지난 가격',
       tone: 'mute',
-      note: '오늘·어제 수집 기록이 없어 마지막으로 수집된 가격입니다',
+      note: '최근 수집이 없어 마지막 가격',
     };
   }
-  if (!base) return { line1: won(shown.price), line2: '기준 없음', tone: 'mute', note: '쿠팡 가격이 없어 비교하지 않습니다' };
+  if (!base) return { line1: won(shown.price), line2: '쿠팡 없음', tone: 'mute', note: '쿠팡 가격이 없어 비교 불가' };
   if (!cmp) return { line1: won(shown.price), line2: '', tone: 'mute' };
   const line2 = compareText(cmp.diff, cmp.pct, mode);
-  if (cmp.stale) return { line1: won(shown.price), line2, tone: 'mute', note: '쿠팡 가격이 지난 가격이라 날짜가 다른 값끼리의 차이입니다' };
+  if (cmp.stale) return { line1: won(shown.price), line2, tone: 'mute', note: '쿠팡 가격이 지난 가격이라 날짜가 다른 가격끼리 비교함' };
   const tone = cmp.diff < 0 ? 'cheap' : cmp.pct > tolPct ? 'over' : 'near';
   return { line1: won(shown.price), line2, tone };
 }
@@ -105,14 +105,14 @@ export function CompactPriceCell({
   const look = lookOf(cp, base, mode, tolPct);
   if (!look) {
     return (
-      <span className="block text-center text-gray-300" title={`${channelName} URL 미등록`}>
+      <span className="block text-center text-gray-300" title={`${channelName} — 이 판매처 URL 미등록`}>
         ·
       </span>
     );
   }
   const t = TONE[look.tone];
   const at = formatAt(cp?.collected_at);
-  const title = [channelName, look.note, at && `${at} 수집`, url && '누르면 판매 페이지를 새 탭으로 엽니다']
+  const title = [channelName, look.note, at && `${at} 수집`, url && '누르면 판매 페이지가 새 탭으로 열림']
     .filter(Boolean)
     .join(' · ');
   const body = (

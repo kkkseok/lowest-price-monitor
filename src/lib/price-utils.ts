@@ -1,10 +1,11 @@
-import type {
-  Channel,
-  ChannelPrice,
-  DashboardFilterCounts,
-  DashboardFilterKey,
-  DashboardSortKey,
-  PriceWithChange,
+import {
+  DASHBOARD_FILTER_KEYS,
+  type Channel,
+  type ChannelPrice,
+  type DashboardFilterCounts,
+  type DashboardFilterKey,
+  type DashboardSortKey,
+  type PriceWithChange,
 } from '@/types/database';
 
 /**
@@ -88,34 +89,41 @@ export function maxBaselineGapPct(item: PriceWithChange, baseline: Channel | nul
   return fresh ?? stale;
 }
 
-export function hasAnyChange(item: PriceWithChange): boolean {
-  return item.prices.some((p) => p.change !== null && p.change !== 0);
-}
-
 export function hasAnyUrl(item: PriceWithChange): boolean {
   return Object.values(item.urls).some(Boolean);
+}
+
+/**
+ * 판매중 채널의 현재가 대비 쿠팡 % 목록 — 품절·수집 안 됨·지난 가격은 지금 살 수 있는 가격이 아니라 뺀다.
+ * 화면 칸 색(파랑·빨강)과 같은 기준이어야 필터 개수와 표가 맞는다.
+ */
+function freshGaps(item: PriceWithChange, baseline: Channel | null): number[] {
+  const base = baselineShown(item, baseline);
+  if (!base || base.stale) return [];
+  const out: number[] = [];
+  for (const p of item.prices) {
+    if (p.channel === baseline || (p.status !== 'on_sale' && p.status !== 'unknown')) continue;
+    const cmp = vsBaseline(p, base);
+    if (cmp && !cmp.stale) out.push(cmp.pct);
+  }
+  return out;
 }
 
 export function matchesFilter(
   item: PriceWithChange,
   filter: DashboardFilterKey,
-  baseline: Channel | null
+  baseline: Channel | null,
+  tolPct: number
 ): boolean {
   switch (filter) {
+    case 'cheaper':
+      return freshGaps(item, baseline).some((pct) => pct < 0);
+    case 'outOfRange':
+      return freshGaps(item, baseline).some((pct) => pct > tolPct);
     case 'soldOut':
       return item.prices.some((p) => p.status === 'sold_out');
     case 'failed':
       return item.prices.some((p) => p.status === 'failed');
-    case 'changed':
-      return hasAnyChange(item);
-    case 'suspect': {
-      const base = baselineShown(item, baseline);
-      return item.prices.some((p) => {
-        if (p.channel === baseline) return false;
-        const cmp = vsBaseline(p, base);
-        return !!cmp && Math.abs(cmp.pct) >= GAP_SUSPECT_PCT;
-      });
-    }
     case 'noBaseline':
       return baselineShown(item, baseline) === null;
     default:
@@ -123,15 +131,14 @@ export function matchesFilter(
   }
 }
 
-const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed', 'suspect', 'noBaseline'];
-
 export function computeFilterCounts(
   items: PriceWithChange[],
-  baseline: Channel | null
+  baseline: Channel | null,
+  tolPct: number
 ): DashboardFilterCounts {
-  const counts = Object.fromEntries(FILTER_KEYS.map((k) => [k, 0])) as DashboardFilterCounts;
+  const counts = Object.fromEntries(DASHBOARD_FILTER_KEYS.map((k) => [k, 0])) as DashboardFilterCounts;
   for (const item of items) {
-    for (const k of FILTER_KEYS) if (matchesFilter(item, k, baseline)) counts[k]++;
+    for (const k of DASHBOARD_FILTER_KEYS) if (matchesFilter(item, k, baseline, tolPct)) counts[k]++;
   }
   return counts;
 }

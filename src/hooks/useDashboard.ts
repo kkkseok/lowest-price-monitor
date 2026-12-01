@@ -11,11 +11,14 @@ export interface DashboardQuery {
   brandIds?: string[];
   filter?: DashboardFilterKey;
   sort?: DashboardSortKey;
+  /** 허용 범위(%) — '범위 밖' 필터 개수가 이 값에 따라 달라진다 */
+  tol?: number;
 }
 
 export function buildDashboardParams(query: DashboardQuery, q: string): URLSearchParams {
   const params = new URLSearchParams();
   params.set('page', String(Math.max(1, query.page)));
+  if (query.tol) params.set('tol', String(query.tol));
   params.set('page_size', String(query.pageSize ?? 50));
   if (q.trim()) params.set('q', q.trim());
   if (query.brandIds && query.brandIds.length > 0) {

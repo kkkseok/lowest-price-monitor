@@ -23,18 +23,16 @@ import { exportSnapshotToExcel } from '@/lib/export';
 import { dateKeyKST } from '@/lib/date-utils';
 import { DashboardSkeleton } from '@/components/Skeleton';
 import { useToast } from '@/components/Toast';
-import type {
-  DashboardFilterKey,
-  DashboardResponse,
-  DashboardSortKey,
+import {
+  DASHBOARD_FILTER_KEYS,
+  type DashboardFilterKey,
+  type DashboardResponse,
+  type DashboardSortKey,
 } from '@/types/database';
 import { buildDashboardParams } from '@/hooks/useDashboard';
 
 // useUrlState용 안정 codec 참조 — 모듈 레벨로 빼두면 useEffect deps가 흔들리지 않음
-const FILTER_CODEC = enumCodec<DashboardFilterKey>(
-  ['all', 'soldOut', 'failed', 'changed', 'suspect', 'noBaseline'],
-  'all'
-);
+const FILTER_CODEC = enumCodec<DashboardFilterKey>(DASHBOARD_FILTER_KEYS, 'all');
 const SORT_CODEC = enumCodec<DashboardSortKey>(
   ['default', 'spread', 'drop', 'rise', 'price_asc', 'price_desc', 'name'],
   'default'
@@ -141,6 +139,7 @@ export default function Home() {
     brandIds: brandIdsArr,
     filter,
     sort,
+    tol: Number(tol),
   });
 
   const brands = useBrands();
@@ -167,10 +166,10 @@ export default function Home() {
   // 필터 카운트 — 서버가 검색+브랜드 적용 후 전체 기준으로 계산
   const counts = filterCounts ?? {
     all: 0,
+    cheaper: 0,
+    outOfRange: 0,
     soldOut: 0,
     failed: 0,
-    changed: 0,
-    suspect: 0,
     noBaseline: 0,
   };
 
@@ -185,7 +184,7 @@ export default function Home() {
     try {
       // 화면과 같은 순서로 내보내도록 정렬도 함께 넘긴다
       const params = buildDashboardParams(
-        { page: 1, q: search, brandIds: brandIdsArr, filter, sort },
+        { page: 1, q: search, brandIds: brandIdsArr, filter, sort, tol: Number(tol) },
         search
       );
       params.set('all', 'true');
@@ -203,7 +202,7 @@ export default function Home() {
     } finally {
       setExporting(false);
     }
-  }, [total, search, brandIdsArr, filter, sort, toast]);
+  }, [total, search, brandIdsArr, filter, sort, tol, toast]);
 
   // 적용된 필터 칩 — 사용자가 무엇이 활성인지 즉시 인지하도록
   const activeChips = useMemo(() => {
@@ -221,11 +220,11 @@ export default function Home() {
     if (filter !== 'all') {
       const labels: Record<DashboardFilterKey, string> = {
         all: '전체',
-        soldOut: '품절 채널 있음',
-        failed: '수집 실패',
-        changed: '가격 변동',
-        suspect: 'URL 확인 필요',
-        noBaseline: `${baseName}가 없음`,
+        cheaper: `${baseName}보다 싼 곳 있음`,
+        outOfRange: `허용 범위 밖 있음 (±${tol}%)`,
+        soldOut: '품절 있음',
+        failed: '수집 안 된 곳 있음',
+        noBaseline: `${baseName} 가격 없음`,
       };
       items.push({
         label: labels[filter],
@@ -262,6 +261,7 @@ export default function Home() {
     search,
     filter,
     sort,
+    tol,
     baseName,
     brandSelection,
     brands,
@@ -344,6 +344,7 @@ export default function Home() {
             onChange={setFilter}
             counts={counts}
             baseName={baseName}
+            tolPct={Number(tol)}
             isScoped={search.trim() !== '' || brandSelection.size > 0}
           />
 

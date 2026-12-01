@@ -252,14 +252,17 @@ export interface ScrapeError {
 }
 
 /**
- * 메인 목록 필터.
- *  soldOut  : 품절인 채널이 하나라도 있음 (쿠팡 포함)
- *  failed   : 최근 수집이 실패한 채널이 있음
- *  changed  : 어제 대비 가격이 바뀐 채널이 있음
+ * 메인 목록 필터 (판매중 채널의 현재가끼리만 비교 — 품절·지난 가격은 제외).
+ *  cheaper    : 쿠팡보다 싸게 파는 채널이 있음
+ *  outOfRange : 쿠팡보다 허용 범위(tol %)를 넘게 비싼 채널이 있음
+ *  soldOut    : 품절인 채널이 하나라도 있음 (쿠팡 포함)
+ *  failed     : 최근 수집이 안 된 채널이 있음 (접속 막힘·가격 못 읽음·건너뜀 등)
  *  noBaseline : 쿠팡 가격이 없음 (URL 미등록 또는 수집 이력 없음) — 비교 불가
- *  suspect  : 쿠팡과 ±50% 이상 차이 나는 채널이 있음 — 수량·묶음이 다른 페이지가 등록됐을 가능성
  */
-export type DashboardFilterKey = 'all' | 'soldOut' | 'failed' | 'changed' | 'suspect' | 'noBaseline';
+export type DashboardFilterKey = 'all' | 'cheaper' | 'outOfRange' | 'soldOut' | 'failed' | 'noBaseline';
+export const DASHBOARD_FILTER_KEYS: DashboardFilterKey[] = ['all', 'cheaper', 'outOfRange', 'soldOut', 'failed', 'noBaseline'];
+/** 허용 범위 기본값(%) — 대시보드 화면·API가 같은 값을 쓴다 */
+export const DEFAULT_TOL_PCT = 10;
 
 /** 필터별 상품 수 — 요약 카드 = 필터 버튼 */
 export type DashboardFilterCounts = Record<DashboardFilterKey, number>;

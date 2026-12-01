@@ -59,7 +59,7 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
             <div className="mt-2 flex items-baseline justify-between gap-2 border-b border-gray-100 pb-2">
               <span className="text-xs text-gray-500">{base?.name ?? '기준'}</span>
               {!baseCp || baseCp.status === 'no_url' ? (
-                <span className="text-sm font-medium text-red-700">URL 없음 — 비교 기준 없음</span>
+                <span className="text-sm font-medium text-red-700">URL 없음 — 비교 불가</span>
               ) : (
                 <a
                   href={baseUrl}
