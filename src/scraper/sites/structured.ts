@@ -11,6 +11,23 @@ export function parseStructured(html: string): ScrapeResult | null {
 
 type LdNode = Record<string, unknown>;
 
+/**
+ * JSON-LD 본문 파싱. 롯데홈쇼핑·신세계tv쇼핑은 배열·객체 끝에 쉼표를 남긴 비표준 JSON을 내보내서
+ * (2026-12-01 실측) 표준 파싱이 실패하면 끝 쉼표만 지우고 한 번 더 읽는다. 그래도 안 되면 null.
+ */
+export function parseLdJson(text: string): unknown {
+  const s = text.trim();
+  try {
+    return JSON.parse(s);
+  } catch {
+    try {
+      return JSON.parse(s.replace(/,(\s*[\]}])/g, '$1'));
+    } catch {
+      return null;
+    }
+  }
+}
+
 function asArray<T>(v: T | T[] | undefined | null): T[] {
   if (v === undefined || v === null) return [];
   return Array.isArray(v) ? v : [v];
@@ -40,7 +57,7 @@ export function toPrice(raw: unknown): number | null {
 }
 
 /** schema.org ItemAvailability — URL·축약형 둘 다 온다 */
-function toStockStatus(raw: unknown): StockStatus | null {
+export function toStockStatus(raw: unknown): StockStatus | null {
   if (typeof raw !== 'string') return null;
   const v = raw.split('/').pop()?.toLowerCase() ?? '';
   if (['instock', 'limitedavailability', 'onlineonly', 'instoreonly', 'preorder', 'presale', 'backorder'].includes(v)) {
@@ -54,11 +71,7 @@ function parseJsonLd(html: string): ScrapeResult | null {
   const scriptRegex = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   const products: LdNode[] = [];
   for (const m of html.matchAll(scriptRegex)) {
-    try {
-      collectProducts(JSON.parse(m[1].trim()), products);
-    } catch {
-      continue;
-    }
+    collectProducts(parseLdJson(m[1]), products);
   }
 
   for (const product of products) {
