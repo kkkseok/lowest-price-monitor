@@ -37,6 +37,7 @@ Vercel (대시보드)  ──→  GitHub Actions (수집)  ──→  Supabase (
 |------|------|------|
 | **쿠팡** (기준) | Web Unlocker → Schema.org JSON-LD `offers.price` (+ DOM 폴백). 구매 버튼으로 품절 판정 | `src/scraper/channels/coupang.ts` |
 | **네이버** | `collector='crawler'`: Scrapling 워커(Chrome TLS 위장)로 직접 요청, `collector='brightdata'`: Web Unlocker. 파싱은 같다 — 카탈로그 요약 블록 → 최저가 판매처 행 → SSR JSON 순 | `src/scraper/channels/naver.ts`, `src/scraper/crawler/` |
+| **그 외 · 브라우저 수집** | 화면을 자바스크립트로 그리거나 접속 대기열을 거치는 사이트(홈앤쇼핑·띵샵)는 같은 워커의 browser 모드(일반 headless Chromium, 별도 프로세스)로 연다. 가격 요소(`waitFor`)가 붙으면 바로 받는다 — 요청당 약 2~4초. 봇 차단을 피하는 위장(스텔스)은 쓰지 않는다 — 신세계몰·지마켓은 자동화 접근을 명시적으로 막아 수집 대상에서 뺐다 | `src/scraper/sites/`, `scripts/crawler/fetch_worker.py` |
 | **그 외 (업로드로 추가)** | URL 도메인별 사이트 규칙(전송 방식·전용 파서·요청 간격). 규칙이 없으면 직접 요청 → JSON-LD Product / 가격 메타 태그 공통 추출, 실패하면 "전용 파서 필요"로 기록 | `src/scraper/sites/` |
 | 다나와 | 수집 중단 (`is_collected=false`) | `src/scraper/channels/danawa.ts` |
 
@@ -54,7 +55,7 @@ npm run collect:crawler
 네이버 카탈로그는 일반 HTTP 클라이언트를 TLS 지문으로 막고(418), 해외·데이터센터 IP는 지문을 위장해도 막는다(405). 그래서 국내 가정용 IP인 로컬 PC에서 Python [Scrapling](https://github.com/D4Vinci/Scrapling) 워커(`scripts/crawler/fetch_worker.py`)를 자식 프로세스로 띄워 HTML을 받고, 파싱·저장은 기존 TS 코드가 한다.
 
 ```bash
-npm run crawler:setup                              # 최초 1회 — .venv-crawler 에 scrapling 설치 (Python 3.10+)
+npm run crawler:setup                              # 최초 1회 — .venv-crawler 에 scrapling + headless Chromium 설치 (Python 3.10+)
 npm run diagnose:naver-crawler -- --limit 10       # DB에 쓰지 않고 몇 건 시험
 npm run collect:crawler                            # 실제 수집 (price_logs 기록)
 ```

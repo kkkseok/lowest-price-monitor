@@ -22,7 +22,7 @@ export async function scrapeSite(url: string): Promise<ScrapeResult | null> {
   const budget = budgetFor(site.id, { ...SITE_BUDGET_DEFAULTS, ...site.budget });
 
   const target = site.requestUrl ? site.requestUrl(url) : url;
-  const res = await budget.run(() => fetchVia(site.transport, target));
+  const res = await budget.run(() => fetchVia(site.transport, target, site.waitFor));
   if (isBlocked(res.status)) {
     if (budget.reportBlocked()) throw new CrawlerHaltedError(site.id, budget.blockCount);
     throw new Error(`HTTP ${res.status} — ${site.id} 접근 차단`);
