@@ -95,8 +95,6 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 BRIGHTDATA_API_TOKEN=your_brightdata_token
 BRIGHTDATA_ZONE=your_unlocker_zone
-NAVER_CLIENT_ID=your_naver_client_id
-NAVER_CLIENT_SECRET=your_naver_client_secret
 ```
 
 수집 상태 배너가 GitHub Actions 워크플로 활성 여부(60일 무활동 자동 비활성 등)를 확인하려면 PAT가 필요합니다(선택 — 없으면 그 항목만 판단하지 않음).
@@ -226,7 +224,7 @@ src/
     brightdata.ts            # callWebUnlocker (공통 fetch wrapper) + 사용량 buffer
     channels/
       coupang.ts             # 쿠팡 (Web Unlocker + JSON-LD + DOM 폴백)
-      naver.ts               # 네이버 (Web Unlocker + DOM modifier + 검색 API 폴백)
+      naver.ts               # 네이버 (Web Unlocker 또는 Scrapling 크롤러 + DOM modifier)
       danawa.ts              # 다나와 (Web Unlocker + DOM modifier)
     index.ts                 # collectAll — 채널 병렬 호출 + bulk insert + onProgress 콜백
     utils.ts                 # parsePrice, randomDelay
