@@ -116,13 +116,16 @@ export const cjonstyle = {
 export const nsmall = {
   requestUrl: (url: string) =>
     `https://mapi.nsmall.com/md/api/v1/product/info/${idFrom(url, /\/goods\/(\d+)/, 'NS홈쇼핑')}?deviceChnId=INT`,
-  /** dcPrice(할인 반영 판매가), stockOutFlag N=판매중 · S=판매중 아님(샘플 품절 상품에서 "S1-판매중 상품 아님") */
+  /**
+   * dcPrice(할인 반영 판매가). stockOutFlag는 2026-12-01 화면 대조: 빈 값=판매중, S(판매중 아님)·R=품절,
+   * B="방송중 구매가능"(방송 시간에만 구매) → 판정하지 않는다.
+   */
   parse(res: SiteResponse): ScrapeResult | null {
     const d = at(json(res), 'data.resultData.detailInfo');
     const flag = at(d, 'stockOutFlag');
     return result(
       toPrice(at(d, 'dcPrice')) ?? toPrice(at(d, 'salePrice')),
-      flag === 'N' ? 'in_stock' : flag === 'S' ? 'sold_out' : null
+      flag === '' ? 'in_stock' : flag === 'S' || flag === 'R' ? 'sold_out' : null
     );
   },
 };
@@ -130,13 +133,20 @@ export const nsmall = {
 export const kshop = {
   requestUrl: (url: string) =>
     `https://www.kshop.co.kr/display/web/emc/product/${idFrom(url, /\/display\/product\/(\d+)/, 'K쇼핑')}?mediaCode=EC01`,
-  /** productModel.lowestPrice — 샘플은 할인 없는 상품이라 정가·최종가와 같았다. 할인 상품에서 재대조 필요 */
+  /**
+   * productModel.lowestPrice — 할인 상품 화면 대조(2026-12-01): 정가 59,800 취소선 → "2% 58,800원" = lowestPrice.
+   * saleStatus FOR_SALE=판매중, READY_FOR_SALE="판매 준비 상품"(구매 버튼 없음) → 살 수 없으니 품절로 본다.
+   */
   parse(res: SiteResponse): ScrapeResult | null {
     const m = at(json(res), 'data.productModel');
     const status = at(m, 'saleStatus');
     return result(
       toPrice(at(m, 'lowestPrice')),
-      status === 'FOR_SALE' ? 'in_stock' : typeof status === 'string' && /SOLD|END|STOP/i.test(status) ? 'sold_out' : null
+      status === 'FOR_SALE'
+        ? 'in_stock'
+        : typeof status === 'string' && /READY|SOLD|END|STOP/i.test(status)
+          ? 'sold_out'
+          : null
     );
   },
 };

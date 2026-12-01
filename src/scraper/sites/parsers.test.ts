@@ -78,10 +78,17 @@ test('API 주소: 상품 URL에서 번호를 뽑고, 형식이 다르면 실패�
 test('API 응답: 판매가 필드·판매 상태', () => {
   assert.deepEqual(cjonstyle.parse(res(JSON.stringify({ result: { detailInfo: { slPrc: 14900, clpSlPrc: 14460, isSoldOut: false } } }))),
     { price: 14460, storeName: null, stockStatus: 'in_stock' });
-  assert.deepEqual(nsmall.parse(res(JSON.stringify({ data: { resultData: { detailInfo: { salePrice: 14900, dcPrice: 13900, stockOutFlag: 'S' } } } }))),
-    { price: 13900, storeName: null, stockStatus: 'sold_out' });
+  const ns = (stockOutFlag: string) =>
+    nsmall.parse(res(JSON.stringify({ data: { resultData: { detailInfo: { salePrice: 14900, dcPrice: 13900, stockOutFlag } } } })))?.stockStatus;
+  assert.equal(nsmall.parse(res(JSON.stringify({ data: { resultData: { detailInfo: { salePrice: 14900, dcPrice: 13900, stockOutFlag: '' } } } })))?.price, 13900);
+  assert.equal(ns(''), 'in_stock');
+  assert.equal(ns('S'), 'sold_out');
+  assert.equal(ns('R'), 'sold_out');
+  assert.equal(ns('B'), null);
   assert.deepEqual(kshop.parse(res(JSON.stringify({ data: { productModel: { lowestPrice: 14900, saleStatus: 'FOR_SALE' } } }))),
     { price: 14900, storeName: null, stockStatus: 'in_stock' });
+  assert.equal(kshop.parse(res(JSON.stringify({ data: { productModel: { originalPrice: 59800, lowestPrice: 58800, saleStatus: 'READY_FOR_SALE' } } })))?.stockStatus, 'sold_out');
+  assert.equal(kshop.parse(res(JSON.stringify({ data: { productModel: { originalPrice: 59800, lowestPrice: 58800 } } })))?.price, 58800);
   assert.deepEqual(alwayz.parse(res(JSON.stringify({ data: { teamPurchasePrice: 13900, individualPurchasePrice: 15900, soldOut: false } }))),
     { price: 13900, storeName: null, stockStatus: 'in_stock' });
   assert.throws(() => cjonstyle.parse(res('<html>점검중</html>')), /JSON이 아닌 응답/);
