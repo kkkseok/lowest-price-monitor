@@ -11,6 +11,7 @@ import {
 } from '@/hooks/useUrlState';
 import ComparisonTable from '@/components/ComparisonTable';
 import ComparisonCardList from '@/components/ComparisonCardList';
+import type { CompareMode } from '@/components/CompactPriceCell';
 import DashboardFilterCards from '@/components/DashboardFilterCards';
 import ActiveFilterChips from '@/components/ActiveFilterChips';
 import SearchInput from '@/components/SearchInput';
@@ -38,6 +39,9 @@ const SORT_CODEC = enumCodec<DashboardSortKey>(
   ['default', 'spread', 'drop', 'rise', 'price_asc', 'price_desc', 'name'],
   'default'
 );
+const COMPARE_CODEC = enumCodec<CompareMode>(['diff', 'pct'], 'diff');
+const TOL_OPTIONS = ['5', '10', '20'] as const;
+const TOL_CODEC = enumCodec<(typeof TOL_OPTIONS)[number]>(TOL_OPTIONS, '10');
 const PAGE_CODEC = {
   parse: (raw: string | null) => {
     const n = raw ? parseInt(raw, 10) : 1;
@@ -83,6 +87,9 @@ export default function Home() {
     stringSetCodec
   );
   const [page, setPage] = useUrlState('page', 1, PAGE_CODEC);
+  // 표시 방식은 URL에 두어 같은 보기를 링크로 공유할 수 있게
+  const [compareMode, setCompareMode] = useUrlState<CompareMode>('cmp', 'diff', COMPARE_CODEC);
+  const [tol, setTol] = useUrlState('tol', '10', TOL_CODEC);
   const [sort, setSortRaw] = useUrlState<DashboardSortKey>('sort', 'default', SORT_CODEC);
   const setSort = useCallback(
     (next: DashboardSortKey) => {
@@ -118,7 +125,6 @@ export default function Home() {
   const brandIdsArr = useMemo(() => [...brandSelection].sort(), [brandSelection]);
   const {
     items,
-    sparklines: sparklineMap,
     total,
     channels,
     baseline,
@@ -129,7 +135,6 @@ export default function Home() {
     error,
     refetch,
   } = useDashboard({
-    days: 7,
     page,
     pageSize: PAGE_SIZE,
     q: search,
@@ -353,7 +358,25 @@ export default function Home() {
                 uncategorizedCount={brandCounts.uncategorized}
               />
             </div>
-            <SortSelect value={sort} onChange={setSort} baseName={baseName} />
+            <div className="flex flex-wrap items-center gap-3">
+              <Segmented
+                label={`${baseName} 대비`}
+                value={compareMode}
+                onChange={setCompareMode}
+                options={[
+                  { value: 'diff', label: '차액' },
+                  { value: 'pct', label: '%' },
+                ]}
+              />
+              <Segmented
+                label="허용 범위"
+                title={`${baseName}보다 이 비율을 넘게 비싸면 빨갛게 표시합니다`}
+                value={tol}
+                onChange={setTol}
+                options={TOL_OPTIONS.map((v) => ({ value: v, label: `±${v}%` }))}
+              />
+              <SortSelect value={sort} onChange={setSort} baseName={baseName} />
+            </div>
           </div>
 
           <ActiveFilterChips
@@ -387,6 +410,8 @@ export default function Home() {
                   data={items}
                   channels={channels}
                   baseline={baseline}
+                  compareMode={compareMode}
+                  tolPct={Number(tol)}
                 />
               </div>
               <div className="hidden md:block bg-white rounded-lg shadow-sm border border-gray-200">
@@ -394,9 +419,10 @@ export default function Home() {
                   data={items}
                   channels={channels}
                   baseline={baseline}
-                  sparklineMap={sparklineMap}
                   sort={sort}
                   onSortChange={setSort}
+                  compareMode={compareMode}
+                  tolPct={Number(tol)}
                 />
               </div>
 
@@ -417,6 +443,42 @@ export default function Home() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** 두세 개 중 하나를 고르는 버튼 묶음 — 대시보드 표시 방식 조절 */
+function Segmented<T extends string>({
+  label,
+  title,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  title?: string;
+  value: T;
+  onChange: (next: T) => void;
+  options: { value: T; label: string }[];
+}) {
+  return (
+    <div className="inline-flex items-center gap-2" title={title}>
+      <span className="text-xs text-gray-500">{label}</span>
+      <div role="group" aria-label={label} className="inline-flex rounded-md border border-gray-300 overflow-hidden">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={o.value === value}
+            onClick={() => onChange(o.value)}
+            className={`px-2.5 py-1.5 text-xs ${
+              o.value === value ? 'bg-gray-900 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

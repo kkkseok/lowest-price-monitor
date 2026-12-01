@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import type {
-  Channel,
   DashboardFilterKey,
   DashboardResponse,
   DashboardSortKey,
   ProductIdsResponse,
 } from '@/types/database';
-import { daysAgoKeyKST } from '@/lib/date-utils';
-import { selectAllRangeParallel, selectByIdChunks } from '@/lib/query-chunk';
+import { selectAllRangeParallel } from '@/lib/query-chunk';
 import { escapeIlikeTerm, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
 import { getChannels } from '@/lib/channels';
 import { baselineChannel, visibleChannels } from '@/lib/channel-utils';
@@ -28,12 +26,12 @@ const FILTER_KEYS: DashboardFilterKey[] = ['all', 'soldOut', 'failed', 'changed'
  * 5,000상품 전체의 latest+sparkline을 한 응답에 담으면 수 MB가 되므로:
  *  - 검색(q)·브랜드·필터를 서버에서 적용
  *  - 필터별 카운트·브랜드 카운트는 전체 필터셋 기준으로 계산
- *  - items는 페이지 슬라이스만, sparklines는 페이지 내 상품만 조회
+ *  - items는 페이지 슬라이스만
  *  - 현재가·판매 상태는 lib/current-prices (상품 상세와 같은 계산)
  *  - 채널 목록·순서는 channels 레지스트리(노출 채널만) — 응답에 함께 실어 화면이 따로 묻지 않게
  *
  * ?ids_only=true → 필터 결과 전체의 { ids, total } ("필터된 N개 수집"용)
- * ?all=true      → 페이지네이션 없이 전체 items (엑셀 스냅샷용, sparklines 제외)
+ * ?all=true      → 페이지네이션 없이 전체 items (엑셀 스냅샷용)
  */
 /**
  * 단계별 소요를 Server-Timing 헤더로 — 운영 지연이 DB 왕복(리전)인지 계산인지
@@ -61,7 +59,6 @@ export async function GET(request: NextRequest) {
     NextResponse.json(body, { headers: { 'Server-Timing': timer.header() } });
   try {
     const { searchParams } = new URL(request.url);
-    const days = Math.max(2, Math.min(parseInt(searchParams.get('days') || '7', 10), 30));
     const q = (searchParams.get('q') ?? '').trim();
     const brandIds = (searchParams.get('brand_ids') ?? '')
       .split(',')
@@ -136,7 +133,6 @@ export async function GET(request: NextRequest) {
         channels,
         baseline,
         items: [],
-        sparklines: {},
         total: 0,
         page,
         page_size: pageSize,
@@ -167,21 +163,16 @@ export async function GET(request: NextRequest) {
       return withTiming(body);
     }
 
-    // 4) 정렬 → 페이지 슬라이스 + 페이지 상품만 sparkline
+    // 4) 정렬 → 페이지 슬라이스
     const sortedItems = sortItems(filteredItems, sortKey, baseline);
     const pageItems = wantAll
       ? sortedItems
       : sortedItems.slice((page - 1) * pageSize, page * pageSize);
-    const sparklines = wantAll
-      ? {}
-      : await buildSparklines(supabase, pageItems.map((i) => i.product_id), days, baseline);
-    timer.mark('sparklines');
 
     const body: DashboardResponse = {
       channels,
       baseline,
       items: pageItems,
-      sparklines,
       total: filteredItems.length,
       page: wantAll ? 1 : page,
       page_size: wantAll ? filteredItems.length : pageSize,
@@ -205,74 +196,6 @@ function buildBrandCounts(products: CurrentProductRow[]): DashboardResponse['bra
     else uncategorized++;
   }
   return { byId, uncategorized };
-}
-
-/**
- * 페이지 내 상품만의 스파크라인 — 비교 기준 채널의 price_daily.min_price(정상 일 최저).
- * 기준 채널이 없으면 채널 구분 없이 그날 최저.
- */
-async function buildSparklines(
-  supabase: Supabase,
-  productIds: string[],
-  days: number,
-  baseline: Channel | null
-): Promise<Record<string, number[]>> {
-  if (productIds.length === 0) return {};
-  const sinceKey = daysAgoKeyKST(days - 1);
-
-  const rows = await selectByIdChunks<{
-    product_id: string;
-    date: string;
-    min_price: number | null;
-  }>(productIds, (ids, from, to) => {
-    let query = supabase
-      .from('price_daily')
-      .select('product_id, date, min_price')
-      .in('product_id', ids)
-      .gte('date', sinceKey)
-      .not('min_price', 'is', null);
-    if (baseline) query = query.eq('channel', baseline);
-    // 1,000행 넘는 청크의 페이지 경계가 흔들리지 않게 유일 키까지 정렬
-    return query
-      .order('date', { ascending: true })
-      .order('product_id', { ascending: true })
-      .order('channel', { ascending: true })
-      .range(from, to);
-  });
-
-  // (product → day → min price)
-  const grouped = new Map<string, Map<string, number>>();
-  for (const row of rows) {
-    if (row.min_price === null) continue;
-    if (!grouped.has(row.product_id)) grouped.set(row.product_id, new Map());
-    const dayMap = grouped.get(row.product_id)!;
-    const prev = dayMap.get(row.date);
-    if (prev === undefined || row.min_price < prev) dayMap.set(row.date, row.min_price);
-  }
-
-  const dayKeys: string[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    dayKeys.push(daysAgoKeyKST(i));
-  }
-
-  const result: Record<string, number[]> = {};
-  for (const pid of productIds) {
-    const dayMap = grouped.get(pid);
-    const arr: number[] = [];
-    let lastSeen: number | null = null;
-    for (const dayKey of dayKeys) {
-      const v = dayMap?.get(dayKey);
-      if (v !== undefined) {
-        lastSeen = v;
-        arr.push(v);
-      } else if (lastSeen !== null) {
-        arr.push(lastSeen);
-      }
-    }
-    result[pid] = arr.length >= 2 ? arr : [];
-  }
-
-  return result;
 }
 
 async function buildLastCollectedAt(supabase: Supabase): Promise<string | null> {

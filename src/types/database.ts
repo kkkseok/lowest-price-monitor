@@ -282,7 +282,6 @@ export type DashboardSortKey =
 /**
  * GET /api/dashboard 응답 (v3 — 비교 기준 채널 중심).
  * items는 요청한 페이지 슬라이스, counts·brand_counts는 검색·브랜드 필터가 적용된 "전체" 기준.
- * sparklines는 페이지 내 상품의 비교 기준 채널 가격.
  */
 export interface DashboardResponse {
   /** 화면 노출 채널 (sort_order 순) — 컬럼·셀 순서의 단일 소스 */
@@ -290,7 +289,6 @@ export interface DashboardResponse {
   /** 비교 기준 채널 코드. 레지스트리에 기준이 없으면 null */
   baseline: Channel | null;
   items: PriceWithChange[];
-  sparklines: Record<string, number[]>;
   total: number;
   page: number;
   page_size: number;
