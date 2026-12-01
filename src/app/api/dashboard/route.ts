@@ -7,7 +7,7 @@ import type {
   DashboardSortKey,
   ProductIdsResponse,
 } from '@/types/database';
-import { dateKeyKST, daysAgoKeyKST, startOfDayKstISO } from '@/lib/date-utils';
+import { daysAgoKeyKST } from '@/lib/date-utils';
 import { selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
 import { escapeIlikeTerm, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
 import { getChannels } from '@/lib/channels';
@@ -139,7 +139,7 @@ export async function GET(request: NextRequest) {
         page_size: pageSize,
         counts: computeFilterCounts([], baseline),
         brand_counts: buildBrandCounts(searchedProducts),
-        lastCollectedAt: await buildLastCollectedAt(supabase).catch(() => null),
+        lastCollectedAt: await buildLastCollectedAt(supabase),
       };
       return withTiming(empty);
     }
@@ -206,7 +206,7 @@ function buildBrandCounts(products: CurrentProductRow[]): DashboardResponse['bra
 
 /**
  * 페이지 내 상품만의 스파크라인 — 비교 기준 채널의 price_daily.min_price(정상 일 최저).
- * 기준 채널이 없으면 채널 구분 없이 그날 최저. price_daily가 없으면 price_logs 폴백.
+ * 기준 채널이 없으면 채널 구분 없이 그날 최저.
  */
 async function buildSparklines(
   supabase: Supabase,
@@ -217,58 +217,34 @@ async function buildSparklines(
   if (productIds.length === 0) return {};
   const sinceKey = daysAgoKeyKST(days - 1);
 
+  const rows = await selectByIdChunks<{
+    product_id: string;
+    date: string;
+    min_price: number | null;
+  }>(productIds, (ids, from, to) => {
+    let query = supabase
+      .from('price_daily')
+      .select('product_id, date, min_price')
+      .in('product_id', ids)
+      .gte('date', sinceKey)
+      .not('min_price', 'is', null);
+    if (baseline) query = query.eq('channel', baseline);
+    // 1,000행 넘는 청크의 페이지 경계가 흔들리지 않게 유일 키까지 정렬
+    return query
+      .order('date', { ascending: true })
+      .order('product_id', { ascending: true })
+      .order('channel', { ascending: true })
+      .range(from, to);
+  });
+
   // (product → day → min price)
   const grouped = new Map<string, Map<string, number>>();
-  let dailyOk = false;
-  try {
-    const rows = await selectByIdChunks<{
-      product_id: string;
-      date: string;
-      min_price: number | null;
-    }>(productIds, (ids, from, to) => {
-      let query = supabase
-        .from('price_daily')
-        .select('product_id, date, min_price')
-        .in('product_id', ids)
-        .gte('date', sinceKey)
-        .not('min_price', 'is', null);
-      if (baseline) query = query.eq('channel', baseline);
-      return query.order('date', { ascending: true }).range(from, to);
-    });
-    dailyOk = true;
-    for (const row of rows) {
-      if (row.min_price === null) continue;
-      if (!grouped.has(row.product_id)) grouped.set(row.product_id, new Map());
-      const dayMap = grouped.get(row.product_id)!;
-      const prev = dayMap.get(row.date);
-      if (prev === undefined || row.min_price < prev) dayMap.set(row.date, row.min_price);
-    }
-  } catch (e) {
-    console.warn('[api/dashboard] sparkline price_daily 조회 실패 — price_logs 폴백:', e);
-  }
-
-  if (!dailyOk || grouped.size === 0) {
-    const logs = await selectByIdChunks<{
-      product_id: string;
-      price: number;
-      collected_at: string;
-    }>(productIds, (ids, from, to) => {
-      let query = supabase
-        .from('price_logs')
-        .select('product_id, price, collected_at')
-        .in('product_id', ids)
-        .eq('is_suspicious', false)
-        .gte('collected_at', startOfDayKstISO(sinceKey));
-      if (baseline) query = query.eq('channel', baseline);
-      return query.range(from, to);
-    });
-    for (const log of logs) {
-      const day = dateKeyKST(log.collected_at);
-      if (!grouped.has(log.product_id)) grouped.set(log.product_id, new Map());
-      const dayMap = grouped.get(log.product_id)!;
-      const prev = dayMap.get(day);
-      if (prev === undefined || log.price < prev) dayMap.set(day, log.price);
-    }
+  for (const row of rows) {
+    if (row.min_price === null) continue;
+    if (!grouped.has(row.product_id)) grouped.set(row.product_id, new Map());
+    const dayMap = grouped.get(row.product_id)!;
+    const prev = dayMap.get(row.date);
+    if (prev === undefined || row.min_price < prev) dayMap.set(row.date, row.min_price);
   }
 
   const dayKeys: string[] = [];
