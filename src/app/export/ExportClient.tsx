@@ -147,15 +147,11 @@ export default function ExportPage() {
     includeFacets: true,
   });
 
-  // 예상 행 수 — 필터 변경 후 디바운스로 count_only 호출
-  const [estCount, setEstCount] = useState<number | null>(null);
-  const [estLoading, setEstLoading] = useState(false);
-  // 예상 행 수 조회 실패를 "-"(값 없음)와 구분 — 실패를 빈 값처럼 보이게 하지 않는다
-  const [estFailed, setEstFailed] = useState(false);
-
-  // localStorage에서 마지막 선택 복원
+  // localStorage에서 마지막 선택 복원 — 서버 렌더에는 localStorage가 없어 초기값으로 읽으면
+  // hydration이 어긋난다. 마운트 후 1회 외부 저장소와 맞추는 것이라 effect 안 setState가 맞다
   useEffect(() => {
     const saved = loadSavedSelection();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected(saved);
     if (saved.size > 0) setScope('pick');
     setHydrated(true);
@@ -260,55 +256,61 @@ export default function ExportPage() {
     ...(selectAll ? {} : { product_ids: Array.from(selected.keys()) }),
   });
 
-  // 필터 변경 시 디바운스 (500ms) 후 예상 행 수 조회
+  // 예상 행 수 — 필터 변경 후 디바운스로 count_only 호출.
+  // 결과를 요청 객체와 함께 저장해 "지금 조건의 결과인지"로 로딩·표시를 파생한다 —
+  // 조건이 바뀌면 옛 결과는 자동으로 무효가 되고, effect 안에서 상태를 초기화할 필요가 없다
+  const estEnabled = hydrated && !rawTooOld && !(scope === 'pick' && selected.size === 0);
+  const estRequest = useMemo<ExportRequest>(
+    () => ({
+      start_date: startDate,
+      end_date: endDate,
+      mode,
+      count_only: true,
+      ...(selectAll ? {} : { product_ids: Array.from(selected.keys()) }),
+    }),
+    [startDate, endDate, mode, selectAll, selected]
+  );
+  const [est, setEst] = useState<{ req: ExportRequest; count: number | null; failed: boolean } | null>(
+    null
+  );
+  const estCurrent = est && est.req === estRequest ? est : null;
+  const estLoading = estEnabled && !estCurrent;
+  const estCount = estEnabled ? (estCurrent?.count ?? null) : null;
+  // 예상 행 수 조회 실패를 "-"(값 없음)와 구분 — 실패를 빈 값처럼 보이게 하지 않는다
+  const estFailed = estEnabled && !!estCurrent?.failed;
+
   useEffect(() => {
-    if (!hydrated) return;
-    if (rawTooOld || (scope === 'pick' && selected.size === 0)) {
-      setEstCount(null);
-      setEstLoading(false);
-      return;
-    }
-    setEstCount(null);
-    setEstFailed(false);
-    setEstLoading(true);
+    if (!estEnabled) return;
     // clearTimeout은 이미 출발한 요청을 못 멈춘다 — 늦게 온 옛 응답이 새 예상치를 덮지 않게
     // 정리 시 요청을 끊고 결과도 버린다
     let active = true;
     const controller = new AbortController();
     const handle = window.setTimeout(async () => {
+      let result: { count: number | null; failed: boolean };
       try {
         const res = await fetch('/api/export', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildRequest(true)),
+          body: JSON.stringify(estRequest),
           signal: controller.signal,
         });
-        if (!res.ok) {
-          if (!active) return;
-          setEstCount(null);
-          setEstFailed(true);
-          return;
+        if (res.ok) {
+          const body = (await res.json()) as { rawCount: number };
+          result = { count: body.rawCount ?? 0, failed: false };
+        } else {
+          result = { count: null, failed: true };
         }
-        const body = (await res.json()) as { rawCount: number };
-        if (!active) return;
-        setEstCount(body.rawCount ?? 0);
       } catch {
-        if (!active) return;
-        setEstCount(null);
-        setEstFailed(true);
-      } finally {
-        if (active) setEstLoading(false);
+        result = { count: null, failed: true };
       }
+      if (active) setEst({ req: estRequest, ...result });
     }, 500);
     return () => {
       active = false;
       controller.abort();
       window.clearTimeout(handle);
-      setEstLoading(false);
     };
-    // buildRequest는 아래 상태들의 순수 함수
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, startDate, endDate, mode, selectAll, selected, rawTooOld, scope]);
+  }, [estEnabled, estRequest]);
 
   /**
    * 응답 한도(4.5MB) 때문에 API는 페이지로만 내려준다. 선택 상품은 요청당 상한 개수로 묶고,
