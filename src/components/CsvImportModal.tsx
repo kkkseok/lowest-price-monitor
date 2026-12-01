@@ -198,6 +198,15 @@ export default function CsvImportModal({
     onClose();
   };
 
+  // 같은 파일을 다시 골라도 onChange가 발생하도록 선택값을 비운다 — 실패 후 재시도 경로
+  const failUpload = (message: string) => {
+    setError(message);
+    setPlan(null);
+    setRows([]);
+    setDupResults(new Map());
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
   const handleFile = async (file: File) => {
     setError(null);
     if (!registry) {
@@ -251,17 +260,18 @@ export default function CsvImportModal({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ items: checkItems }),
         });
-        const body = await res.json();
-        if (res.ok && Array.isArray(body.results)) {
-          const map = new Map<number, DupResult>();
-          for (const r of body.results as DupResult[]) map.set(r.rowIndex, r);
-          setDupResults(map);
-        } else {
-          // 중복 검사 없이 넘어가면 같은 상품이 두 번 등록될 수 있다 — 보이게 알린다
-          setError(`중복 확인 실패: ${body.error ?? res.statusText}. 등록 전에 다시 업로드해 보세요.`);
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !Array.isArray(body.results)) {
+          // 결과 없이 미리보기로 넘어가면 모든 행이 '신규'로 보여 기존 상품이 또 등록된다 — 업로드 단계에 머문다
+          failUpload(`중복 확인 실패: ${body.error ?? res.statusText}. 다시 업로드해 보세요.`);
+          return;
         }
+        const map = new Map<number, DupResult>();
+        for (const r of body.results as DupResult[]) map.set(r.rowIndex, r);
+        setDupResults(map);
       } catch {
-        setError('중복 확인 요청 중 오류가 발생했습니다. 등록 전에 다시 업로드해 보세요.');
+        failUpload('중복 확인 요청 중 오류가 발생했습니다. 다시 업로드해 보세요.');
+        return;
       }
     }
 
