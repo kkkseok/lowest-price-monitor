@@ -37,7 +37,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 디렉터리 구조
 - `src/app/` — Next.js App Router (페이지 + API 라우트)
   - 페이지: `/` 대시보드, `products/[id]` 상세, `products/manage` 상품 관리, `export`, `errors`, `brightdata` 사용량
-  - API: `dashboard`(메인 화면 통합), `products`(CRUD·bulk·`[id]/current`), `channels`, `brands`, `prices`, `collect/health`, `export`, `errors`, `brightdata`, `maintenance`
+  - API: `dashboard`(메인 화면 통합), `products`(CRUD·bulk·`[id]/current`), `channels`, `brands`, `prices`, `collect/health`, `export`, `errors`, `brightdata`
 - `src/components/` — React 컴포넌트 (대시보드는 `ComparisonTable`/`ComparisonCardList`)
 - `src/hooks/` — 클라이언트 데이터 훅 (`useDashboard`, `useChannels`, `useUrlState` 등)
 - `src/scraper/` — 수집 로직
@@ -68,7 +68,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다
 - **price_logs**: 모든 수집 이력 (히스토리). 차트·Export의 원천 데이터
 - **collect_requests**: 수집 실행 기록 — 크론 샤드의 진행률(`progress_done/total`)·결과. 화면에서 수집을 시작하는 기능(즉시 수집)은 2026-11-30 제거 — 다시 만들지 말 것 (외부 호출로 과금·차단 유발)
-- **scrape_errors**: 채널별 수집 실패 로그. 연속 3회 이상 실패 시 대시보드 경고(`FailureWarning`)
+- **scrape_errors**: 채널별 수집 실패 로그. `/errors` 화면이 상품×채널로 묶어 연속 실패 수를 보여 준다
 - **brightdata_usage**: Web Unlocker 호출 카운트 — 로컬 카운트 + 공식 통계 동기화
 - **ChannelPrice vs PriceLog**: `ChannelPrice`는 대시보드 표시용 계산 결과 (전일 대비 change 포함), `PriceLog`는 DB row. 혼동 금지
 - **Web Unlocker**: Bright Data의 차단 우회 HTTP 프록시. `collector='brightdata'` 채널(쿠팡)만 경유한다. `crawler` 채널은 자체 수집이며 국내 IP가 필요해 로컬에서 `COLLECT_COLLECTOR=crawler`로 실행
