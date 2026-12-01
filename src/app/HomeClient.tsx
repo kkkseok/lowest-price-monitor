@@ -18,6 +18,7 @@ import SortSelect, { sortLabels } from '@/components/SortSelect';
 import Pagination from '@/components/Pagination';
 import { saveDashboardContext } from '@/lib/dashboard-nav';
 import { exportSnapshotToExcel } from '@/lib/export';
+import { dateKeyKST } from '@/lib/date-utils';
 import { DashboardSkeleton } from '@/components/Skeleton';
 import { useToast } from '@/components/Toast';
 import type {
@@ -202,7 +203,8 @@ export default function Home() {
         return;
       }
       const body = (await res.json()) as DashboardResponse;
-      const today = new Date().toISOString().split('T')[0];
+      // toISOString()은 UTC 날짜라 KST 00~09시에 내려받으면 파일명이 전날로 찍힌다
+      const today = dateKeyKST();
       await exportSnapshotToExcel(body.items, body.channels, body.baseline, `가격비교_${today}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '내보내기 실패');
