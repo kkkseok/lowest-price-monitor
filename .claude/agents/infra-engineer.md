@@ -33,9 +33,7 @@ description: "프로젝트 초기 셋업, Supabase DB 스키마, GitHub Actions 
 |------|------|------|
 | id | uuid (PK, default gen_random_uuid()) | |
 | name | text NOT NULL | 상품명 |
-| coupang_url | text | 쿠팡 URL |
-| naver_url | text | 네이버 URL |
-| danawa_url | text | 다나와 URL |
+| channel_urls | jsonb | `{채널코드: URL}` (022). 구 컬럼 coupang_url 등은 023에서 삭제 |
 | created_at | timestamptz DEFAULT now() | 등록일 |
 | is_active | boolean DEFAULT true | 활성 여부 |
 

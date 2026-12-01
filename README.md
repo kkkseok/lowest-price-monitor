@@ -29,7 +29,7 @@ Vercel (대시보드)  ──→  GitHub Actions (수집)  ──→  Supabase (
 | `is_visible` / `is_collected` | 화면 노출 / 수집 대상. 다나와는 둘 다 false (이력·URL은 보존) |
 | `collector` | `brightdata`(GitHub Actions) 또는 `crawler`(로컬 실행) |
 
-상품 URL은 `products.channel_urls` (jsonb `{채널코드: URL}`). 구 컬럼(`coupang_url` 등)은 트리거로 동기화만 되며 새 코드는 읽지 않는다.
+상품 URL은 `products.channel_urls` (jsonb `{채널코드: URL}`) 하나에만 있다. 구 컬럼(`coupang_url` 등)과 동기화 트리거는 023에서 삭제했다.
 
 ## 채널별 수집 방식
 

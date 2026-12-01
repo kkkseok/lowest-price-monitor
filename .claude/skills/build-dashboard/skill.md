@@ -40,12 +40,12 @@ src/app/
 
 ### POST /api/products
 - 상품 등록
-- body: `{ name, coupang_url?, naver_url?, danawa_url? }`
+- body: `{ name, channel_urls?: {채널코드: URL} }`
 - 응답: 생성된 `Product`
 
 ### PUT /api/products/[id]
 - 상품 수정
-- body: `{ name?, coupang_url?, naver_url?, danawa_url? }`
+- body: `{ name?, channel_urls?: {채널코드: URL} }`
 
 ### PATCH /api/products/[id]/toggle
 - is_active 토글

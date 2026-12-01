@@ -1,6 +1,6 @@
 import type { ChannelUrls, Product } from '@/types/database';
 
-/** products select — 구 URL 컬럼(coupang_url 등)은 022 이후 동기화용이라 읽지 않는다 */
+/** products select — 채널 URL은 channel_urls 하나뿐 (구 컬럼은 023에서 삭제) */
 export const PRODUCT_SELECT =
   'id, name, sabangnet_code, brand_id, channel_urls, created_at, is_active, brand:brands(id, name)';
 
