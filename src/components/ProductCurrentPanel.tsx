@@ -2,26 +2,22 @@
 
 import type { ProductCurrentResponse } from '@/types/database';
 import ChannelDetailList from './ChannelDetailList';
-import PriceChangeIndicator from './PriceChangeIndicator';
 import { StatusBadge } from './ChannelPriceCell';
-import { baselineShown, changePercent, channelPrice } from '@/lib/price-utils';
+import { baselineShown, channelPrice, freshGaps } from '@/lib/price-utils';
 
 interface ProductCurrentPanelProps {
   current: ProductCurrentResponse | null;
   error: string | null;
-  /** 기간 내 최저가 갱신 배지 (이력 기반) */
-  recordBadge?: string | null;
   onRetry?: () => void;
 }
 
 /**
- * 상품 상세 상단 — 쿠팡 기준가와 채널별 현재가·차액·판매 상태를 대시보드와 같은 값으로.
+ * 가격 상세 상단 — 쿠팡 기준가와 채널별 현재가·차액·판매 상태를 대시보드와 같은 값으로.
  * "채널마다 가격이 제각각이고 판매 상태를 모른다"는 문제를 상품 한 개 단위로 바로 확인하는 자리다.
  */
 export default function ProductCurrentPanel({
   current,
   error,
-  recordBadge,
   onRetry,
 }: ProductCurrentPanelProps) {
   if (error) {
@@ -58,6 +54,7 @@ export default function ProductCurrentPanel({
   const others = item.prices.filter((p) => p.channel !== baseline && p.status !== 'no_url');
   const soldOut = item.prices.filter((p) => p.status === 'sold_out').length;
   const failed = item.prices.filter((p) => p.status === 'failed').length;
+  const cheaper = freshGaps(item, baseline).filter((pct) => pct < 0).length;
 
   return (
     <div className="mt-4 rounded-lg border border-gray-200 bg-white p-4 space-y-3">
@@ -74,14 +71,6 @@ export default function ProductCurrentPanel({
                 {shown ? `${shown.price.toLocaleString('ko-KR')}원` : '—'}
               </span>
               <StatusBadge cp={baseCp} />
-              {baseCp.price > 0 && baseCp.change !== null && baseCp.change !== 0 && (
-                <PriceChangeIndicator change={baseCp.change} percent={changePercent(baseCp)} size="md" />
-              )}
-              {recordBadge && (
-                <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-2 py-0.5">
-                  {recordBadge}
-                </span>
-              )}
             </div>
           ) : (
             <div className="text-sm text-gray-400 mt-1">
@@ -94,6 +83,11 @@ export default function ProductCurrentPanel({
           <span className="rounded-full border border-gray-200 px-2 py-0.5 text-gray-600">
             비교 채널 {others.length}곳
           </span>
+          {cheaper > 0 && (
+            <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-blue-700">
+              {base?.name ?? '기준'}보다 쌈 {cheaper}
+            </span>
+          )}
           {soldOut > 0 && (
             <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-orange-700">
               품절 {soldOut}

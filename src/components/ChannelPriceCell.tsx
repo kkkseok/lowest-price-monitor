@@ -3,10 +3,8 @@
 import type { ChannelPrice } from '@/types/database';
 import { CHANNEL_STATUS_LABELS, CHANNEL_STATUS_STYLES } from '@/lib/channel-status';
 import { failureHint, shortFailureLabel } from '@/lib/failure-cause';
-import { withGwa } from '@/lib/korean';
 import {
   GAP_ALERT_PCT,
-  GAP_SUSPECT_PCT,
   shortDate,
   shownPrice,
   vsBaseline,
@@ -54,7 +52,6 @@ export function StatusBadge({ cp }: { cp: ChannelPrice }) {
 /**
  * 기준가(쿠팡) 대비 차액 (한 줄). 싸면 파랑(−), 비싸면 빨강(+) — 가격 변동 색과 같은 방향 규칙.
  * 어느 한쪽이 지난 가격이면 날짜가 다른 값끼리의 차이라 회색으로 흐린다.
- * ±50% 이상이면 가격 차이보다 다른 구성(수량·묶음) 페이지일 가능성이 커 "⚠" 표시.
  */
 export function BaselineDiff({
   cp,
@@ -76,9 +73,8 @@ export function BaselineDiff({
       : cmp.diff > 0
         ? 'text-red-600'
         : 'text-gray-500';
-  // 차이가 큰 채널은 굵게 — 표를 훑을 때 가격이 크게 어긋난 곳이 먼저 보이게
-  const weight = Math.abs(cmp.pct) >= GAP_ALERT_PCT ? 'font-bold' : 'font-medium';
-  const suspect = Math.abs(cmp.pct) >= GAP_SUSPECT_PCT;
+  // 차이가 큰 채널은 굵게 — 표를 훑을 때 크게 어긋난 곳이 먼저 보이게. 날짜가 다른 값끼리는 강조하지 않는다
+  const weight = !cmp.stale && Math.abs(cmp.pct) >= GAP_ALERT_PCT ? 'font-bold' : 'font-medium';
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
       <span
@@ -89,14 +85,6 @@ export function BaselineDiff({
       >
         {amount}
       </span>
-      {suspect && (
-        <span
-          className="rounded bg-amber-50 border border-amber-200 px-1 text-[11px] leading-4 text-amber-700"
-          title={`${withGwa(baseName)} ${Math.abs(cmp.pct).toFixed(0)}% 차이 나요. 수량·묶음 구성이 다른 상품 페이지일 수 있어요. 상품 관리에서 URL을 확인해 주세요.`}
-        >
-          URL 확인
-        </span>
-      )}
     </span>
   );
 }
