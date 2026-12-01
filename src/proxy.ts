@@ -1,0 +1,32 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { SESSION_COOKIE, safeNextPath, verifySessionToken } from '@/lib/auth';
+
+const PUBLIC_PATHS = new Set(['/login', '/api/auth/login']);
+
+export function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+
+  let session: { username: string } | null;
+  try {
+    session = verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
+  } catch (e) {
+    // 인증 환경변수가 없으면 전부 막는다 — 설정 누락이 '로그인 없이 열림'이 되면 안 된다
+    const message = e instanceof Error ? e.message : '인증 설정 오류';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+  if (session) return NextResponse.next();
+
+  if (pathname.startsWith('/api/')) {
+    return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 });
+  }
+  const login = new URL('/login', request.url);
+  const next = safeNextPath(pathname + search);
+  if (next !== '/') login.searchParams.set('next', next);
+  return NextResponse.redirect(login);
+}
+
+export const config = {
+  // API 포함 전부 — 정적 파일만 제외
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.svg$).*)'],
+};
