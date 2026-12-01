@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useHereHref } from '@/hooks/useHereHref';
+import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { CompactPriceCell, type CompareMode } from './CompactPriceCell';
 import { shortFailureLabel } from '@/lib/failure-cause';
@@ -19,6 +21,7 @@ interface ComparisonCardListProps {
  * 채널은 레지스트리 순서 그대로 3열 격자. URL이 없는 채널은 칸 대신 개수만 적는다(작은 화면이라).
  */
 export default function ComparisonCardList({ data, channels, baseline, compareMode, tolPct }: ComparisonCardListProps) {
+  const here = useHereHref();
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
 
@@ -49,7 +52,7 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
         return (
           <div key={item.product_id} className="rounded-lg border border-gray-200 bg-white p-3">
             <Link
-              href={`/products/${item.product_id}`}
+              href={detailHref(item.product_id, here)}
               className="block text-sm font-medium text-gray-900 hover:text-blue-700 leading-snug"
             >
               {item.brand_name && <span className="text-gray-500">{item.brand_name} </span>}

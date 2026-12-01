@@ -32,10 +32,13 @@ function periodCovering(latestDate: string): Period {
  */
 export default async function ProductDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ back?: string | string[] }>;
 }) {
   const { id } = await params;
+  const { back } = await searchParams;
   const supabase = createServiceClient();
 
   const [productRes, historyRes] = await Promise.all([
@@ -97,6 +100,7 @@ export default async function ProductDetailPage({
       initialPeriod={initialPeriod}
       initialHistory={initialHistory}
       autoExpandedFrom={autoExpandedFrom}
+      back={typeof back === 'string' ? back : null}
     />
   );
 }

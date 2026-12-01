@@ -8,6 +8,7 @@ import ProductCurrentPanel from '@/components/ProductCurrentPanel';
 import { StatusBadge } from '@/components/ChannelPriceCell';
 import { ChartSkeleton } from '@/components/Skeleton';
 import { loadDashboardUrl, loadNeighbors } from '@/lib/dashboard-nav';
+import { DEFAULT_BACK, detailHref, parseBack, withPanel } from '@/lib/back-link';
 import { dateKeyKST, daysAgoKeyKST, formatKstDateTime } from '@/lib/date-utils';
 import { useChannels } from '@/hooks/useChannels';
 import { baselineChannel, channelColor, channelName, visibleChannels } from '@/lib/channel-utils';
@@ -33,13 +34,12 @@ const PERIOD_LABELS: Record<Period, string> = {
 
 const PAGE_SIZE = 25;
 
-/** 대시보드로 돌아가기·이전/다음 상품 (sessionStorage의 대시보드 맥락) */
+/** 이전/다음 상품 (sessionStorage의 대시보드 맥락) */
 interface DashboardNav {
-  backHref: string;
   prev: { id: string; name: string } | null;
   next: { id: string; name: string } | null;
 }
-const SERVER_NAV_SNAPSHOT = JSON.stringify({ backHref: '/', prev: null, next: null } satisfies DashboardNav);
+const NO_NEIGHBORS = JSON.stringify({ prev: null, next: null } satisfies DashboardNav);
 /** sessionStorage는 다른 탭 변경 알림이 이 화면에 필요 없어 구독하지 않는다 */
 const subscribeNoop = () => () => {};
 
@@ -57,6 +57,8 @@ interface Props {
   initialHistory?: PriceLog[];
   /** 기본 기간에 기록이 없어 서버가 기간을 넓혔다면 원래 기간 — 안내 문구용 */
   autoExpandedFrom?: Period | null;
+  /** 출발 화면 주소 (?back=) — 검증 전 원문 */
+  back?: string | null;
 }
 
 export default function ProductDetailClient({
@@ -65,6 +67,7 @@ export default function ProductDetailClient({
   initialPeriod,
   initialHistory,
   autoExpandedFrom = null,
+  back: backRaw = null,
 }: Props) {
   const product = initialProduct;
   const { channels: registry } = useChannels();
@@ -78,11 +81,23 @@ export default function ProductDetailClient({
   const [showAutoExpandNote, setShowAutoExpandNote] = useState(!!autoExpandedFrom);
   // sessionStorage는 클라이언트 전용 — 서버 렌더·하이드레이션은 기본값으로 맞추고 그 뒤 실제 값을 읽는다.
   // 스냅샷을 문자열로 받아 값이 같으면 같은 스냅샷으로 취급되게 한다 (객체면 매번 새 값이라 무한 렌더).
+  const origin = parseBack(backRaw);
+  const back = origin ?? DEFAULT_BACK;
+  // 이전/다음은 대시보드에서 들어왔고, 저장해 둔 목록이 그 대시보드 주소의 것일 때만 — 다른 목록 순서로 오해하지 않게
+  const fromDashboard = origin?.pathname === '/';
   const navSnapshot = useSyncExternalStore(
     subscribeNoop,
-    () => JSON.stringify({ backHref: loadDashboardUrl(), ...loadNeighbors(productId) }),
-    () => SERVER_NAV_SNAPSHOT
+    () =>
+      fromDashboard && parseBack(loadDashboardUrl())?.href === origin.href
+        ? JSON.stringify(loadNeighbors(productId))
+        : NO_NEIGHBORS,
+    () => NO_NEIGHBORS
   );
+  // 상품 관리에서 왔으면 보던 목록 그대로 이 상품 패널을 열고, 아니면 이 상품만 보이게 연다
+  const editHref =
+    origin?.pathname === '/products/manage'
+      ? withPanel(origin.href, productId)
+      : `/products/manage?id=${productId}&panel=${productId}`;
   const nav = useMemo(() => JSON.parse(navSnapshot) as DashboardNav, [navSnapshot]);
   const [chartMode, setChartMode] = useState<ChartMode>('combined');
   const [aggregation, setAggregation] = useState<Aggregation>('daily');
@@ -327,16 +342,16 @@ export default function ProductDetailClient({
       <div className="mb-4 sm:mb-6">
         <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
           <Link
-            href={nav.backHref}
+            href={back.href}
             className="text-sm text-blue-600 hover:underline inline-flex items-center gap-1"
           >
-            ← 대시보드로
+            ← {back.label}
           </Link>
           {(nav.prev || nav.next) && (
             <div className="flex items-center gap-1.5 text-sm">
               {nav.prev ? (
                 <Link
-                  href={`/products/${nav.prev.id}`}
+                  href={detailHref(nav.prev.id, back.href)}
                   title={nav.prev.name}
                   className="min-h-8 inline-flex items-center px-2.5 py-1 rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
                 >
@@ -349,7 +364,7 @@ export default function ProductDetailClient({
               )}
               {nav.next ? (
                 <Link
-                  href={`/products/${nav.next.id}`}
+                  href={detailHref(nav.next.id, back.href)}
                   title={nav.next.name}
                   className="min-h-8 inline-flex items-center px-2.5 py-1 rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
                 >
@@ -376,10 +391,10 @@ export default function ProductDetailClient({
           </div>
           <div className="flex items-center gap-2">
             <Link
-              href={`/products/manage?id=${productId}`}
+              href={editHref}
               className="min-h-9 inline-flex items-center px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
             >
-              상품 관리
+              상품 수정
             </Link>
           </div>
         </div>

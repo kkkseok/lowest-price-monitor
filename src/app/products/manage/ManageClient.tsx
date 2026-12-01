@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useProductList } from '@/hooks/useProductList';
 import { useBrands } from '@/hooks/useBrands';
@@ -31,6 +31,8 @@ import ProductSidePanel from '@/components/ProductSidePanel';
 import { useChannels } from '@/hooks/useChannels';
 import { visibleChannels } from '@/lib/channel-utils';
 import { dateKeyKST } from '@/lib/date-utils';
+import { detailHref } from '@/lib/back-link';
+import { useHereHref } from '@/hooks/useHereHref';
 
 // SheetJS를 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
 // open=true가 될 때까지 코드 다운로드를 미룬다.
@@ -44,6 +46,13 @@ type SortKey = 'name' | 'created' | 'status';
 type SortDir = 'asc' | 'desc';
 
 const STATUS_CODEC = enumCodec<StatusFilter>(['all', 'active', 'inactive'], 'all');
+// 정렬·열린 패널도 주소에 남겨, 가격 상세에서 돌아왔을 때 보던 화면이 그대로 복원되게 한다
+const SORT_CODEC = enumCodec<SortKey>(['created', 'name', 'status'], 'created');
+const DIR_CODEC = enumCodec<SortDir>(['desc', 'asc'], 'desc');
+const PANEL_CODEC = {
+  parse: (raw: string | null): string | null => raw || null,
+  format: (v: string | null) => v,
+};
 // missing:<채널코드>는 채널 수만큼 늘어나 고정 enum으로 못 묶는다 — 형식 검사로 대신
 const OPS_CODEC = {
   parse: (raw: string | null): OpsPreset => (isProductOpsFilter(raw) ? raw : 'none'),
@@ -82,9 +91,11 @@ export default function ManageProductsPage() {
     stringSetCodec
   );
   const [page, setPage] = useUrlState('page', 1, PAGE_CODEC);
-  const [sortKey, setSortKey] = useState<SortKey>('created');
-  const [sortDir, setSortDir] = useState<SortDir>('desc');
-  const [panelId, setPanelId] = useState<string | null>(null);
+  const [sortKey, setSortKey] = useUrlState<SortKey>('sort', 'created', SORT_CODEC);
+  const [sortDir, setSortDir] = useUrlState<SortDir>('dir', 'desc', DIR_CODEC);
+  const [panelId, setPanelId] = useUrlState<string | null>('panel', null, PANEL_CODEC);
+  const router = useRouter();
+  const here = useHereHref();
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   // 필터가 바뀌면 1페이지로 리셋 — 기존 페이지 번호를 유지하면 빈 페이지가 보인다.
@@ -181,14 +192,6 @@ export default function ManageProductsPage() {
     refetch();
     if (focusId) setFocusVersion((v) => v + 1);
   };
-
-  // URL ?id= 로 진입하면 그 상품 패널을 1회 연다. effect 대신 렌더 중 보정 패턴 —
-  // 이전 focusId를 기억해 focusId가 바뀔 때만 열고, 이후 닫기·전환은 자유.
-  const [seededFocusId, setSeededFocusId] = useState<string | null>(null);
-  if (focusId && focusId !== seededFocusId) {
-    setSeededFocusId(focusId);
-    setPanelId(focusId);
-  }
 
   // 검색/필터/정렬/페이지는 전부 서버에서 처리 — 여기서는 표시할 목록만 결정
   const displayItems = focusId ? (focusedProduct ? [focusedProduct] : []) : items;
@@ -766,6 +769,16 @@ export default function ManageProductsPage() {
           onDirtyChange={setPanelDirty}
           onToggleActive={() => handleToggleActive(panelProduct.id)}
           onDelete={() => setConfirmDelete({ ids: [panelProduct.id], label: panelProduct.name })}
+          detailHref={detailHref(panelProduct.id, here)}
+          onOpenDetail={(e) => {
+            if (!panelDirty) return;
+            e.preventDefault();
+            const href = detailHref(panelProduct.id, here);
+            setConfirmDiscard(() => () => {
+              setPanelDirty(false);
+              router.push(href);
+            });
+          }}
         />
       )}
       {panelId === NEW_PRODUCT && (
