@@ -17,7 +17,11 @@ type XlsxModule = typeof import('xlsx');
 let xlsxPromise: Promise<XlsxModule> | null = null;
 function loadXlsx(): Promise<XlsxModule> {
   if (!xlsxPromise) {
-    xlsxPromise = import('xlsx');
+    // 청크 로드가 한 번 실패해도 다음 시도에서 다시 받도록 캐시를 비운다
+    xlsxPromise = import('xlsx').catch((e) => {
+      xlsxPromise = null;
+      throw e;
+    });
   }
   return xlsxPromise;
 }
@@ -136,6 +140,23 @@ function parseRow(
   return row;
 }
 
+const EXAMPLE_ROW_PREFIX = '예시 상품';
+
+function isExampleRow(raw: Record<string, unknown>, plan: HeaderPlan): boolean {
+  if (!plan.nameHeader) return false;
+  return String(raw[plan.nameHeader] ?? '').trim().startsWith(EXAMPLE_ROW_PREFIX);
+}
+
+/**
+ * 미리보기·오류에 보이는 행 번호를 Excel과 맞춘다. sheet_to_json은 헤더 행과 빈 행을 건너뛰어
+ * 배열 순번과 실제 행이 어긋나므로, SheetJS가 붙여 주는 0-based 시트 행 번호(__rowNum__)를 쓴다.
+ * 시트 행 번호라 행마다 유일하다 — check-duplicates는 이 값을 그대로 돌려줘 결과를 매칭한다.
+ */
+function excelRowNumber(raw: Record<string, unknown>, index: number): number {
+  const n = (raw as { __rowNum__?: unknown }).__rowNum__;
+  return typeof n === 'number' ? n + 1 : index + 2;
+}
+
 /**
  * 같은 파일 안에서 URL 또는 사방넷코드가 겹치는 행은 뒤쪽 행을 오류로 표시한다.
  * check-duplicates는 DB의 기존 상품과만 비교하므로, 파일 내 중복은 둘 다 '신규'로 등록된다.
@@ -187,7 +208,7 @@ export default function CsvImportModal({
       naver: 'https://search.shopping.naver.com/catalog/12345678',
     };
     const example = [
-      '예시 상품 (이 행은 삭제하고 사용하세요)',
+      `${EXAMPLE_ROW_PREFIX} (이 행은 삭제하고 사용하세요)`,
       '예시브랜드',
       'SB-12345',
       ...shownChannels.map((c) => exampleUrl[c.code] ?? ''),
@@ -236,29 +257,42 @@ export default function CsvImportModal({
       return;
     }
 
-    const XLSX = await loadXlsx();
-    const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: 'array' });
-    const sheet = wb.Sheets[wb.SheetNames[0]];
-    const headerRow =
-      XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false })[0] ?? [];
-    const nextPlan = planHeaders(headerRow.map((h) => String(h ?? '')), registry);
-    if (!nextPlan.nameHeader) {
-      setError('첫 줄 헤더에 상품명(또는 name) 열이 있어야 합니다.');
-      return;
-    }
-    if (nextPlan.channels.length === 0) {
-      setError('채널 열이 없습니다. 상품명·브랜드·사방넷코드 외의 열 이름을 채널 이름으로 적어 주세요.');
+    // 손상되거나 확장자만 바꾼 파일은 XLSX.read가 throw한다 — 잡지 않으면 아무 안내 없이 멈춘다
+    let headerRow: unknown[];
+    let json: Record<string, unknown>[];
+    try {
+      const XLSX = await loadXlsx();
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      if (!sheet) throw new Error('시트 없음');
+      headerRow = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false })[0] ?? [];
+      json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false });
+    } catch {
+      failUpload('파일을 읽지 못했습니다. Excel(.xlsx) 파일인지 확인하고 다시 선택하세요.');
       return;
     }
 
-    const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-      defval: '',
-      raw: false,
-    });
-    const parsed = markInFileDuplicates(json.map((row, i) => parseRow(row, i + 1, nextPlan)));
+    const nextPlan = planHeaders(headerRow.map((h) => String(h ?? '')), registry);
+    if (!nextPlan.nameHeader) {
+      failUpload('첫 줄 헤더에 상품명(또는 name) 열이 있어야 합니다.');
+      return;
+    }
+    if (nextPlan.channels.length === 0) {
+      failUpload('채널 열이 없습니다. 상품명·브랜드·사방넷코드 외의 열 이름을 채널 이름으로 적어 주세요.');
+      return;
+    }
+
+    // 예시 행은 남겨 두면 가짜 쿠팡 URL 상품이 생겨 매일 수집 실패한다 — 행 자체를 뺀다
+    const dataRows = json.filter((row) => !isExampleRow(row, nextPlan));
+    const parsed = markInFileDuplicates(
+      dataRows.map((row, i) => parseRow(row, excelRowNumber(row, i), nextPlan))
+    );
     if (parsed.length === 0) {
-      setError('파일에서 데이터 행을 찾지 못했습니다.');
+      failUpload(
+        json.length > dataRows.length
+          ? '예시 행만 있습니다. 예시 행을 지우고 상품을 입력해 주세요.'
+          : '파일에서 데이터 행을 찾지 못했습니다.'
+      );
       return;
     }
     setPlan(nextPlan);
