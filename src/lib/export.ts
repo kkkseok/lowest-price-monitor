@@ -1,29 +1,8 @@
-import type { PriceWithChange, Channel, ChannelInfo, ChannelPrice } from '@/types/database';
+import type { PriceWithChange, Channel, ChannelInfo, ChannelPrice, ExportRow } from '@/types/database';
 import { channelName } from '@/lib/channel-utils';
 import { shortFailureLabel } from '@/lib/failure-cause';
 import { CHANNEL_STATUS_LABELS } from '@/lib/channel-status';
 import { baselineShown, channelPrice, shortDate, shownPrice, vsBaseline } from '@/lib/price-utils';
-
-interface ExportRow {
-  date: string;
-  productName: string;
-  sabangnetCode: string | null;
-  brandName: string | null;
-  channel: string;
-  price: number;
-  storeName: string | null;
-}
-
-export function exportToCSV(data: ExportRow[], filename: string): void {
-  const header = '날짜,브랜드,상품명,사방넷코드,채널,가격,스토어명';
-  const rows = data.map(
-    (row) =>
-      `${row.date},"${row.brandName ?? ''}","${row.productName}","${row.sabangnetCode ?? ''}",${row.channel},${row.price},"${row.storeName || ''}"`
-  );
-  const csv = '\uFEFF' + [header, ...rows].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  downloadBlob(blob, filename.endsWith('.csv') ? filename : `${filename}.csv`);
-}
 
 /**
  * 내보내기 행 정렬 — 날짜 → 상품명 → 채널. API는 페이지 경계가 안정적인 DB 키 순서로
@@ -155,15 +134,4 @@ function statusText(cp: ChannelPrice): string {
   if (cp.status === 'failed') return `${shortFailureLabel(cp.failure_message)}`;
   if (cp.status === 'stale' && cp.last_known) return `${shortDate(cp.last_known.date)} 기준`;
   return label;
-}
-
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
