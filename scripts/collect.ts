@@ -181,38 +181,13 @@ async function main(): Promise<void> {
       }
     }
 
-    // 새로 쌓인 가격이 없으면 30일 재계산은 헛일이다 (크롤러 채널이 없는 로컬 실행 등)
-    if (allDone && result.success === 0) {
-      console.log('[collect] 새로 수집된 가격이 없어 이상치 마킹·요약 재계산을 건너뜁니다');
-    } else if (allDone) {
-      // 수집 직후 이상치 자동 마킹 — 차트·KPI에 즉시 반영.
-      // RPC 미적용 환경에서는 무해하게 skip.
-      try {
-        const sb = supabase ?? createServiceClient();
-        const { data: flagged, error: rpcErr } = await sb.rpc('mark_outliers', {
-          p_window_days: 30,
-          p_min_samples: 5,
-          p_mad_threshold: 6.0,
-          p_ratio_threshold: 0.5,
-        });
-        if (rpcErr) {
-          console.warn(`[mark_outliers] skip: ${rpcErr.message}`);
-        } else {
-          console.log(`[mark_outliers] ${flagged ?? 0}건 의심 마킹`);
-          // 이상치 마킹이 과거 30일 로그의 is_suspicious를 플립하므로
-          // 같은 윈도우의 일별 요약을 재계산해 반영한다 (timeout 방지 위해 날짜 청크).
-          const { errors: refreshErrors } = await refreshPriceDailyRange(
-            sb,
-            daysAgoKeyKST(30),
-            dateKeyKST()
-          );
-          if (refreshErrors.length > 0) {
-            console.warn(`[refresh_price_daily] 일부 skip: ${refreshErrors.join('; ')}`);
-          }
-        }
-      } catch (e) {
-        console.warn('[mark_outliers] 예외:', e);
-      }
+    if (allDone) {
+      // 마지막 샤드의 성공 수만 보면, 이 샤드가 0건이어도 다른 샤드가 쌓은 가격의 후처리가 빠진다
+      const totalSuccess =
+        supabase && requestId && !rpcUnavailable
+          ? await readAggregatedSuccess(supabase, requestId)
+          : result.success;
+      await runGlobalPostProcessing(supabase ?? createServiceClient(), totalSuccess);
     } else {
       console.log(`[collect] 샤드 ${shardIndex + 1}/${shardTotal} 완료 — 전역 후처리는 마지막 샤드가 실행`);
     }
@@ -244,17 +219,15 @@ async function main(): Promise<void> {
         if (!error) {
           finalized = true;
           if (allDoneOnError === true) {
-            const { data: row } = await supabase
-              .from('collect_requests')
-              .select('result_success')
-              .eq('id', requestId)
-              .single();
-            if (((row?.result_success as number | null) ?? 0) === 0) {
+            // 정상 경로와 같은 규칙 — 다른 샤드가 쌓은 가격이 있으면 이 샤드가 실패했어도 후처리한다
+            const totalSuccess = await readAggregatedSuccess(supabase, requestId);
+            if (totalSuccess === 0) {
               await supabase
                 .from('collect_requests')
                 .update({ status: 'failed' })
                 .eq('id', requestId);
             }
+            await runGlobalPostProcessing(supabase, totalSuccess);
           }
         }
       }
@@ -271,6 +244,68 @@ async function main(): Promise<void> {
     }
 
     process.exit(1);
+  }
+}
+
+/**
+ * 요청 전체(모든 샤드)의 성공 수. 조회에 실패하면 null — 후처리를 건너뛰면 그날 이상치 마킹·요약이
+ * 통째로 빠지므로, 모를 때는 실행하는 쪽(runGlobalPostProcessing이 null을 "있음"으로 본다)을 택한다.
+ */
+async function readAggregatedSuccess(
+  supabase: ReturnType<typeof createServiceClient>,
+  requestId: string
+): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('collect_requests')
+    .select('result_success')
+    .eq('id', requestId)
+    .single();
+  if (error) {
+    console.warn(`[collect] 집계 성공 수 조회 실패 — 후처리는 실행: ${error.message}`);
+    return null;
+  }
+  return (data?.result_success as number | null) ?? 0;
+}
+
+/**
+ * 마지막 샤드가 1회 실행하는 전역 후처리 — 이상치 마킹 + 30일 일별 요약 재계산.
+ * totalSuccess는 요청 전체의 성공 수(null = 모름).
+ */
+async function runGlobalPostProcessing(
+  sb: ReturnType<typeof createServiceClient>,
+  totalSuccess: number | null
+): Promise<void> {
+  // 새로 쌓인 가격이 없으면 30일 재계산은 헛일이다 (크롤러 채널이 없는 로컬 실행 등)
+  if (totalSuccess === 0) {
+    console.log('[collect] 새로 수집된 가격이 없어 이상치 마킹·요약 재계산을 건너뜁니다');
+    return;
+  }
+  // 수집 직후 이상치 자동 마킹 — 차트·KPI에 즉시 반영.
+  // RPC 미적용 환경에서는 무해하게 skip.
+  try {
+    const { data: flagged, error: rpcErr } = await sb.rpc('mark_outliers', {
+      p_window_days: 30,
+      p_min_samples: 5,
+      p_mad_threshold: 6.0,
+      p_ratio_threshold: 0.5,
+    });
+    if (rpcErr) {
+      console.warn(`[mark_outliers] skip: ${rpcErr.message}`);
+      return;
+    }
+    console.log(`[mark_outliers] ${flagged ?? 0}건 의심 마킹`);
+    // 이상치 마킹이 과거 30일 로그의 is_suspicious를 플립하므로
+    // 같은 윈도우의 일별 요약을 재계산해 반영한다 (timeout 방지 위해 날짜 청크).
+    const { errors: refreshErrors } = await refreshPriceDailyRange(
+      sb,
+      daysAgoKeyKST(30),
+      dateKeyKST()
+    );
+    if (refreshErrors.length > 0) {
+      console.warn(`[refresh_price_daily] 일부 skip: ${refreshErrors.join('; ')}`);
+    }
+  } catch (e) {
+    console.warn('[mark_outliers] 예외:', e);
   }
 }
 
