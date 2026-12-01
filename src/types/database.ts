@@ -187,8 +187,6 @@ export interface ProductListResponse {
   page_size: number;
   /** include_facets=true 요청 시에만 동봉 */
   facets?: ProductFacets;
-  /** include_facets=true 요청 시에만 동봉 */
-  missing_by_channel?: ProductMissingByChannel;
 }
 
 /** GET /api/products/ids 응답 — 필터 결과 전체 선택용 (row 없이 id만) */

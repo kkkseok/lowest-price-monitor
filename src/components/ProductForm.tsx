@@ -6,12 +6,13 @@ import BrandCombobox from './BrandCombobox';
 import Modal from './Modal';
 import { useToast } from './Toast';
 import { useChannels } from '@/hooks/useChannels';
-import { channelColor, channelName, visibleChannels } from '@/lib/channel-utils';
+import { channelName, visibleChannels } from '@/lib/channel-utils';
 import { normalizeUrl, urlPlaceholder, validateUrl, type UrlValidation } from '@/lib/url-rules';
 
 interface ProductFormProps {
   initialData?: Product;
-  onSubmit: (data: CreateProductInput) => Promise<void>;
+  /** false를 돌려주면 실패 — 새 등록일 때 입력을 비우지 않는다 */
+  onSubmit: (data: CreateProductInput) => Promise<boolean | void>;
   onCancel?: () => void;
   /** 입력이 처음 값과 달라졌는지 — 모달을 닫을 때 저장 안 한 내용을 버릴지 묻는 데 쓴다 */
   onDirtyChange?: (dirty: boolean) => void;
@@ -225,8 +226,8 @@ export default function ProductForm({
         }
       }
 
-      await onSubmit(payload);
-      if (!initialData) {
+      const ok = await onSubmit(payload);
+      if (!initialData && ok !== false) {
         setName('');
         setSabangnetCode('');
         setBrandName('');
@@ -283,13 +284,18 @@ export default function ProductForm({
         <p className="text-sm text-red-600">채널 목록을 불러오지 못했어요: {channelsError}</p>
       )}
       {!registry && !channelsError && <p className="text-sm text-gray-400">채널 불러오는 중…</p>}
-      {channels.map((c) => (
+      <p className="text-sm font-medium text-gray-700">채널 URL</p>
+      {/* 고칠 때는 빈 칸이 먼저 — 대부분 빠진 URL을 채우러 온다. 처음 값 기준이라 입력 중엔 순서가 안 바뀐다 */}
+      {(initialData
+        ? [...channels].sort((a, b) => Number(!!initialData.channel_urls[a.code]) - Number(!!initialData.channel_urls[b.code]))
+        : channels
+      ).map((c) => (
         <UrlField
           key={c.code}
           id={`${fieldId}-url-${c.code}`}
           name={`url_${c.code}`}
-          color={channelColor(channels, c.code)}
-          label={`${c.name} URL${c.is_baseline ? ' (비교 기준)' : ''}`}
+          label={c.name}
+          baseline={c.is_baseline}
           value={urls[c.code] ?? ''}
           check={checks.get(c.code) ?? { ok: true }}
           onChange={(v) => setUrl(c.code, v)}
@@ -297,13 +303,13 @@ export default function ProductForm({
           placeholder={urlPlaceholder(c.code)}
         />
       ))}
-      <div className="flex gap-2">
+      <div className="sticky bottom-0 -mx-1 px-1 py-3 bg-white border-t border-gray-100 flex gap-2">
         <button
           type="submit"
           disabled={loading || !registry}
           className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
         >
-          {loading ? '처리 중…' : initialData ? '수정' : '등록'}
+          {loading ? '처리 중…' : initialData ? '저장' : '등록'}
         </button>
         {onCancel && (
           <button
@@ -351,8 +357,8 @@ export default function ProductForm({
 interface UrlFieldProps {
   id: string;
   name: string;
-  color: string;
   label: string;
+  baseline: boolean;
   value: string;
   check: UrlValidation;
   placeholder: string;
@@ -363,8 +369,8 @@ interface UrlFieldProps {
 function UrlField({
   id,
   name,
-  color,
   label,
+  baseline,
   value,
   check,
   placeholder,
@@ -379,15 +385,12 @@ function UrlField({
   const messageId = `${id}-msg`;
   const message = !check.ok ? check.error : check.warning;
   return (
-    <div>
-      <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1">
-        <span
-          className="inline-block w-2 h-2 rounded-full mr-1.5"
-          style={{ backgroundColor: color }}
-          aria-hidden="true"
-        />
+    <div className="flex items-start gap-2">
+      <label htmlFor={id} className="w-24 shrink-0 pt-1.5 text-sm text-gray-700 truncate" title={label}>
         {label}
+        {baseline && <span className="ml-1 text-[11px] text-blue-600">기준</span>}
       </label>
+      <div className="flex-1 min-w-0">
       <input
         id={id}
         name={name}
@@ -399,7 +402,7 @@ function UrlField({
         onBlur={onBlur}
         aria-invalid={!check.ok}
         aria-describedby={message ? messageId : undefined}
-        className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 text-gray-900 ${borderClass}`}
+        className={`w-full px-2 py-1.5 text-sm border rounded-md focus:outline-none focus:ring-2 text-gray-900 ${borderClass}`}
         placeholder={placeholder}
       />
       {message && (
@@ -411,6 +414,7 @@ function UrlField({
           {message}
         </p>
       )}
+      </div>
     </div>
   );
 }
