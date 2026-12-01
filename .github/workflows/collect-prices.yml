@@ -6,17 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       request_id:
-        description: 'collect_requests row ID (대시보드 즉시 수집 버튼이 자동 전달)'
+        description: '기존 collect_requests row ID (수동 실행에서 이어 쓸 때만 — 보통 비워 둠)'
         required: false
         type: string
       product_id:
-        description: '단일 상품 즉시 수집용 product UUID (지정 시 그 상품만 수집)'
+        description: '단일 상품 수동 수집용 product UUID (지정 시 그 상품만 수집)'
         required: false
         type: string
 
-# 같은 레인의 중복 실행 방지. cancel-in-progress: false — 진행 중 수집을 죽이지 않고 큐잉
+# 모든 수집을 한 줄로 세운다 — 수동 실행(request_id·product_id 지정)이 크론과 동시에 돌면
+# 같은 상품을 중복 수집·과금한다. cancel-in-progress: false — 진행 중 수집을 죽이지 않고 큐잉
 concurrency:
-  group: collect-${{ github.event.inputs.product_id || github.event.inputs.request_id || 'global-cron' }}
+  group: collect-prices
   cancel-in-progress: false
 
 jobs:

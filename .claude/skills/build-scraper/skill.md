@@ -7,6 +7,8 @@ description: "Playwright 기반 가격 수집 스크래퍼를 구현하는 스�
 
 Playwright 기반 3채널(쿠팡/네이버/다나와) 가격 수집기를 구현한다.
 
+> 초기 구축 당시 가이드다. 현재 수집은 Playwright를 쓰지 않는다 — 쿠팡은 Bright Data Web Unlocker, 네이버는 Scrapling 크롤러(`src/scraper/crawler/`). 현재 구조는 CLAUDE.md·README를 따른다.
+
 ## 아키텍처
 
 ```
@@ -21,10 +23,7 @@ scripts/collect.ts          ← CLI 진입점 (GitHub Actions 호출)
 ## Step 1: 공통 유틸리티 (`src/scraper/utils.ts`)
 
 ```typescript
-// 필수 유틸리티:
-parsePrice(text: string): number | null
-// "12,500원" → 12500, 파싱 실패 시 null
-
+// 현재 남아 있는 공통 유틸리티 (가격 문자열 파싱은 채널 파서가 각자 한다):
 delay(ms: number): Promise<void>
 // 요청 간 딜레이 (안티봇 대응)
 

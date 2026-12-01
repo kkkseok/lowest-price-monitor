@@ -14,7 +14,7 @@ import {
  *
  * collect job(matrix 샤드)이 뜨기 전에 한 번만 실행되어:
  *  1. collect_requests row 확보 — 크론이면 새로 생성(trigger_source='cron'),
- *     대시보드 dispatch(request_id)면 기존 row 로드
+ *     수동 dispatch에 request_id가 있으면 기존 row 로드
  *  2. 대상 상품 수 기준으로 샤드 수 산정: clamp(ceil(대상/300), 1, 8)
  *     (샤드당 300개 = 상품당 평균 57초 × 동시성 2 기준 약 2.4시간.
  *      2,400개 초과 규모는 MAX_SHARDS 클램프로 샤드당 수가 다시 늘어나며,
