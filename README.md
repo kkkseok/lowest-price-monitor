@@ -104,6 +104,14 @@ GITHUB_TOKEN=ghp_xxx     # Actions 읽기 권한 PAT
 GITHUB_REPOSITORY=user/repo
 ```
 
+관리자 로그인(필수 — 비어 있으면 모든 페이지·API가 500으로 막힌다). 계정은 하나이며 세션은 30일짜리 서명 쿠키다.
+
+```env
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=긴_비밀번호
+AUTH_SECRET=32자_이상_무작위_문자열   # 바꾸면 기존 로그인이 모두 풀린다
+```
+
 ### 2. DB 마이그레이션 적용
 
 `supabase/migrations/` 폴더의 SQL을 순서대로 Supabase Dashboard → SQL Editor에서 실행:

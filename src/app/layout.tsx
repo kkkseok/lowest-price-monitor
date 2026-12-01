@@ -4,6 +4,7 @@ import "./globals.css";
 import Navigation from "@/components/Navigation";
 import { ToastProvider } from "@/components/Toast";
 import CollectionHealthBanner from "@/components/CollectionHealthBanner";
+import HideOnLogin from "@/components/HideOnLogin";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -48,13 +49,17 @@ export default function RootLayout({
           본문으로 건너뛰기
         </a>
         <ToastProvider>
-          <Navigation />
+          <HideOnLogin>
+            <Navigation />
+          </HideOnLogin>
           <main
             id="main"
             tabIndex={-1}
             className="flex-1 max-w-7xl mx-auto w-full px-3 sm:px-4 py-4 sm:py-6 focus:outline-none"
           >
-            <CollectionHealthBanner />
+            <HideOnLogin>
+              <CollectionHealthBanner />
+            </HideOnLogin>
             {children}
           </main>
         </ToastProvider>

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import { formatKstDateTime } from '@/lib/date-utils';
 import type { CollectionHealthStatus } from '@/types/database';
@@ -26,6 +26,7 @@ const MOBILE_MENU_ID = 'mobile-nav-menu';
 
 export default function Navigation() {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   // 어느 화면에 있든 수집 상태를 한눈에 — 배너는 스크롤하면 사라지지만 내비는 늘 보인다
@@ -39,6 +40,11 @@ export default function Navigation() {
     href === '/' ? pathname === '/' : pathname.startsWith(href);
 
   const closeMenu = () => setOpen(false);
+
+  const logout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
+    router.replace('/login');
+  };
 
   // 모바일 메뉴: Esc로 닫고 포커스를 토글 버튼으로 돌려준다
   useEffect(() => {
@@ -92,6 +98,13 @@ export default function Navigation() {
                 {item.label}
               </Link>
             ))}
+            <button
+              type="button"
+              onClick={logout}
+              className="px-3 py-2 rounded-md text-sm font-medium text-gray-500 hover:text-gray-900 hover:bg-gray-50"
+            >
+              로그아웃
+            </button>
           </div>
 
           {/* 모바일 햄버거 (< md) */}
@@ -136,6 +149,13 @@ export default function Navigation() {
                 {item.label}
               </Link>
             ))}
+            <button
+              type="button"
+              onClick={logout}
+              className="block text-left px-3 py-3 rounded-md text-sm font-medium text-gray-500 hover:bg-gray-50"
+            >
+              로그아웃
+            </button>
           </div>
         </div>
       )}
