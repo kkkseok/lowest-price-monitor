@@ -91,10 +91,10 @@ export function useBrightdataUsage() {
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
-  const revalidate = useCallback(async (force = false) => {
+  const revalidate = useCallback((force = false): Promise<void> => {
     const now = Date.now();
     if (!force && cache && now - cachedAt < CACHE_TTL_MS) {
-      return;
+      return Promise.resolve();
     }
 
     if (!inflight) {
@@ -109,25 +109,26 @@ export function useBrightdataUsage() {
         });
     }
 
-    try {
-      const next = await inflight;
-      if (!mountedRef.current) return;
-      setSnapshot(next);
-      setError(null);
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setError(err instanceof Error ? err.message : '로드 실패');
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
+    // await + try/finally 대신 then 체인 — 상태 갱신이 전부 비동기 콜백 안에 있음을 lint가 알아본다
+    return inflight
+      .then(
+        (next) => {
+          if (!mountedRef.current) return;
+          setSnapshot(next);
+          setError(null);
+        },
+        (err) => {
+          if (!mountedRef.current) return;
+          setError(err instanceof Error ? err.message : '로드 실패');
+        }
+      )
+      .finally(() => {
+        if (mountedRef.current) setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    if (cache) {
-      setSnapshot(cache);
-      setLoading(false);
-    }
     revalidate(false);
     return () => {
       mountedRef.current = false;

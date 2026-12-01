@@ -151,31 +151,31 @@ export default function ManageProductsPage() {
   }, [actionMenu]);
 
   // 상품 상세 → '상품 관리' 진입 시 해당 상품만 보여주는 포커스 모드 (단건 조회)
-  const [focusedProduct, setFocusedProduct] = useState<Product | null>(null);
-  const [focusLoading, setFocusLoading] = useState(false);
   const [focusVersion, setFocusVersion] = useState(0);
+  // 결과에 요청 키를 붙여 두고 로딩·표시 여부는 렌더에서 계산 — effect 안의 동기 setState를 피한다
+  const [focusResult, setFocusResult] = useState<{
+    id: string;
+    version: number;
+    product: Product | null;
+  } | null>(null);
   useEffect(() => {
-    if (!focusId) {
-      setFocusedProduct(null);
-      return;
-    }
+    if (!focusId) return;
     let cancelled = false;
-    setFocusLoading(true);
+    const done = (product: Product | null) => {
+      if (!cancelled) setFocusResult({ id: focusId, version: focusVersion, product });
+    };
     fetch(`/api/products/${focusId}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled) setFocusedProduct((data as Product | null) ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setFocusedProduct(null);
-      })
-      .finally(() => {
-        if (!cancelled) setFocusLoading(false);
-      });
+      .then((data) => done((data as Product | null) ?? null))
+      .catch(() => done(null));
     return () => {
       cancelled = true;
     };
   }, [focusId, focusVersion]);
+  // 뮤테이션 후 재조회 중에는 이전 단건을 그대로 보여 깜빡임을 막는다
+  const focusedProduct = focusResult?.id === focusId ? focusResult.product : null;
+  const focusLoading =
+    !!focusId && (focusResult?.id !== focusId || focusResult.version !== focusVersion);
 
   // 뮤테이션 후 목록 + (포커스 모드면) 단건도 함께 갱신
   const refetchAll = () => {

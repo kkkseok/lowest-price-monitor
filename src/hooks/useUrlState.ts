@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 
@@ -62,31 +62,38 @@ export function useUrlState<T>(
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const initialRef = useRef<T | null>(null);
-  if (initialRef.current === null) {
-    initialRef.current = codec.parse(searchParams.get(key)) ?? defaultValue;
-  }
-  const [value, setValue] = useState<T>(initialRef.current);
+  const [value, setValue] = useState<T>(
+    () => codec.parse(searchParams.get(key)) ?? defaultValue
+  );
+
+  // 렌더 중 ref 쓰기는 금지 — 커밋 후에 최신 값을 옮겨 둔다. setter도 직접 갱신해
+  // 같은 이벤트 안의 연속 호출이 직전 결과를 이어받게 한다.
+  const valueRef = useRef(value);
+  const depsRef = useRef({ key, codec, router, pathname });
+  useLayoutEffect(() => {
+    valueRef.current = value;
+    depsRef.current = { key, codec, router, pathname };
+  });
 
   // 외부에서 query가 바뀌었을 때 (브라우저 뒤로가기 등) state 동기화
-  const valueRef = useRef(value);
-  valueRef.current = value;
   useEffect(() => {
     const parsed = codec.parse(searchParams.get(key)) ?? defaultValue;
     if (!shallowEqual(parsed, valueRef.current)) {
+      valueRef.current = parsed;
       setValue(parsed);
     }
     // codec/defaultValue는 호출 측에서 안정 참조여야 함 (호출 측 const 권장)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, key]);
 
-  // 안정 ref setter — 호출 측 useMemo/useCallback deps에 추가하지 않아도 안전.
-  const updateImplRef = useRef<(next: Updater<T>) => void>(() => {});
-  updateImplRef.current = (next) => {
+  // 안정 setter — 호출 측 useMemo/useCallback deps에 추가하지 않아도 안전.
+  const update = useCallback((next: Updater<T>) => {
+    const { key, codec, router, pathname } = depsRef.current;
     const resolved =
       typeof next === 'function'
         ? (next as (prev: T) => T)(valueRef.current)
         : next;
+    valueRef.current = resolved;
     setValue(resolved);
     const formatted = codec.format(resolved);
     const queued =
@@ -95,8 +102,7 @@ export function useUrlState<T>(
         : formatted;
     pendingChanges.set(key, queued);
     scheduleFlush(router, pathname);
-  };
-  const update = useCallback((next: Updater<T>) => updateImplRef.current(next), []);
+  }, []);
 
   return [value, update];
 }
