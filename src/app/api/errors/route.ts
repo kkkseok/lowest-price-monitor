@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import type { Channel } from '@/types/database';
-import { selectByIdChunks } from '@/lib/query-chunk';
+import { selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
 
 export interface ErrorGroupRow {
   product_id: string;
@@ -78,16 +78,22 @@ export async function GET(request: NextRequest) {
     // 마지막 성공 시각까지 join.
     const since = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
 
-    let errQuery = supabase
-      .from('scrape_errors')
-      .select('id, product_id, channel, error_message, created_at, products(name, brand:brands(name))')
-      .gte('created_at', since)
-      .order('created_at', { ascending: false });
-    if (productId) errQuery = errQuery.eq('product_id', productId);
-    const { data: errs, error: errErr } = await errQuery;
-
-    if (errErr) {
-      return NextResponse.json({ error: errErr.message }, { status: 500 });
+    // 장애 때 에러가 1,000행(max-rows)을 넘기 쉬운데, 그때 잘리면 가장 필요한 화면이 틀린다
+    let errs: RawErrorRow[];
+    try {
+      errs = await selectAllRange<RawErrorRow>((from, to) => {
+        let q = supabase
+          .from('scrape_errors')
+          .select('id, product_id, channel, error_message, created_at, products(name, brand:brands(name))')
+          .gte('created_at', since)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true });
+        if (productId) q = q.eq('product_id', productId);
+        return q.range(from, to);
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '수집 실패 로그 조회 실패';
+      return NextResponse.json({ error: message }, { status: 500 });
     }
 
     const groups = new Map<
@@ -103,8 +109,7 @@ export async function GET(request: NextRequest) {
       }
     >();
 
-    for (const row of errs ?? []) {
-      const r = row as unknown as RawErrorRow;
+    for (const r of errs) {
       const key = `${r.product_id}:${r.channel}`;
       const existing = groups.get(key);
       if (existing) {
@@ -129,18 +134,21 @@ export async function GET(request: NextRequest) {
 
     // 그룹 단위로 마지막 성공 시각 조회 — (product_id, channel) 쌍을 OR 결합
     const productIds = Array.from(new Set([...groups.values()].map((g) => g.product_id)));
+    // 14일 창 밖의 성공은 연속 실패 판정에 영향이 없다(그 이전 실패는 애초에 조회 안 함).
+    // 기간 제한이 없으면 상품별 전체 이력을 다 읽는다. 창 밖 성공은 last_success_at=null로 보인다
     const successes = await selectByIdChunks<RawSuccessRow>(productIds, (ids, from, to) =>
       supabase
         .from('price_logs')
         .select('product_id, channel, collected_at')
         .in('product_id', ids)
+        .gte('collected_at', since)
         .order('collected_at', { ascending: false })
+        .order('id', { ascending: true })
         .range(from, to)
     );
 
     const lastSuccess = new Map<string, string>();
-    for (const row of successes) {
-      const r = row as unknown as RawSuccessRow;
+    for (const r of successes) {
       const key = `${r.product_id}:${r.channel}`;
       if (!lastSuccess.has(key)) lastSuccess.set(key, r.collected_at);
     }
