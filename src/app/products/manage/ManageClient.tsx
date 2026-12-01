@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useProductList } from '@/hooks/useProductList';
+import { useBrands } from '@/hooks/useBrands';
 import {
   useUrlState,
   stringCodec,
@@ -20,7 +21,6 @@ import { ProductRowSkeleton } from '@/components/Skeleton';
 import { useToast } from '@/components/Toast';
 import type {
   Product,
-  Brand,
   ChannelInfo,
   CreateProductInput,
   ProductIdsResponse,
@@ -125,20 +125,7 @@ export default function ManageProductsPage() {
     includeFacets: true,
   });
 
-  // 브랜드 이름 매핑 (필터 칩 라벨·BrandFilter 목록) — 목록이 페이지 단위라 별도 조회
-  const [brands, setBrands] = useState<Brand[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/brands')
-      .then((r) => r.json())
-      .then((data) => {
-        if (!cancelled && Array.isArray(data)) setBrands(data as Brand[]);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const brands = useBrands();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -548,6 +535,7 @@ export default function ManageProductsPage() {
           />
         </div>
         <BrandFilter
+          brands={brands}
           selected={brandSelection}
           onChange={setBrandSelection}
           counts={brandCounts.byId}
