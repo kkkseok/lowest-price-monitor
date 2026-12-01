@@ -1,10 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
-// 계정 두 개(개발자·운영자)용 단순 로그인. 세션은 서버 저장소 없이 HMAC 서명 쿠키로만 판정한다.
+// 계정 두 개(실무자·개발자)용 단순 로그인. 세션은 서버 저장소 없이 HMAC 서명 쿠키로만 판정한다.
 export const SESSION_COOKIE = 'lpm_session';
 export const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 
-/** developer = ADMIN_* 계정(전부), operator = OPERATOR_* 계정(개발자 전용 화면 제외) */
+/** operator = ADMIN_* 계정(담당 실무자, 개발자 전용 화면 제외), developer = DEV_* 계정(전부) */
 export type Role = 'developer' | 'operator';
 
 /** 운영자에게는 서버에서 막는 경로 — 비용·키 같은 개발자 정보 */
@@ -21,8 +21,8 @@ interface Account {
 
 interface AuthEnv extends Account {
   secret: string;
-  /** 운영자 계정은 선택 — 두 값이 다 있을 때만 로그인할 수 있다 */
-  operator: Account | null;
+  /** 개발자 계정은 선택 — 두 값이 다 있을 때만 로그인할 수 있다 */
+  developer: Account | null;
 }
 
 function readAuthEnv(): AuthEnv {
@@ -41,20 +41,20 @@ function readAuthEnv(): AuthEnv {
   if (secret!.length < 32) {
     throw new Error('[auth] AUTH_SECRET은 32자 이상이어야 합니다.');
   }
-  const opUser = process.env.OPERATOR_USERNAME?.trim();
-  const opPass = process.env.OPERATOR_PASSWORD;
-  // 한쪽만 있으면 설정 실수 — 조용히 운영자 로그인이 안 되는 대신 드러낸다
-  if (!!opUser !== !!opPass) {
-    throw new Error('[auth] OPERATOR_USERNAME과 OPERATOR_PASSWORD는 둘 다 넣거나 둘 다 비워야 합니다.');
+  const devUser = process.env.DEV_USERNAME?.trim();
+  const devPass = process.env.DEV_PASSWORD;
+  // 한쪽만 있으면 설정 실수 — 조용히 개발자 로그인이 안 되는 대신 드러낸다
+  if (!!devUser !== !!devPass) {
+    throw new Error('[auth] DEV_USERNAME과 DEV_PASSWORD는 둘 다 넣거나 둘 다 비워야 합니다.');
   }
-  if (opUser && opUser === username) {
-    throw new Error('[auth] OPERATOR_USERNAME은 ADMIN_USERNAME과 달라야 합니다.');
+  if (devUser && devUser === username) {
+    throw new Error('[auth] DEV_USERNAME은 ADMIN_USERNAME과 달라야 합니다.');
   }
   return {
     username: username!,
     password: password!,
     secret: secret!,
-    operator: opUser && opPass ? { username: opUser, password: opPass } : null,
+    developer: devUser && devPass ? { username: devUser, password: devPass } : null,
   };
 }
 
@@ -79,8 +79,8 @@ function matches(account: Account, username: string, password: string): boolean 
 /** 맞으면 그 계정의 역할, 틀리면 null */
 export function checkCredentials(username: string, password: string): Role | null {
   const env = readAuthEnv();
-  const dev = matches(env, username, password);
-  const op = env.operator ? matches(env.operator, username, password) : false;
+  const op = matches(env, username, password);
+  const dev = env.developer ? matches(env.developer, username, password) : false;
   return dev ? 'developer' : op ? 'operator' : null;
 }
 
@@ -114,8 +114,8 @@ export function verifySessionToken(
       exp?: unknown;
     };
     if (typeof data.u !== 'string' || typeof data.exp !== 'number' || data.exp <= now) return null;
-    // 역할 도입 전 토큰은 관리자 한 명만 받을 수 있었다 — 개발자로 본다
-    return { username: data.u, role: data.r === 'operator' ? 'operator' : 'developer' };
+    // 역할 도입 전 토큰은 ADMIN 계정(이제 실무자용) 것이라 운영자로 — 권한은 적은 쪽이 안전하다
+    return { username: data.u, role: data.r === 'developer' ? 'developer' : 'operator' };
   } catch {
     return null;
   }

@@ -16,46 +16,46 @@ const NOW = Date.UTC(2026, 11, 1);
 process.env.ADMIN_USERNAME = 'admin';
 process.env.ADMIN_PASSWORD = 'correct horse';
 process.env.AUTH_SECRET = SECRET;
-delete process.env.OPERATOR_USERNAME;
-delete process.env.OPERATOR_PASSWORD;
+delete process.env.DEV_USERNAME;
+delete process.env.DEV_PASSWORD;
 
-function withOperator(fn: () => void) {
-  process.env.OPERATOR_USERNAME = 'ops';
-  process.env.OPERATOR_PASSWORD = 'battery staple';
+function withDeveloper(fn: () => void) {
+  process.env.DEV_USERNAME = 'dev';
+  process.env.DEV_PASSWORD = 'battery staple';
   try {
     fn();
   } finally {
-    delete process.env.OPERATOR_USERNAME;
-    delete process.env.OPERATOR_PASSWORD;
+    delete process.env.DEV_USERNAME;
+    delete process.env.DEV_PASSWORD;
   }
 }
 
-test('맞는 아이디·비밀번호만 통과하고 역할을 돌려준다 (아이디 앞뒤 공백은 무시)', () => {
-  assert.equal(checkCredentials('admin', 'correct horse'), 'developer');
-  assert.equal(checkCredentials(' admin ', 'correct horse'), 'developer');
+test('ADMIN 계정은 실무자(운영자) 역할 — 맞는 아이디·비밀번호만 통과 (앞뒤 공백 무시)', () => {
+  assert.equal(checkCredentials('admin', 'correct horse'), 'operator');
+  assert.equal(checkCredentials(' admin ', 'correct horse'), 'operator');
   assert.equal(checkCredentials('admin', 'wrong'), null);
   assert.equal(checkCredentials('root', 'correct horse'), null);
   assert.equal(checkCredentials('', ''), null);
 });
 
-test('운영자 계정은 설정했을 때만, 운영자 역할로 들어온다', () => {
-  assert.equal(checkCredentials('ops', 'battery staple'), null);
-  withOperator(() => {
-    assert.equal(checkCredentials('ops', 'battery staple'), 'operator');
-    assert.equal(checkCredentials('ops', 'correct horse'), null);
+test('개발자 계정은 설정했을 때만, 개발자 역할로 들어온다', () => {
+  assert.equal(checkCredentials('dev', 'battery staple'), null);
+  withDeveloper(() => {
+    assert.equal(checkCredentials('dev', 'battery staple'), 'developer');
+    assert.equal(checkCredentials('dev', 'correct horse'), null);
     assert.equal(checkCredentials('admin', 'battery staple'), null);
-    assert.equal(checkCredentials('admin', 'correct horse'), 'developer');
+    assert.equal(checkCredentials('admin', 'correct horse'), 'operator');
   });
 });
 
-test('운영자 설정이 반쪽이거나 개발자와 아이디가 같으면 실패를 드러낸다', () => {
-  process.env.OPERATOR_USERNAME = 'ops';
-  assert.throws(() => checkCredentials('admin', 'correct horse'), /OPERATOR_PASSWORD/);
-  process.env.OPERATOR_USERNAME = 'admin';
-  process.env.OPERATOR_PASSWORD = 'x';
+test('개발자 설정이 반쪽이거나 ADMIN과 아이디가 같으면 실패를 드러낸다', () => {
+  process.env.DEV_USERNAME = 'dev';
+  assert.throws(() => checkCredentials('admin', 'correct horse'), /DEV_PASSWORD/);
+  process.env.DEV_USERNAME = 'admin';
+  process.env.DEV_PASSWORD = 'x';
   assert.throws(() => checkCredentials('admin', 'correct horse'), /달라야/);
-  delete process.env.OPERATOR_USERNAME;
-  delete process.env.OPERATOR_PASSWORD;
+  delete process.env.DEV_USERNAME;
+  delete process.env.DEV_PASSWORD;
 });
 
 test('서명한 토큰은 만료 전까지 유효하고 역할을 담는다', () => {
@@ -66,11 +66,11 @@ test('서명한 토큰은 만료 전까지 유효하고 역할을 담는다', ()
   assert.deepEqual(verifySessionToken(op, NOW + 1000, SECRET), { username: 'ops', role: 'operator' });
 });
 
-test('역할 도입 전 토큰은 개발자로 본다 — 그때는 관리자 한 명뿐이었다', () => {
+test('역할 도입 전 토큰은 운영자로 본다 — ADMIN 계정(이제 실무자용) 것이다', () => {
   const payload = Buffer.from(JSON.stringify({ u: 'admin', exp: NOW + 10_000 })).toString('base64url');
 
   const sig = createHmac('sha256', SECRET).update(payload).digest('base64url');
-  assert.deepEqual(verifySessionToken(`${payload}.${sig}`, NOW, SECRET), { username: 'admin', role: 'developer' });
+  assert.deepEqual(verifySessionToken(`${payload}.${sig}`, NOW, SECRET), { username: 'admin', role: 'operator' });
 });
 
 test('위조·변조·다른 비밀키 토큰은 거부 — 역할을 operator→developer로 바꿔도', () => {
