@@ -17,7 +17,7 @@ export async function GET() {
     return NextResponse.json(data as Brand[]);
   } catch (err) {
     console.error('[api/brands GET]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }
 
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as { name?: string };
     const name = body.name?.trim();
     if (!name) {
-      return NextResponse.json({ error: '브랜드명은 필수입니다.' }, { status: 400 });
+      return NextResponse.json({ error: '브랜드 이름을 입력해 주세요.' }, { status: 400 });
     }
 
     const supabase = createServiceClient();
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(brand, { status: created ? 201 : 200 });
   } catch (err) {
     console.error('[api/brands POST]', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

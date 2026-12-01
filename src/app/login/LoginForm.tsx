@@ -20,14 +20,14 @@ export default function LoginForm({ next }: { next: string }) {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(body.error ?? `로그인 실패 (${res.status})`);
+        setError(body.error ?? '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.');
         setPassword('');
         return;
       }
       // 전체 새로고침 — 로그인 전 401로 채워진 클라이언트 캐시(수집 상태 등)를 버린다
       window.location.assign(next);
     } catch {
-      setError('서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요.');
+      setError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
       setSubmitting(false);
     }

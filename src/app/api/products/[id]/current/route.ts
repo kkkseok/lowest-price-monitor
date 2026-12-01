@@ -28,7 +28,7 @@ export async function GET(
       return NextResponse.json({ error: productRes.error.message }, { status: 500 });
     }
     if (!productRes.data) {
-      return NextResponse.json({ error: '상품을 찾을 수 없습니다.' }, { status: 404 });
+      return NextResponse.json({ error: '상품을 찾을 수 없어요.' }, { status: 404 });
     }
 
     const channels = visibleChannels(registry);
@@ -45,7 +45,7 @@ export async function GET(
     return NextResponse.json(body);
   } catch (err) {
     console.error('[api/products/:id/current GET]', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

@@ -11,7 +11,7 @@ export async function GET() {
     return NextResponse.json(body);
   } catch (err) {
     console.error('[api/channels GET]', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
@@ -27,11 +27,11 @@ export async function POST(request: NextRequest) {
       ? body.names.filter((n): n is string => typeof n === 'string' && n.trim() !== '')
       : [];
     if (names.length === 0) {
-      return NextResponse.json({ error: 'names 배열이 필요합니다.' }, { status: 400 });
+      return NextResponse.json({ error: '추가할 채널 이름이 없어요.' }, { status: 400 });
     }
     if (names.length > MAX_NEW_CHANNELS) {
       return NextResponse.json(
-        { error: `한 번에 등록할 수 있는 채널은 ${MAX_NEW_CHANNELS}개까지입니다.` },
+        { error: `채널은 한 번에 ${MAX_NEW_CHANNELS}개까지 추가할 수 있어요.` },
         { status: 400 }
       );
     }
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(res);
   } catch (err) {
     console.error('[api/channels POST]', err);
-    const msg = err instanceof Error ? err.message : 'Internal server error';
+    const msg = err instanceof Error ? err.message : '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

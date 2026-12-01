@@ -11,7 +11,7 @@ async function fetchHealth(): Promise<CollectionHealth> {
   const res = await fetch('/api/collect/health');
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || '수집 상태를 불러오지 못했습니다.');
+    throw new Error(body.error || '수집 상태를 불러오지 못했어요.');
   }
   return (await res.json()) as CollectionHealth;
 }

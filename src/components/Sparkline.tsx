@@ -25,7 +25,7 @@ export default function Sparkline({
     return (
       <div
         role="img"
-        aria-label={`${label}: 데이터 없음`}
+        aria-label={`${label}: 기록 없음`}
         className="text-[10px] text-gray-300"
         style={{ width, height, lineHeight: `${height}px`, textAlign: 'center' }}
       >

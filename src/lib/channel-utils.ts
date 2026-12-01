@@ -160,7 +160,7 @@ export function channelUrlErrors(
   const errors: string[] = [];
   for (const [code, url] of Object.entries(input ?? {})) {
     if (url !== null && typeof url !== 'string') {
-      errors.push(`${channelName(channels, code)}: URL은 문자열이어야 합니다.`);
+      errors.push(`${channelName(channels, code)}: URL 값이 올바르지 않아요.`);
       continue;
     }
     const v = url?.trim();

@@ -99,7 +99,7 @@ test('parseRow: URL 형식이 아니면 새 채널도 오류', () => {
 test('parseRow: 상품명이 비면 오류', () => {
   const plan = planHeaders(['상품명', '쿠팡'], REGISTRY);
   const row = parseRow({ 상품명: '  ', 쿠팡: COUPANG_A }, 2, plan);
-  assert.equal(row.error, '상품명 누락');
+  assert.equal(row.error, '상품명이 비어 있어요');
 });
 
 test('excelRowNumber: __rowNum__이 있으면 Excel 행 번호(1-based)로 바꾼다', () => {
@@ -120,7 +120,7 @@ test('markInFileDuplicates: 같은 URL이 다른 채널 열에 있어도 뒤 행
   ]);
   assert.equal(rows[0].error, undefined);
   assert.equal(rows[1].error, undefined);
-  assert.equal(rows[2].error, '파일 내 중복 (2행과 같음)');
+  assert.equal(rows[2].error, '파일 안 2행과 URL이나 사방넷코드가 겹쳐요');
 });
 
 test('markInFileDuplicates: 사방넷코드가 같으면 뒤 행을 중복으로 표시한다', () => {
@@ -128,12 +128,12 @@ test('markInFileDuplicates: 사방넷코드가 같으면 뒤 행을 중복으로
     parsed(2, { 쿠팡: COUPANG_A }, 'SB-1'),
     parsed(5, { 쿠팡: COUPANG_B }, ' SB-1 '),
   ]);
-  assert.equal(rows[1].error, '파일 내 중복 (2행과 같음)');
+  assert.equal(rows[1].error, '파일 안 2행과 URL이나 사방넷코드가 겹쳐요');
 });
 
 test('markInFileDuplicates: 오류 행은 기준이 되지 않는다', () => {
   const rows = markInFileDuplicates([
-    { ...parsed(2, { 쿠팡: COUPANG_A }), error: '상품명 누락' },
+    { ...parsed(2, { 쿠팡: COUPANG_A }), error: '상품명이 비어 있어요' },
     parsed(3, { 쿠팡: COUPANG_A }),
   ]);
   assert.equal(rows[1].error, undefined);
@@ -153,7 +153,7 @@ test('parseSheetRows: 정규화 후 같은 URL인 행을 중복으로 잡고 실
     rows.map((r) => r.rowIndex),
     [2, 4]
   );
-  assert.equal(rows[1].error, '파일 내 중복 (2행과 같음)');
+  assert.equal(rows[1].error, '파일 안 2행과 URL이나 사방넷코드가 겹쳐요');
 });
 
 test('parseSheetRows: 양식의 예시 행은 건너뛴다', () => {

@@ -22,10 +22,10 @@ export async function POST(request: NextRequest) {
   try {
     const body: BulkActionBody = await request.json();
     if (!Array.isArray(body.ids) || body.ids.length === 0) {
-      return NextResponse.json({ error: 'ids 배열이 필요합니다.' }, { status: 400 });
+      return NextResponse.json({ error: '선택한 상품이 없어요.' }, { status: 400 });
     }
     if (!['activate', 'deactivate', 'delete'].includes(body.action)) {
-      return NextResponse.json({ error: 'action이 올바르지 않습니다.' }, { status: 400 });
+      return NextResponse.json({ error: '알 수 없는 작업이에요.' }, { status: 400 });
     }
 
     const supabase = createServiceClient();
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
       }
       if (error) {
         return NextResponse.json(
-          { error: `${affected}개 처리 후 실패: ${error.message}`, affected },
+          { error: `상품 ${affected}개를 처리한 뒤 멈췄어요: ${error.message}`, affected },
           { status: 500 }
         );
       }
@@ -54,6 +54,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, affected });
   } catch (err) {
     console.error('[api/products/bulk-action]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }

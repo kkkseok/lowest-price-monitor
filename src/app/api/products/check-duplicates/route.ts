@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
   try {
     const body: CheckBody = await request.json();
     if (!Array.isArray(body.items)) {
-      return NextResponse.json({ error: 'items 배열이 필요합니다.' }, { status: 400 });
+      return NextResponse.json({ error: '확인할 상품이 없어요.' }, { status: 400 });
     }
 
     const supabase = createServiceClient();
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
           .range(from, to)
       );
     } catch (e) {
-      const message = e instanceof Error ? e.message : '상품 조회 실패';
+      const message = e instanceof Error ? e.message : '상품 목록을 읽지 못했어요.';
       return NextResponse.json({ error: message }, { status: 500 });
     }
 
@@ -199,6 +199,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ results });
   } catch (err) {
     console.error('[api/products/check-duplicates]', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }

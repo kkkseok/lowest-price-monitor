@@ -45,7 +45,7 @@ export function usePriceHistory(
         const res = await fetch(`/api/prices?${params.toString()}`, { signal });
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || '가격 이력을 불러오지 못했습니다.');
+          throw new Error(body.error || '가격 기록을 불러오지 못했어요.');
         }
         const result: PricePoint[] = await res.json();
         if (isStale()) return;

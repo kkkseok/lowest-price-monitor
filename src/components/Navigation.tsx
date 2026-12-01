@@ -11,8 +11,8 @@ const NAV_ITEMS = [
   { href: '/', label: '대시보드' },
   { href: '/products/manage', label: '상품 관리' },
   { href: '/export', label: '이력 내보내기' },
-  { href: '/errors', label: '에러 로그' },
-  { href: '/brightdata', label: 'API 사용량' },
+  { href: '/errors', label: '수집 실패' },
+  { href: '/brightdata', label: 'Bright Data 사용량' },
 ];
 
 const HEALTH_BADGE: Record<CollectionHealthStatus, { label: string; cls: string }> = {

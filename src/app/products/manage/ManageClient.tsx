@@ -298,13 +298,13 @@ export default function ManageProductsPage() {
       if (opsPreset !== 'none') params.set('ops', opsPreset);
       const res = await fetch(`/api/products/ids?${params.toString()}`);
       if (!res.ok) {
-        toast.error('필터 결과 전체 선택 실패');
+        toast.error('필터 결과를 모두 선택하지 못했어요. 다시 시도해 주세요.');
         return;
       }
       const body = (await res.json()) as ProductIdsResponse;
       setSelected(new Set(body.ids));
     } catch {
-      toast.error('필터 결과 전체 선택 실패');
+      toast.error('필터 결과를 모두 선택하지 못했어요. 다시 시도해 주세요.');
     } finally {
       setSelectingAll(false);
     }
@@ -346,10 +346,10 @@ export default function ManageProductsPage() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      toast.error(body.error || '등록 실패');
+      toast.error(body.error || '상품을 등록하지 못했어요.');
       return;
     }
-    toast.success(`"${data.name}" 등록 완료 — 가격은 다음 정기 수집 때 채워집니다`);
+    toast.success(`"${data.name}" 등록했어요. 가격은 다음 정기 수집 때 채워져요.`);
     setFormOpen(false);
     refetchAll();
   };
@@ -363,10 +363,10 @@ export default function ManageProductsPage() {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      toast.error(body.error || '수정 실패');
+      toast.error(body.error || '변경 사항을 저장하지 못했어요.');
       return;
     }
-    toast.success(`"${data.name}" 수정 완료`);
+    toast.success(`"${data.name}" 수정했어요.`);
     setEditingProduct(null);
     setFormOpen(false);
     refetchAll();
@@ -376,7 +376,7 @@ export default function ManageProductsPage() {
     setActionMenu(null);
     const res = await fetch(`/api/products/${id}/toggle`, { method: 'PATCH' });
     if (!res.ok) {
-      toast.error('활성 상태 전환 실패');
+      toast.error('활성/비활성을 바꾸지 못했어요. 다시 시도해 주세요.');
       return;
     }
     refetchAll();
@@ -401,15 +401,15 @@ export default function ManageProductsPage() {
             });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        toast.error(`삭제 실패: ${body.error ?? res.statusText}. 잠시 후 다시 시도하세요.`);
+        toast.error(`삭제하지 못했어요. 잠시 후 다시 시도해 주세요. (${body.error ?? res.statusText})`);
         return;
       }
-      toast.success(`${ids.length.toLocaleString('ko-KR')}개 상품 삭제됨`);
+      toast.success(`상품 ${ids.length.toLocaleString('ko-KR')}개를 삭제했어요.`);
       setConfirmDelete(null);
       setSelected(new Set());
       refetchAll();
     } catch {
-      toast.error('삭제 중 네트워크 오류가 났습니다. 연결을 확인하고 다시 시도하세요.');
+      toast.error('삭제하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
     } finally {
       setPendingAction(null);
     }
@@ -427,16 +427,18 @@ export default function ManageProductsPage() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        toast.error(`일괄 작업 실패: ${body.error ?? res.statusText}. 잠시 후 다시 시도하세요.`);
+        toast.error(
+          `${action === 'activate' ? '활성화' : '비활성화'}하지 못했어요. 잠시 후 다시 시도해 주세요. (${body.error ?? res.statusText})`
+        );
         return;
       }
       toast.success(
-        `${ids.length.toLocaleString('ko-KR')}개 상품 ${action === 'activate' ? '활성화' : '비활성화'}됨`
+        `상품 ${ids.length.toLocaleString('ko-KR')}개를 ${action === 'activate' ? '활성화' : '비활성화'}했어요.`
       );
       setSelected(new Set());
       refetchAll();
     } catch {
-      toast.error('일괄 작업 중 네트워크 오류가 났습니다. 연결을 확인하고 다시 시도하세요.');
+      toast.error(`${action === 'activate' ? '활성화' : '비활성화'}하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.`);
     } finally {
       setPendingAction(null);
     }
@@ -481,7 +483,7 @@ export default function ManageProductsPage() {
             onClick={() => setCsvOpen(true)}
             className="flex-1 sm:flex-none min-h-9 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 text-gray-700"
           >
-            📥 Excel 일괄 등록
+            엑셀 일괄 등록
           </button>
           <button
             onClick={openCreateModal}
@@ -669,8 +671,8 @@ export default function ManageProductsPage() {
         {!listLoading && !error && displayItems.length === 0 && (
           <div className="bg-white rounded-lg border border-gray-200 text-center py-12 text-gray-400">
             {counts.all === 0
-              ? '등록된 상품이 없습니다.'
-              : '조건에 맞는 상품이 없습니다.'}
+              ? '등록된 상품이 없어요.'
+              : '조건에 맞는 상품이 없어요.'}
           </div>
         )}
         {!listLoading && !error && displayItems.length > 0 && (
@@ -716,8 +718,8 @@ export default function ManageProductsPage() {
         {!listLoading && !error && displayItems.length === 0 && (
           <div className="text-center py-12 text-gray-400">
             {counts.all === 0
-              ? '등록된 상품이 없습니다.'
-              : '조건에 맞는 상품이 없습니다.'}
+              ? '등록된 상품이 없어요.'
+              : '조건에 맞는 상품이 없어요.'}
           </div>
         )}
         {!listLoading && !error && displayItems.length > 0 && (
@@ -851,7 +853,7 @@ export default function ManageProductsPage() {
       >
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
-            입력한 내용이 저장되지 않았습니다. 닫으면 변경 사항이 사라집니다.
+            아직 저장하지 않았어요. 닫으면 입력한 내용이 사라져요.
           </p>
           <div className="flex justify-end gap-2">
             <button
@@ -889,10 +891,10 @@ export default function ManageProductsPage() {
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
             <strong className="text-red-600">{confirmDelete?.label}</strong>을(를)
-            영구 삭제합니다.
+            영구 삭제해요.
           </p>
           <p className="text-xs text-gray-500">
-            관련된 가격 이력과 수집 에러 기록도 함께 삭제되며 되돌릴 수 없습니다.
+            가격 기록과 수집 실패 기록도 함께 지워지고, 되돌릴 수 없어요.
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -1015,7 +1017,7 @@ function SortableHeader({
 function ListError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="py-12 text-center">
-      <p className="text-red-600">상품 목록을 불러오지 못했습니다: {message}</p>
+      <p className="text-red-600">상품 목록을 불러오지 못했어요: {message}</p>
       <button
         type="button"
         onClick={onRetry}
@@ -1148,14 +1150,13 @@ function ProductRow({
                 onClick={onEdit}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 text-gray-700"
               >
-                <span aria-hidden="true">✏ </span>수정
+                수정
               </button>
               <button
                 type="button"
                 onClick={onToggleActive}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50 text-gray-700"
               >
-                <span aria-hidden="true">{product.is_active ? '🚫 ' : '✅ '}</span>
                 {product.is_active ? '비활성화' : '활성화'}
               </button>
               <div className="border-t border-gray-100 my-1" />
@@ -1164,7 +1165,7 @@ function ProductRow({
                 onClick={onDelete}
                 className="block w-full text-left px-3 py-1.5 text-sm hover:bg-red-50 text-red-600"
               >
-                <span aria-hidden="true">🗑 </span>삭제
+                삭제
               </button>
             </div>
           )}
@@ -1350,19 +1351,19 @@ function ProductCardMobile({
                 onClick={onEdit}
                 className="flex-1 min-h-9 px-3 py-1.5 text-xs border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
               >
-                ✏ 수정
+                수정
               </button>
               <button
                 onClick={onToggleActive}
                 className="flex-1 min-h-9 px-3 py-1.5 text-xs border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
               >
-                {product.is_active ? '🚫 비활성화' : '✅ 활성화'}
+                {product.is_active ? '비활성화' : '활성화'}
               </button>
               <button
                 onClick={onDelete}
                 className="flex-1 min-h-9 px-3 py-1.5 text-xs bg-red-50 border border-red-200 rounded text-red-600 hover:bg-red-100"
               >
-                🗑 삭제
+                삭제
               </button>
             </div>
           </div>

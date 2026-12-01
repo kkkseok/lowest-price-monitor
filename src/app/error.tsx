@@ -15,10 +15,10 @@ export default function Error({
 }) {
   return (
     <div role="alert" className="mx-auto max-w-md py-16 text-center">
-      <h1 className="text-lg font-semibold text-gray-900">화면을 불러오지 못했습니다</h1>
+      <h1 className="text-lg font-semibold text-gray-900">화면을 불러오지 못했어요</h1>
       <p className="mt-2 text-sm text-gray-600">
-        데이터 조회 중 오류가 났습니다. 잠시 후 다시 시도하고, 계속되면 아래 오류 번호로 서버
-        로그를 확인하세요.
+        데이터를 불러오다 오류가 났어요. 잠시 후 다시 시도해 주세요. 계속되면 아래 오류 번호로
+        서버 로그를 확인해 주세요.
       </p>
       {error.digest && (
         <p className="mt-2 font-mono text-xs text-gray-400" translate="no">

@@ -18,7 +18,7 @@ export default function PriceChangeIndicator({
   }
 
   if (change === 0) {
-    return <span className={`${textSize} text-gray-500`}>변동없음</span>;
+    return <span className={`${textSize} text-gray-500`}>변동 없음</span>;
   }
 
   const isUp = change > 0;

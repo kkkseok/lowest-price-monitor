@@ -166,7 +166,7 @@ export default function BrandFilter({
             )}
             {filtered.length === 0 ? (
               <div className="p-3 text-xs text-gray-400 text-center">
-                결과가 없습니다.
+                찾는 브랜드가 없어요.
               </div>
             ) : (
               filtered.map((b) => (

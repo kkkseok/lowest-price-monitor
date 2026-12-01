@@ -19,13 +19,13 @@ export const FAILURE_CAUSE_LABELS: Record<FailureCause, string> = {
 
 /** 마우스를 올리거나 상세에서 보여 주는 한 줄 설명 */
 export const FAILURE_CAUSE_HINTS: Record<FailureCause, string> = {
-  soldout: '판매처에서 품절로 표시됨',
-  notfound: '판매 종료되었거나 URL이 바뀜',
-  blocked: '판매처가 자동 수집을 막음',
-  timeout: '판매처가 제때 응답하지 않음',
-  parse: '페이지에서 가격을 찾지 못함 (페이지가 바뀌었을 수 있음)',
-  skipped: '같은 판매처 접속이 막혀 이번엔 건너뜀',
-  other: '수집 중 오류가 남',
+  soldout: '채널에서 품절로 표시했어요',
+  notfound: '판매가 끝났거나 URL이 바뀌었어요',
+  blocked: '채널이 자동 수집을 막았어요',
+  timeout: '채널이 제때 응답하지 않았어요',
+  parse: '페이지에서 가격을 찾지 못했어요 (페이지가 바뀌었을 수 있어요)',
+  skipped: '같은 채널 접속이 막혀 이번에는 건너뛰었어요',
+  other: '수집 중 오류가 났어요',
 };
 
 /** 수집기가 건너뛴 기록에 붙이는 머리말 — 분류가 이 문구로 '건너뜀'을 알아본다 */

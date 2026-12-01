@@ -13,7 +13,7 @@ export async function GET() {
   const token = process.env.BRIGHTDATA_API_TOKEN;
   if (!token) {
     return NextResponse.json(
-      { error: 'BRIGHTDATA_API_TOKEN 미설정' },
+      { error: 'Bright Data 접속 키가 설정되지 않았어요.' },
       { status: 400 }
     );
   }
@@ -31,7 +31,7 @@ export async function GET() {
         return NextResponse.json(
           {
             error:
-              'Bright Data API 토큰이 유효하지 않습니다. 배포 환경의 BRIGHTDATA_API_TOKEN 값을 확인해주세요.',
+              'Bright Data 접속 키가 맞지 않아요. 배포 환경에 넣은 접속 키를 확인해 주세요.',
             code: 'invalid_credentials',
             upstreamStatus: res.status,
             upstreamMessage: text.slice(0, 500),
@@ -44,7 +44,7 @@ export async function GET() {
         return NextResponse.json(
           {
             error:
-              'Bright Data API 토큰에 계정 잔액 조회 권한이 없습니다. 토큰 권한을 조정하면 잔액 조회가 가능합니다.',
+              'Bright Data 접속 키에 잔액 조회 권한이 없어요. 접속 키 권한을 바꾸면 잔액을 볼 수 있어요.',
             code: 'permission_denied',
             permissionUrl: 'https://brightdata.com/cp/setting/users',
             upstreamStatus: res.status,
@@ -65,7 +65,7 @@ export async function GET() {
       parsed = JSON.parse(text);
     } catch {
       return NextResponse.json(
-        { error: '응답이 JSON이 아닙니다', preview: text.slice(0, 300) },
+        { error: 'Bright Data 응답을 읽지 못했어요.', preview: text.slice(0, 300) },
         { status: 502 }
       );
     }
@@ -90,10 +90,10 @@ export async function GET() {
     console.error('[api/brightdata/balance]', err);
     const message =
       err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
-        ? '잔액 조회 타임아웃 (15s)'
+        ? 'Bright Data가 15초 안에 답하지 않았어요. 잠시 후 다시 시도해 주세요.'
         : err instanceof Error
           ? err.message
-          : '잔액 조회 실패';
+          : '잔액을 불러오지 못했어요.';
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

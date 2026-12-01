@@ -115,7 +115,7 @@ export default function ProductDetailClient({
     fetch(`/api/products/${productId}/current`)
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(body.error || '현재가를 불러오지 못했습니다.');
+        if (!r.ok) throw new Error(body.error || '잠시 후 다시 시도해 주세요.');
         return body as ProductCurrentResponse;
       })
       .then(
@@ -126,7 +126,7 @@ export default function ProductDetailClient({
         },
         (e: unknown) => {
           if (cancelled) return;
-          setCurrentError(e instanceof Error ? e.message : '현재가를 불러오지 못했습니다.');
+          setCurrentError(e instanceof Error ? e.message : '잠시 후 다시 시도해 주세요.');
         }
       );
     return () => {
@@ -379,7 +379,7 @@ export default function ProductDetailClient({
               href={`/products/manage?id=${productId}`}
               className="min-h-9 inline-flex items-center px-3 py-1.5 text-sm border border-gray-300 rounded text-gray-700 hover:bg-gray-50"
             >
-              ✏ 상품 관리
+              상품 관리
             </Link>
           </div>
         </div>
@@ -398,7 +398,7 @@ export default function ProductDetailClient({
         {showAutoExpandNote && autoExpandedFrom && (
           <div className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
             최근 {PERIOD_LABELS[autoExpandedFrom]} 동안 수집 기록이 없어 &lsquo;{PERIOD_LABELS[period]}&rsquo;
-            기간으로 보여줍니다.
+            기간으로 보여 드려요.
           </div>
         )}
       </div>
@@ -499,7 +499,7 @@ export default function ProductDetailClient({
                     type="button"
                     aria-pressed={chartMode === 'combined'}
                     onClick={() => setChartMode('combined')}
-                    title="모든 채널을 한 차트에 겹쳐 표시"
+                    title="모든 채널을 한 차트에 겹쳐 보여 줘요"
                     className={`px-3 py-1.5 ${
                       chartMode === 'combined'
                         ? 'bg-blue-600 text-white'
@@ -512,7 +512,7 @@ export default function ProductDetailClient({
                     type="button"
                     aria-pressed={chartMode === 'split'}
                     onClick={() => setChartMode('split')}
-                    title="채널마다 차트를 따로 표시"
+                    title="채널마다 차트를 따로 보여 줘요"
                     className={`px-3 py-1.5 border-l border-gray-300 ${
                       chartMode === 'split'
                         ? 'bg-blue-600 text-white'
@@ -534,7 +534,7 @@ export default function ProductDetailClient({
                         ? 'bg-blue-600 text-white'
                         : 'bg-white text-gray-700 hover:bg-gray-50'
                     }`}
-                    title="같은 날 같은 채널의 최저값 1점만 표시 (이상치 영향 최소)"
+                    title="채널마다 하루 중 가장 낮은 가격 하나만 보여 줘요. 한 번 튄 가격에 차트가 흔들리지 않아요"
                   >
                     일별 최저
                   </button>
@@ -547,7 +547,7 @@ export default function ProductDetailClient({
                         ? 'bg-blue-600 text-white'
                         : 'bg-white text-gray-700 hover:bg-gray-50'
                     }`}
-                    title="모든 수집 시점을 그대로 표시 (의심 데이터 검증용)"
+                    title="수집한 가격을 모두 그대로 보여 줘요. 이상한 가격을 확인할 때 써요"
                   >
                     전체 수집
                   </button>
@@ -587,8 +587,8 @@ export default function ProductDetailClient({
             <div className="p-4">
               {!loading && data.some((l) => l.source === 'daily') && (
                 <p className="mb-2 text-[11px] text-gray-500">
-                  ℹ 6개월 이전 구간은 일별 최저가 요약 데이터입니다 (원본 로그는 최근
-                  6개월만 보관).
+                  6개월이 지난 구간은 하루 최저가만 보여 줘요. 모든 수집 기록은 최근
+                  6개월치만 보관해요.
                 </p>
               )}
               {loading ? (
@@ -604,7 +604,7 @@ export default function ProductDetailClient({
                   />
                   <figcaption className="sr-only">
                     {PERIOD_LABELS[period]} 가격 추이.{' '}
-                    {chartSummary.length > 0 ? chartSummary.join('. ') : '표시할 가격 기록이 없습니다'}.
+                    {chartSummary.length > 0 ? chartSummary.join('. ') : '표시할 가격 기록이 없어요'}.
                   </figcaption>
                 </figure>
               )}
@@ -615,7 +615,7 @@ export default function ProductDetailClient({
           <div className="bg-white rounded-lg shadow-sm border border-gray-200">
             <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-base font-semibold text-gray-800">
-                수집 로그
+                수집 기록
                 <span className="ml-2 text-xs text-gray-500 font-normal">
                   (총 {filteredLogs.length}건)
                 </span>
@@ -659,7 +659,7 @@ export default function ProductDetailClient({
 
             {filteredLogs.length === 0 ? (
               <div className="text-center py-12 text-gray-400">
-                조건에 맞는 수집 로그가 없습니다.
+                조건에 맞는 수집 기록이 없어요.
               </div>
             ) : (
               <>

@@ -86,14 +86,14 @@ export default function PriceChart({
 
   if (data.length === 0) {
     return (
-      <div className="text-center text-gray-400 py-12">데이터가 없습니다.</div>
+      <div className="text-center text-gray-400 py-12">이 기간에 수집한 가격이 없어요.</div>
     );
   }
 
   if (activeChannels.length === 0) {
     return (
       <div className="text-center text-gray-400 py-12">
-        선택한 채널의 데이터가 없습니다.
+        선택한 채널에 가격 기록이 없어요.
       </div>
     );
   }

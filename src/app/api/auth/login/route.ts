@@ -14,12 +14,12 @@ export async function POST(request: Request) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: '잘못된 요청입니다.' }, { status: 400 });
+    return NextResponse.json({ error: '요청을 처리하지 못했어요. 다시 시도해 주세요.' }, { status: 400 });
   }
   const username = typeof body.username === 'string' ? body.username : '';
   const password = typeof body.password === 'string' ? body.password : '';
   if (!username || !password) {
-    return NextResponse.json({ error: '아이디와 비밀번호를 입력하세요.' }, { status: 400 });
+    return NextResponse.json({ error: '아이디와 비밀번호를 입력해 주세요.' }, { status: 400 });
   }
 
   let ok: boolean;
@@ -27,13 +27,13 @@ export async function POST(request: Request) {
     ok = checkCredentials(username, password);
   } catch (e) {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : '인증 설정 오류' },
+      { error: e instanceof Error ? e.message : '로그인 설정에 문제가 있어요.' },
       { status: 500 }
     );
   }
   if (!ok) {
     await new Promise((r) => setTimeout(r, FAILURE_DELAY_MS));
-    return NextResponse.json({ error: '아이디 또는 비밀번호가 올바르지 않습니다.' }, { status: 401 });
+    return NextResponse.json({ error: '아이디 또는 비밀번호가 맞지 않아요.' }, { status: 401 });
   }
 
   const res = NextResponse.json({ ok: true });

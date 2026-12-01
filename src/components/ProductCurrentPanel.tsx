@@ -30,7 +30,7 @@ export default function ProductCurrentPanel({
         role="alert"
         className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
       >
-        <span>현재가를 불러오지 못했습니다: {error}</span>
+        <span>현재가를 불러오지 못했어요: {error}</span>
         {onRetry && (
           <button
             type="button"
@@ -79,13 +79,13 @@ export default function ProductCurrentPanel({
               )}
               {recordBadge && (
                 <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-2 py-0.5">
-                  🏆 {recordBadge}
+                  {recordBadge}
                 </span>
               )}
             </div>
           ) : (
             <div className="text-sm text-gray-400 mt-1">
-              {base?.name ?? '기준'} URL이 없어 비교할 수 없습니다. 상품 관리에서 URL을 등록하세요.
+              {base?.name ?? '기준'} URL이 없어 비교할 수 없어요. 상품 관리에서 URL을 등록해 주세요.
             </div>
           )}
         </div>

@@ -199,7 +199,7 @@ export default function ExportPage() {
     try {
       await fn();
     } catch {
-      toast.error('선택 처리에 실패했습니다. 잠시 후 다시 시도하세요.');
+      toast.error('선택하지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
       setBulkSelecting(false);
     }
@@ -209,7 +209,7 @@ export default function ExportPage() {
     runBulkSelect(async () => {
       const ids = await fetchFilteredIds();
       if (!ids) {
-        toast.error('검색 결과를 불러오지 못해 선택하지 못했습니다. 다시 시도하세요.');
+        toast.error('검색 결과를 불러오지 못해 선택하지 못했어요. 다시 시도해 주세요.');
         return;
       }
       setSelected((prev) => {
@@ -226,7 +226,7 @@ export default function ExportPage() {
     runBulkSelect(async () => {
       const ids = await fetchFilteredIds();
       if (!ids) {
-        toast.error('검색 결과를 불러오지 못해 해제하지 못했습니다. 다시 시도하세요.');
+        toast.error('검색 결과를 불러오지 못해 해제하지 못했어요. 다시 시도해 주세요.');
         return;
       }
       setSelected((prev) => {
@@ -240,7 +240,7 @@ export default function ExportPage() {
     runBulkSelect(async () => {
       const ids = await fetchFilteredIds('active');
       if (!ids) {
-        toast.error('활성 상품 목록을 불러오지 못했습니다. 다시 시도하세요.');
+        toast.error('활성 상품 목록을 불러오지 못했어요. 다시 시도해 주세요.');
         return;
       }
       setSelected(new Map(ids.map((id) => [id, null])));
@@ -332,14 +332,14 @@ export default function ExportPage() {
         });
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || `Export 데이터 조회 실패 (HTTP ${res.status})`);
+          throw new Error(body.error || '내보낼 가격 기록을 불러오지 못했어요');
         }
         const page = (await res.json()) as ExportRow[];
         acc.push(...page);
         onProgress(acc.length);
         if (acc.length > EXPORT_MAX_ROWS) {
           throw new Error(
-            `${EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘어 중단했습니다. 기간이나 상품을 좁혀주세요`
+            `${EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘어 멈췄어요`
           );
         }
         if (page.length < EXPORT_PAGE_MAX) break;
@@ -351,7 +351,7 @@ export default function ExportPage() {
   const runDownload = async () => {
     if (estCount !== null && estCount > EXPORT_MAX_ROWS) {
       toast.error(
-        `예상 ${estCount.toLocaleString('ko-KR')}행으로 한 번에 받을 수 있는 ${EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘습니다. 기간이나 상품을 좁히거나 일별 요약을 사용하세요.`
+        `예상 ${estCount.toLocaleString('ko-KR')}행이라 한 번에 받을 수 있는 ${EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘어요. 기간이나 상품을 좁히거나 일별 최저가 요약을 골라 주세요.`
       );
       return;
     }
@@ -360,15 +360,15 @@ export default function ExportPage() {
     try {
       const data = await fetchData(setDownloadedRows);
       if (data.length === 0) {
-        toast.show('해당 기간에 데이터가 없습니다.', 'info');
+        toast.show('이 기간에 수집한 가격이 없어요.', 'info');
         return;
       }
       const suffix = mode === 'daily' ? '_일별최저가' : '';
       await exportToExcel(data, `최저가_${startDate}_${endDate}${suffix}`);
-      toast.success(`${data.length.toLocaleString('ko-KR')}건 다운로드 완료`);
+      toast.success(`${data.length.toLocaleString('ko-KR')}건을 내려받았어요`);
     } catch (err) {
       toast.error(
-        `다운로드 실패: ${err instanceof Error ? err.message : '알 수 없는 오류'}. 기간을 줄이거나 일별 요약으로 다시 시도하세요.`
+        `내려받지 못했어요: ${err instanceof Error ? err.message : '알 수 없는 오류'}. 기간을 줄이거나 일별 최저가 요약으로 다시 시도해 주세요.`
       );
     } finally {
       setDownloading(false);
@@ -390,7 +390,7 @@ export default function ExportPage() {
     const nameById = new Map(products.map((p) => [p.id, p.name]));
     return Array.from(selected.entries()).map(([id, name]) => ({
       id,
-      name: name ?? nameById.get(id) ?? '(이름 미확인 상품)',
+      name: name ?? nameById.get(id) ?? '(이름 없는 상품)',
     }));
   }, [selectAll, selected, products]);
 
@@ -405,8 +405,8 @@ export default function ExportPage() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">가격 이력 내보내기</h1>
       <p className="mt-1 mb-6 text-sm text-gray-500">
-        기간을 정해 수집 이력을 Excel로 받습니다. 지금 화면의 현재가만 필요하면 대시보드의
-        &lsquo;현재가 Excel&rsquo;을 쓰세요.
+        기간을 정해 수집 기록을 엑셀로 받아요. 지금 현재가만 필요하면 대시보드의 ‘현재가 엑셀
+        내려받기’로 바로 받을 수 있어요.
       </p>
 
       {/* 기간 선택 */}
@@ -432,14 +432,14 @@ export default function ExportPage() {
         {rawTooOld && (
           <div className="mt-3 flex items-center gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
             <span>
-              원본 로그는 최근 {RAW_RETENTION_MONTHS}개월만 보관됩니다. 그 이전 기간은 일별
-              요약으로 내려받으세요.
+              모든 수집 기록은 최근 {RAW_RETENTION_MONTHS}개월치만 보관해요. 그보다 오래된 기간은 일별 최저가
+              요약으로 받아 주세요.
             </span>
             <button
               onClick={() => setMode('daily')}
               className="shrink-0 px-2 py-1 text-xs border border-amber-300 bg-white rounded hover:bg-amber-100"
             >
-              일별 요약으로 전환
+              일별 최저가 요약으로 바꾸기
             </button>
           </div>
         )}
@@ -555,7 +555,7 @@ export default function ExportPage() {
         {/* 선택된 상품 칩 — 많으면 개수 요약만 */}
         {!selectAll && selected.size > CHIP_DISPLAY_LIMIT && (
           <div className="p-2 mb-3 bg-gray-50 rounded-md text-xs text-gray-600">
-            {selected.size.toLocaleString('ko-KR')}개 상품이 선택되어 있습니다.
+            {selected.size.toLocaleString('ko-KR')}개 상품을 선택했어요.
           </div>
         )}
         {selectedProductChips.length > 0 && (
@@ -582,9 +582,9 @@ export default function ExportPage() {
         {/* 상품 리스트 (서버 페이지) */}
         <div className="border border-gray-200 rounded-md max-h-72 overflow-y-auto divide-y divide-gray-100">
           {productsLoading ? (
-            <div className="p-4 text-sm text-gray-500 text-center">로딩 중…</div>
+            <div className="p-4 text-sm text-gray-500 text-center">불러오는 중…</div>
           ) : products.length === 0 ? (
-            <div className="p-4 text-sm text-gray-500 text-center">검색 결과가 없습니다.</div>
+            <div className="p-4 text-sm text-gray-500 text-center">검색 결과가 없어요.</div>
           ) : (
             products.map((product) => {
               const checked = selectAll || selected.has(product.id);
@@ -644,7 +644,7 @@ export default function ExportPage() {
           </div>
         )}
         {selected.size === 0 && (
-          <p className="mt-3 text-sm text-amber-700">상품을 하나 이상 선택하세요.</p>
+          <p className="mt-3 text-sm text-amber-700">상품을 하나 이상 선택해 주세요.</p>
         )}
         </>
         )}
@@ -664,11 +664,11 @@ export default function ExportPage() {
             />
             <div>
               <div className="text-sm font-medium text-gray-900">
-                전체 수집 로그 (모든 시점)
+                전체 수집 기록 (모든 시점)
               </div>
               <div className="text-xs text-gray-500">
-                기간 내 수집된 모든 가격 기록을 그대로 출력합니다. 최근{' '}
-                {RAW_RETENTION_MONTHS}개월 이내 기간만 지원합니다.
+                기간 안에 수집한 가격을 빠짐없이 그대로 담아요. 최근{' '}
+                {RAW_RETENTION_MONTHS}개월 안의 기간만 받을 수 있어요.
               </div>
             </div>
           </label>
@@ -685,7 +685,7 @@ export default function ExportPage() {
                 일별 최저가 요약 (날짜·상품·채널당 1행)
               </div>
               <div className="text-xs text-gray-500">
-                날짜·상품·채널별 최저가 1건만 남깁니다. 기간 제한 없이 전체 이력을 지원합니다.
+                날짜·상품·채널마다 최저가 한 건만 담아요. 기간 제한 없이 받을 수 있어요.
               </div>
             </div>
           </label>
@@ -702,16 +702,16 @@ export default function ExportPage() {
               label="상품"
               value={selectAll ? '전체 상품' : `${selected.size.toLocaleString('ko-KR')}개`}
             />
-            <SummaryItem label="형식" value={mode === 'daily' ? '일별 최저가 요약' : '전체 수집 로그'} />
+            <SummaryItem label="형식" value={mode === 'daily' ? '일별 최저가 요약' : '전체 수집 기록'} />
             <div className="flex items-baseline gap-1.5" aria-live="polite">
               <dt className="text-xs text-gray-500">예상</dt>
               <dd>
                 {rawTooOld ? (
-                  <span className="text-amber-700">원본 보관 범위 밖 — 일별 요약을 선택하세요</span>
+                  <span className="text-amber-700">보관 기간이 지났어요. 일별 최저가 요약을 골라 주세요</span>
                 ) : estLoading ? (
                   <span className="text-gray-400">계산 중…</span>
                 ) : estFailed ? (
-                  <span className="text-amber-700">계산 실패 — 다운로드는 그대로 시도할 수 있습니다</span>
+                  <span className="text-amber-700">계산하지 못했어요. 내려받기는 그대로 할 수 있어요</span>
                 ) : estCount === null ? (
                   <span className="text-gray-400">-</span>
                 ) : (
@@ -719,11 +719,11 @@ export default function ExportPage() {
                     <strong className="tabular-nums">{estCount.toLocaleString('ko-KR')}</strong>행
                     {estCount > EXPORT_MAX_ROWS ? (
                       <span className="ml-2 text-red-700 text-xs">
-                        <span aria-hidden="true">⚠ </span>상한 {EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행 초과 — 기간이나 상품을 좁혀주세요
+                        한 번에 받을 수 있는 {EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘어요. 기간이나 상품을 좁혀 주세요
                       </span>
                     ) : estCount > 50000 && (
                       <span className="ml-2 text-amber-700 text-xs">
-                        <span aria-hidden="true">⚠ </span>행이 많아 Excel 열기가 느릴 수 있습니다
+                        행이 많아 엑셀에서 열 때 느릴 수 있어요
                       </span>
                     )}
                   </>
@@ -741,7 +741,7 @@ export default function ExportPage() {
               ? downloadedRows
                 ? `받는 중… ${downloadedRows.toLocaleString('ko-KR')}행`
                 : '처리 중…'
-              : 'Excel 다운로드'}
+              : '엑셀 내려받기'}
           </button>
         </div>
       </div>

@@ -23,7 +23,7 @@ test('404 문구의 "판매 종료"는 품절이 아니라 페이지 없음', ()
 test('건너뜀은 "막혀"가 들어 있어도 접속 막힘이 아니라 건너뜀', () => {
   const msg = '건너뜀 — 같은 판매처 접속이 막혀 이번 수집에서 요청하지 않음';
   assert.equal(classifyFailure(msg), 'skipped');
-  assert.equal(failureHint(msg), '같은 판매처 접속이 막혀 이번엔 건너뜀');
+  assert.equal(failureHint(msg), '같은 채널 접속이 막혀 이번에는 건너뛰었어요');
 });
 
 test('메시지가 없으면 수집 실패', () => {
