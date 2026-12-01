@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { normalizeBrand } from '@/lib/brand-utils';
 import { getChannels } from '@/lib/channels';
+import { listBrands } from '@/lib/brands';
 import { channelUrlErrors, cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
 import type { CreateProductInput } from '@/types/database';
 
@@ -72,10 +73,9 @@ export async function POST(request: NextRequest) {
     }
 
     // 기존 brands 적재
-    const { data: existing } = await supabase.from('brands').select('id, name');
     const keyToId = new Map<string, string>();
-    for (const b of existing ?? []) {
-      keyToId.set(normalizeBrand(b.name as string), b.id as string);
+    for (const b of await listBrands(supabase)) {
+      keyToId.set(normalizeBrand(b.name), b.id);
     }
 
     // 신규 브랜드 후보 — 기존에 없는 키만

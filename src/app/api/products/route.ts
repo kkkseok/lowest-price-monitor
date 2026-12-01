@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
-import { normalizeBrand } from '@/lib/brand-utils';
+import { resolveBrandId } from '@/lib/brands';
 import {
   applyProductFilters,
   applyProductSort,
@@ -82,33 +82,6 @@ export async function GET(request: NextRequest) {
     const msg = err instanceof Error ? err.message : 'Internal server error';
     return NextResponse.json({ error: msg }, { status: 500 });
   }
-}
-
-/**
- * brand_name이 들어오면 정규화 키로 기존 brand를 매칭하고,
- * 없으면 새로 만든 뒤 brand_id를 채워 저장한다.
- * brand_id가 직접 들어오면 그대로 사용 (UI selector에서 기존 항목 선택 시).
- */
-async function resolveBrandId(
-  supabase: ReturnType<typeof createServiceClient>,
-  input: { brand_name?: string | null; brand_id?: string | null }
-): Promise<string | null> {
-  if (input.brand_id) return input.brand_id;
-  const name = input.brand_name?.trim();
-  if (!name) return null;
-
-  const key = normalizeBrand(name);
-  const { data: existing } = await supabase.from('brands').select('id, name');
-  const hit = (existing ?? []).find((b) => normalizeBrand(b.name as string) === key);
-  if (hit) return hit.id as string;
-
-  const { data: created, error } = await supabase
-    .from('brands')
-    .insert({ name })
-    .select('id')
-    .single();
-  if (error || !created) throw new Error(error?.message ?? '브랜드 생성 실패');
-  return created.id as string;
 }
 
 export async function POST(request: NextRequest) {

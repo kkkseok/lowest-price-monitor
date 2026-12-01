@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { normalizeBrand } from '@/lib/brand-utils';
+import { listBrands } from '@/lib/brands';
 import { selectAllRange } from '@/lib/query-chunk';
 import type { ChannelUrls, ChannelUrlsInput } from '@/types/database';
 
@@ -94,13 +95,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: message }, { status: 500 });
     }
 
-    const { data: existingBrands } = await supabase.from('brands').select('id, name');
     const brandKeyMap = new Map<string, { id: string; name: string }>();
-    for (const b of existingBrands ?? []) {
-      brandKeyMap.set(normalizeBrand(b.name as string), {
-        id: b.id as string,
-        name: b.name as string,
-      });
+    for (const b of await listBrands(supabase)) {
+      brandKeyMap.set(normalizeBrand(b.name), { id: b.id, name: b.name });
     }
 
     // 같은 URL은 채널이 달라도 같은 상품 페이지 — 채널 구분 없이 URL로만 색인

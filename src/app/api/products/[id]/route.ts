@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
-import { normalizeBrand } from '@/lib/brand-utils';
+import { resolveBrandId } from '@/lib/brands';
 import { getChannels } from '@/lib/channels';
 import { channelUrlErrors, unknownChannelCodes } from '@/lib/channel-utils';
 import { PRODUCT_SELECT, mapProduct, type ProductRowWithBrand } from '@/lib/product-row';
@@ -33,24 +33,6 @@ export async function GET(
     console.error('[api/products/:id GET]', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-}
-
-async function resolveBrandId(
-  supabase: ReturnType<typeof createServiceClient>,
-  brandName: string | null
-): Promise<string | null> {
-  if (!brandName) return null;
-  const key = normalizeBrand(brandName);
-  const { data: existing } = await supabase.from('brands').select('id, name');
-  const hit = (existing ?? []).find((b) => normalizeBrand(b.name as string) === key);
-  if (hit) return hit.id as string;
-  const { data: created, error } = await supabase
-    .from('brands')
-    .insert({ name: brandName })
-    .select('id')
-    .single();
-  if (error || !created) throw new Error(error?.message ?? '브랜드 생성 실패');
-  return created.id as string;
 }
 
 export async function PUT(
@@ -109,9 +91,7 @@ export async function PUT(
     if (body.brand_id !== undefined) {
       updateData.brand_id = body.brand_id;
     } else if (body.brand_name !== undefined) {
-      updateData.brand_id = body.brand_name
-        ? await resolveBrandId(supabase, body.brand_name.trim())
-        : null;
+      updateData.brand_id = await resolveBrandId(supabase, { brand_name: body.brand_name });
     }
 
     const { data, error } = await supabase
