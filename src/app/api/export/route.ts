@@ -32,6 +32,7 @@ type ProductJoin = {
 } | null;
 
 type LogRow = {
+  product_id: string;
   channel: string;
   price: number;
   store_name: string | null;
@@ -40,6 +41,7 @@ type LogRow = {
 };
 
 type DailyRow = {
+  product_id: string;
   date: string;
   channel: string;
   min_price: number | null;
@@ -158,7 +160,7 @@ export async function POST(request: NextRequest) {
         let q = supabase
           .from('price_logs')
           .select(
-            'channel, price, store_name, collected_at, product:products(name, sabangnet_code, brand:brands(name))'
+            'product_id, channel, price, store_name, collected_at, product:products(name, sabangnet_code, brand:brands(name))'
           )
           .in('channel', codes)
           .gte('collected_at', fromIso)
@@ -176,6 +178,7 @@ export async function POST(request: NextRequest) {
 
     const rows: ExportRow[] = data.map((row) => ({
       date: dateKeyKST(row.collected_at),
+      productId: row.product_id,
       productName: row.product?.name || '',
       sabangnetCode: row.product?.sabangnet_code ?? null,
       brandName: row.product?.brand?.name ?? null,
@@ -231,7 +234,7 @@ async function handleDaily(
     dailyRows = await selectRangeWindow<DailyRow>(offset, limit, (from, to) => {
       let q = supabase
         .from('price_daily')
-        .select('date, channel, min_price, min_store_name, product:products(name, sabangnet_code, brand:brands(name))')
+        .select('product_id, date, channel, min_price, min_store_name, product:products(name, sabangnet_code, brand:brands(name))')
         .in('channel', codes)
         .gte('date', startDate)
         .lte('date', endDate)
@@ -243,12 +246,13 @@ async function handleDaily(
       return q.range(from, to);
     });
   } catch (e) {
-    const message = e instanceof Error ? e.message : '일별 최저가 요약을 불러오지 못했어요';
+    const message = e instanceof Error ? e.message : '채널별 가격표를 불러오지 못했어요';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 
   const rows: ExportRow[] = dailyRows.map((r) => ({
     date: r.date,
+    productId: r.product_id,
     productName: r.product?.name || '',
     sabangnetCode: r.product?.sabangnet_code ?? null,
     brandName: r.product?.brand?.name ?? null,

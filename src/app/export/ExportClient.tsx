@@ -10,7 +10,9 @@ import {
 } from '@/hooks/useUrlState';
 import DateRangePicker from '@/components/DateRangePicker';
 import BrandFilter from '@/components/BrandFilter';
-import { exportToExcel, sortExportRows } from '@/lib/export';
+import { exportToExcel, exportWideToExcel, sortExportRows } from '@/lib/export';
+import { useChannels } from '@/hooks/useChannels';
+import { visibleChannels } from '@/lib/channel-utils';
 import { chunkArray } from '@/lib/query-chunk';
 import { useToast } from '@/components/Toast';
 import {
@@ -40,9 +42,11 @@ const RAW_RETENTION_MONTHS = 6;
 const EXPORT_MAX_ROWS = 300_000;
 
 type ActiveFilter = 'all' | 'active' | 'inactive';
+// daily = 채널별 가격표(일별 최저가를 날짜·상품당 1행으로 펼침, 기본) / raw = 원본 기록(수집 1번당 1행)
 type ExportMode = 'raw' | 'daily';
 const ACTIVE_CODEC = enumCodec<ActiveFilter>(['all', 'active', 'inactive'], 'all');
-const MODE_CODEC = enumCodec<ExportMode>(['raw', 'daily'], 'raw');
+const MODE_CODEC = enumCodec<ExportMode>(['raw', 'daily'], 'daily');
+const MODE_LABELS: Record<ExportMode, string> = { daily: '채널별 가격표', raw: '원본 기록' };
 
 // 날짜는 모두 KST 기준 — toISOString()은 UTC라 KST 00~09시에 '오늘'이 전날로 잡힌다
 function todayISO() {
@@ -115,7 +119,9 @@ export default function ExportPage() {
     new Set<string>(),
     stringSetCodec
   );
-  const [mode, setMode] = useUrlState<ExportMode>('mode', 'raw', MODE_CODEC);
+  const [mode, setMode] = useUrlState<ExportMode>('mode', 'daily', MODE_CODEC);
+  const { channels: registry } = useChannels();
+  const channelNames = visibleChannels(registry ?? []).map((c) => c.name);
   const [listPage, setListPage] = useState(1);
 
   const setSearch = (v: string) => {
@@ -351,7 +357,7 @@ export default function ExportPage() {
   const runDownload = async () => {
     if (estCount !== null && estCount > EXPORT_MAX_ROWS) {
       toast.error(
-        `예상 ${estCount.toLocaleString('ko-KR')}행이라 한 번에 받을 수 있는 ${EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘어요. 기간이나 상품을 좁히거나 일별 최저가 요약을 골라 주세요.`
+        `예상 ${estCount.toLocaleString('ko-KR')}행이라 한 번에 받을 수 있는 ${EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘어요. 기간이나 상품을 좁히거나 채널별 가격표를 골라 주세요.`
       );
       return;
     }
@@ -363,12 +369,15 @@ export default function ExportPage() {
         toast.show('이 기간에 수집한 가격이 없어요.', 'info');
         return;
       }
-      const suffix = mode === 'daily' ? '_일별최저가' : '';
-      await exportToExcel(data, `최저가_${startDate}_${endDate}${suffix}`);
-      toast.success(`${data.length.toLocaleString('ko-KR')}건을 내려받았어요`);
+      const name = `최저가_${startDate}_${endDate}`;
+      const lines =
+        mode === 'daily'
+          ? await exportWideToExcel(data, channelNames, name)
+          : (await exportToExcel(data, `${name}_원본기록`), data.length);
+      toast.success(`${lines.toLocaleString('ko-KR')}줄을 내려받았어요`);
     } catch (err) {
       toast.error(
-        `내려받지 못했어요: ${err instanceof Error ? err.message : '알 수 없는 오류'}. 기간을 줄이거나 일별 최저가 요약으로 다시 시도해 주세요.`
+        `내려받지 못했어요: ${err instanceof Error ? err.message : '알 수 없는 오류'}. 기간을 줄이거나 채널별 가격표로 다시 시도해 주세요.`
       );
     } finally {
       setDownloading(false);
@@ -439,7 +448,7 @@ export default function ExportPage() {
               onClick={() => setMode('daily')}
               className="shrink-0 px-2 py-1 text-xs border border-amber-300 bg-white rounded hover:bg-amber-100"
             >
-              일별 최저가 요약으로 바꾸기
+              채널별 가격표로 바꾸기
             </button>
           </div>
         )}
@@ -658,17 +667,16 @@ export default function ExportPage() {
             <input
               type="radio"
               name="mode"
-              checked={mode === 'raw'}
-              onChange={() => setMode('raw')}
+              checked={mode === 'daily'}
+              onChange={() => setMode('daily')}
               className="mt-1"
             />
             <div>
               <div className="text-sm font-medium text-gray-900">
-                전체 수집 기록 (모든 시점)
+                {MODE_LABELS.daily} (날짜·상품당 1행)
               </div>
               <div className="text-xs text-gray-500">
-                기간 안에 수집한 가격을 빠짐없이 그대로 담아요. 최근{' '}
-                {RAW_RETENTION_MONTHS}개월 안의 기간만 받을 수 있어요.
+                채널마다 한 열에 그날 가장 낮은 가격을 담아요. 쿠팡이 맨 앞이에요. 기간 제한 없이 받을 수 있어요.
               </div>
             </div>
           </label>
@@ -676,16 +684,17 @@ export default function ExportPage() {
             <input
               type="radio"
               name="mode"
-              checked={mode === 'daily'}
-              onChange={() => setMode('daily')}
+              checked={mode === 'raw'}
+              onChange={() => setMode('raw')}
               className="mt-1"
             />
             <div>
               <div className="text-sm font-medium text-gray-900">
-                일별 최저가 요약 (날짜·상품·채널당 1행)
+                {MODE_LABELS.raw} (수집 1번당 1행)
               </div>
               <div className="text-xs text-gray-500">
-                날짜·상품·채널마다 최저가 한 건만 담아요. 기간 제한 없이 받을 수 있어요.
+                기간 안에 수집한 가격을 빠짐없이 그대로 담아요. 최근{' '}
+                {RAW_RETENTION_MONTHS}개월 안의 기간만 받을 수 있어요.
               </div>
             </div>
           </label>
@@ -702,12 +711,13 @@ export default function ExportPage() {
               label="상품"
               value={selectAll ? '전체 상품' : `${selected.size.toLocaleString('ko-KR')}개`}
             />
-            <SummaryItem label="형식" value={mode === 'daily' ? '일별 최저가 요약' : '전체 수집 기록'} />
+            <SummaryItem label="형식" value={MODE_LABELS[mode]} />
             <div className="flex items-baseline gap-1.5" aria-live="polite">
-              <dt className="text-xs text-gray-500">예상</dt>
+              {/* 채널별 가격표는 가격 여러 건이 한 줄로 합쳐져, 줄 수 대신 담길 가격 수를 보여 준다 */}
+              <dt className="text-xs text-gray-500">{mode === 'daily' ? '담길 가격' : '예상'}</dt>
               <dd>
                 {rawTooOld ? (
-                  <span className="text-amber-700">보관 기간이 지났어요. 일별 최저가 요약을 골라 주세요</span>
+                  <span className="text-amber-700">보관 기간이 지났어요. 채널별 가격표를 골라 주세요</span>
                 ) : estLoading ? (
                   <span className="text-gray-400">계산 중…</span>
                 ) : estFailed ? (
@@ -716,12 +726,14 @@ export default function ExportPage() {
                   <span className="text-gray-400">-</span>
                 ) : (
                   <>
-                    <strong className="tabular-nums">{estCount.toLocaleString('ko-KR')}</strong>행
+                    <strong className="tabular-nums">{estCount.toLocaleString('ko-KR')}</strong>
+                    {mode === 'daily' ? '건' : '행'}
                     {estCount > EXPORT_MAX_ROWS ? (
                       <span className="ml-2 text-red-700 text-xs">
-                        한 번에 받을 수 있는 {EXPORT_MAX_ROWS.toLocaleString('ko-KR')}행을 넘어요. 기간이나 상품을 좁혀 주세요
+                        한 번에 받을 수 있는 {EXPORT_MAX_ROWS.toLocaleString('ko-KR')}
+                        {mode === 'daily' ? '건' : '행'}을 넘어요. 기간이나 상품을 좁혀 주세요
                       </span>
-                    ) : estCount > 50000 && (
+                    ) : mode === 'raw' && estCount > 50000 && (
                       <span className="ml-2 text-amber-700 text-xs">
                         행이 많아 엑셀에서 열 때 느릴 수 있어요
                       </span>

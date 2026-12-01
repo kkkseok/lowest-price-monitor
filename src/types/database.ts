@@ -365,6 +365,8 @@ export interface ExportRequest {
 /** Export 응답 1행 (xlsx 시트 행) */
 export interface ExportRow {
   date: string;
+  /** 채널별 가격표에서 같은 날·같은 상품을 한 줄로 묶는 키 (상품명은 겹칠 수 있다) */
+  productId: string;
   productName: string;
   sabangnetCode: string | null;
   brandName: string | null;
