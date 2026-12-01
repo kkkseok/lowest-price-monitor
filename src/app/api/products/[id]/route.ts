@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { normalizeBrand } from '@/lib/brand-utils';
 import { getChannels } from '@/lib/channels';
-import { unknownChannelCodes } from '@/lib/channel-utils';
+import { channelUrlErrors, unknownChannelCodes } from '@/lib/channel-utils';
 import { PRODUCT_SELECT, mapProduct, type ProductRowWithBrand } from '@/lib/product-row';
 import type { ChannelUrls, UpdateProductInput } from '@/types/database';
 
@@ -75,6 +75,13 @@ export async function PUT(
       if (unknown.length > 0) {
         return NextResponse.json(
           { error: `등록되지 않은 채널입니다: ${unknown.join(', ')}` },
+          { status: 400 }
+        );
+      }
+      const urlErrors = channelUrlErrors(body.channel_urls, channels);
+      if (urlErrors.length > 0) {
+        return NextResponse.json(
+          { error: `URL을 저장할 수 없습니다 — ${urlErrors.join(' / ')}` },
           { status: 400 }
         );
       }

@@ -8,7 +8,7 @@ import {
   resolveSearchBrandIds,
 } from '@/lib/products-query';
 import { getChannels } from '@/lib/channels';
-import { cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
+import { channelUrlErrors, cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
 import { PRODUCT_SELECT, mapProduct, type ProductRowWithBrand } from '@/lib/product-row';
 import type {
   ProductFacets,
@@ -125,6 +125,13 @@ export async function POST(request: NextRequest) {
     if (unknown.length > 0) {
       return NextResponse.json(
         { error: `등록되지 않은 채널입니다: ${unknown.join(', ')}` },
+        { status: 400 }
+      );
+    }
+    const urlErrors = channelUrlErrors(body.channel_urls, channels);
+    if (urlErrors.length > 0) {
+      return NextResponse.json(
+        { error: `URL을 저장할 수 없습니다 — ${urlErrors.join(' / ')}` },
         { status: 400 }
       );
     }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { normalizeBrand } from '@/lib/brand-utils';
 import { getChannels } from '@/lib/channels';
-import { cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
+import { channelUrlErrors, cleanChannelUrls, unknownChannelCodes } from '@/lib/channel-utils';
 import type { CreateProductInput } from '@/types/database';
 
 interface BulkCreateBody {
@@ -46,6 +46,17 @@ export async function POST(request: NextRequest) {
     if (unknown.size > 0) {
       return NextResponse.json(
         { error: `등록되지 않은 채널입니다: ${[...unknown].join(', ')}` },
+        { status: 400 }
+      );
+    }
+    const urlErrors = validItems.flatMap((it) =>
+      channelUrlErrors(it.channel_urls, channels).map((e) => `${it.name.trim()} — ${e}`)
+    );
+    if (urlErrors.length > 0) {
+      const shown = urlErrors.slice(0, 5).join(' / ');
+      const rest = urlErrors.length > 5 ? ` 외 ${urlErrors.length - 5}건` : '';
+      return NextResponse.json(
+        { error: `URL을 저장할 수 없는 상품이 있습니다: ${shown}${rest}` },
         { status: 400 }
       );
     }

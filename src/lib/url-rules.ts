@@ -8,11 +8,38 @@ export interface UrlValidation {
   warning?: string;
 }
 
+/** 정확히 그 도메인이거나 하위 도메인 — endsWith만 보면 evilcoupang.com도 통과한다 */
+function isDomainOrSub(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/**
+ * 수집기가 서버에서 이 URL을 그대로 fetch하므로(리다이렉트 포함) 내부망·메타데이터 주소를
+ * 저장하지 못하게 막는다. 공개 도메인만 허용 — IP 리터럴은 판매처 URL일 이유가 없어 전부 거부.
+ */
+export function unsafeHostReason(hostname: string): string | null {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  if (!host) return '호스트가 없습니다.';
+  // WHATWG URL은 10진·16진 IPv4 표기도 점 표기로 정규화하므로 이 패턴으로 다 잡힌다
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[')) {
+    return 'IP 주소는 등록할 수 없습니다. 도메인 주소를 입력하세요.';
+  }
+  if (
+    host === 'localhost' ||
+    !host.includes('.') ||
+    /\.(localhost|local|internal|intranet|lan|home|corp|localdomain|home\.arpa)$/.test(host)
+  ) {
+    return '내부망 주소는 등록할 수 없습니다.';
+  }
+  return null;
+}
+
 /**
  * 등록 단계에서 URL 형식·필수 식별자를 검증한다.
  * - error: 호스트 불일치 / 패턴 미스 → 등록 차단
  * - warning: 등록은 허용하되 옵션 미지정 등으로 가격 추출이 실패할 수 있음을 안내
- * 전용 규칙이 없는 채널(업로드로 추가된 판매처)은 http(s) 형식만 본다.
+ * 전용 규칙이 없는 채널(업로드로 추가된 판매처)은 http(s) 형식과 공개 도메인 여부만 본다.
+ * 서버 저장 경로(api/products*)도 같은 함수로 다시 검사한다 — 클라이언트 검증은 우회될 수 있다.
  *
  * 페이지 살아있는지(404·단종)는 여기서 알 수 없고, 등록 후 백그라운드 가격 검증이 보완한다.
  */
@@ -29,10 +56,15 @@ export function validateUrl(channel: Channel, raw: string): UrlValidation {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') {
     return { ok: false, error: 'http(s) 주소만 등록할 수 있습니다.' };
   }
-  const host = u.hostname.toLowerCase();
+  if (u.username || u.password) {
+    return { ok: false, error: '계정 정보가 포함된 주소는 등록할 수 없습니다.' };
+  }
+  const unsafe = unsafeHostReason(u.hostname);
+  if (unsafe) return { ok: false, error: unsafe };
+  const host = u.hostname.toLowerCase().replace(/\.$/, '');
 
   if (channel === 'coupang') {
-    if (!host.endsWith('coupang.com'))
+    if (!isDomainOrSub(host, 'coupang.com'))
       return { ok: false, error: '쿠팡 도메인(coupang.com)이 아닙니다.' };
     if (!/\/(?:vp\/)?products\/\d+/.test(u.pathname))
       return {
@@ -49,7 +81,7 @@ export function validateUrl(channel: Channel, raw: string): UrlValidation {
   }
 
   if (channel === 'naver') {
-    if (!host.endsWith('naver.com'))
+    if (!isDomainOrSub(host, 'naver.com'))
       return { ok: false, error: '네이버 도메인(naver.com)이 아닙니다.' };
     const isCatalog = /\/catalog\/\d+/.test(u.pathname);
     const isSmartstore = /^smartstore\./.test(host) || /^brand\./.test(host);
@@ -63,7 +95,7 @@ export function validateUrl(channel: Channel, raw: string): UrlValidation {
   }
 
   if (channel === 'danawa') {
-    if (!host.endsWith('danawa.com'))
+    if (!isDomainOrSub(host, 'danawa.com'))
       return { ok: false, error: '다나와 도메인(danawa.com)이 아닙니다.' };
     if (!u.searchParams.get('pcode'))
       return { ok: false, error: '다나와 상품 URL에 pcode 쿼리가 필요합니다.' };
