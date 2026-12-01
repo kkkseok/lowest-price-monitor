@@ -1,31 +1,26 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
-import ChannelDetailList from './ChannelDetailList';
-import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
-import PriceChangeIndicator from './PriceChangeIndicator';
-import { channelColor } from '@/lib/channel-utils';
-import { baselineShown, changePercent, channelPrice, shownPrice } from '@/lib/price-utils';
+import { CompactPriceCell, type CompareMode } from './CompactPriceCell';
+import { shortFailureLabel } from '@/lib/failure-cause';
+import { baselineShown, channelPrice, shortDate } from '@/lib/price-utils';
 
 interface ComparisonCardListProps {
   data: PriceWithChange[];
   channels: ChannelInfo[];
   baseline: Channel | null;
+  compareMode: CompareMode;
+  tolPct: number;
 }
 
 /**
- * 모바일 카드. 맨 위에 기준가(쿠팡)와 상태, 아래에 다른 채널을 레지스트리 순서대로
- * 한 줄씩 — 가격과 쿠팡 대비 차액만. 판매처·수집 시각은 "상세" 펼침에서.
+ * 모바일 카드 — 표와 같은 칸 규칙(가격 + 쿠팡 대비, 누르면 판매 페이지).
+ * 채널은 레지스트리 순서 그대로 3열 격자. URL이 없는 채널은 칸 대신 개수만 적는다(작은 화면이라).
  */
-export default function ComparisonCardList({
-  data,
-  channels,
-  baseline,
-}: ComparisonCardListProps) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+export default function ComparisonCardList({ data, channels, baseline, compareMode, tolPct }: ComparisonCardListProps) {
   const base = channels.find((c) => c.code === baseline) ?? null;
+  const others = channels.filter((c) => c.code !== baseline);
 
   if (data.length === 0) {
     return <div className="p-12 text-center text-gray-400">표시할 상품이 없습니다.</div>;
@@ -35,114 +30,68 @@ export default function ComparisonCardList({
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {data.map((item) => {
         const baseCp = channelPrice(item, baseline);
-        const baseShownPrice = baselineShown(item, baseline);
-        const isExpanded = expanded.has(item.product_id);
-        const compareRows = channels
-          .filter((c) => c.code !== baseline)
-          .map((c) => ({ ch: c, cp: channelPrice(item, c.code) }));
+        const baseShown = baselineShown(item, baseline);
+        const baseUrl = base ? item.urls?.[base.code] : undefined;
+        const listed = others.filter((c) => {
+          const cp = channelPrice(item, c.code);
+          return cp && cp.status !== 'no_url';
+        });
+        const noUrlCount = others.length - listed.length;
+        const baseSub =
+          baseCp?.status === 'failed'
+            ? shortFailureLabel(baseCp.failure_message)
+            : baseCp?.status === 'sold_out'
+              ? '품절'
+              : baseShown?.stale && baseShown.date
+                ? `${shortDate(baseShown.date)} 가격`
+                : '';
 
         return (
           <div key={item.product_id} className="rounded-lg border border-gray-200 bg-white p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <Link
-                  href={`/products/${item.product_id}`}
-                  className="text-sm font-medium text-gray-900 hover:text-blue-600 leading-snug"
-                >
-                  {item.brand_name && (
-                    <span className="text-purple-700">{item.brand_name} - </span>
-                  )}
-                  {item.product_name}
-                </Link>
-              </div>
-            </div>
-
-            {/* 기준가 */}
-            <div className="mt-2 flex items-end justify-between gap-2 rounded-md bg-gray-50 px-2.5 py-2">
-              <div>
-                <div className="text-[11px] text-gray-500">{base?.name ?? '기준'} (기준)</div>
-                {baseCp && baseCp.status !== 'no_url' ? (
-                  <div className="flex items-baseline gap-1.5">
-                    <span
-                      className={`text-lg font-bold tabular-nums ${
-                        baseShownPrice?.stale ? 'text-gray-400' : 'text-gray-900'
-                      }`}
-                    >
-                      {baseShownPrice ? `${baseShownPrice.price.toLocaleString('ko-KR')}원` : '—'}
-                    </span>
-                    <StatusBadge cp={baseCp} />
-                  </div>
-                ) : (
-                  <span className="text-sm text-gray-400">URL 없음</span>
-                )}
-              </div>
-              <div className="text-right">
-                {baseCp && baseCp.price > 0 && baseCp.change !== null && baseCp.change !== 0 && (
-                  <PriceChangeIndicator change={baseCp.change} percent={changePercent(baseCp)} />
-                )}
-              </div>
-            </div>
-
-            {/* 비교 채널 */}
-            {compareRows.length > 0 && (
-              <ul className="mt-2 divide-y divide-gray-100">
-                {compareRows.map(({ ch, cp }) => {
-                  const shown = shownPrice(cp);
-                  const noUrl = !cp || cp.status === 'no_url';
-                  return (
-                    <li key={ch.code} className="flex items-center justify-between gap-2 py-1.5 text-sm">
-                      <span className="inline-flex items-center gap-1.5 text-gray-700 min-w-0">
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: channelColor(channels, ch.code) }}
-                          aria-hidden
-                        />
-                        <span className="truncate">{ch.name}</span>
-                        {cp && !noUrl && <StatusBadge cp={cp} />}
-                      </span>
-                      {noUrl ? (
-                        <span className="text-gray-300" title="URL 미등록">
-                          <span aria-hidden="true">—</span>
-                          <span className="sr-only">URL 미등록</span>
-                        </span>
-                      ) : (
-                        <span className="flex items-baseline gap-2 shrink-0">
-                          <span
-                            className={`tabular-nums ${shown?.stale ? 'text-gray-400' : 'text-gray-900'}`}
-                          >
-                            {shown ? `${shown.price.toLocaleString('ko-KR')}원` : '—'}
-                          </span>
-                          {/* 고정 폭이면 "⚠ URL" 배지가 붙을 때 넘친다 — 최소 폭만 맞춘다 */}
-                          <span className="min-w-20 text-right">
-                            <BaselineDiff cp={cp} base={baseShownPrice} baseName={base?.name} />
-                          </span>
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                setExpanded((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(item.product_id)) next.delete(item.product_id);
-                  else next.add(item.product_id);
-                  return next;
-                })
-              }
-              aria-expanded={isExpanded}
-              className="mt-1 w-full min-h-8 text-xs text-gray-500 hover:text-gray-800"
+            <Link
+              href={`/products/${item.product_id}`}
+              className="block text-sm font-medium text-gray-900 hover:text-blue-700 leading-snug"
             >
-              {isExpanded ? '접기 ▲' : '판매처·수집 시각 ▼'}
-            </button>
-            {isExpanded && (
-              <div className="mt-1">
-                <ChannelDetailList item={item} channels={channels} baseline={baseline} />
-              </div>
+              {item.brand_name && <span className="text-gray-500">{item.brand_name} </span>}
+              {item.product_name}
+            </Link>
+
+            <div className="mt-2 flex items-baseline justify-between gap-2 border-b border-gray-100 pb-2">
+              <span className="text-xs text-gray-500">{base?.name ?? '기준'}</span>
+              {!baseCp || baseCp.status === 'no_url' ? (
+                <span className="text-sm font-medium text-red-700">URL 없음 — 비교 기준 없음</span>
+              ) : (
+                <a
+                  href={baseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-right hover:underline"
+                >
+                  <span className={`text-lg font-bold tabular-nums ${baseShown?.stale ? 'text-gray-400' : 'text-gray-900'}`}>
+                    {baseShown ? `${baseShown.price.toLocaleString('ko-KR')}원` : '—'}
+                  </span>
+                  {baseSub && <span className="ml-1.5 text-xs text-amber-700">{baseSub}</span>}
+                </a>
+              )}
+            </div>
+
+            <ul className="mt-2 grid grid-cols-3 gap-1">
+              {listed.map((ch) => (
+                <li key={ch.code} className="min-w-0">
+                  <span className="block truncate text-center text-[11px] text-gray-500">{ch.name}</span>
+                  <CompactPriceCell
+                    cp={channelPrice(item, ch.code)}
+                    base={baseShown}
+                    url={item.urls?.[ch.code]}
+                    channelName={ch.name}
+                    mode={compareMode}
+                    tolPct={tolPct}
+                  />
+                </li>
+              ))}
+            </ul>
+            {noUrlCount > 0 && (
+              <p className="mt-1 text-[11px] text-gray-400">URL 미등록 {noUrlCount}곳</p>
             )}
           </div>
         );

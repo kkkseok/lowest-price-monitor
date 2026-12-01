@@ -5,7 +5,6 @@ import type { DashboardFilterKey, DashboardResponse, DashboardSortKey } from '@/
 const SEARCH_DEBOUNCE_MS = 300;
 
 export interface DashboardQuery {
-  days?: number;
   page: number;
   pageSize?: number;
   q?: string;
@@ -16,7 +15,6 @@ export interface DashboardQuery {
 
 export function buildDashboardParams(query: DashboardQuery, q: string): URLSearchParams {
   const params = new URLSearchParams();
-  params.set('days', String(query.days ?? 7));
   params.set('page', String(Math.max(1, query.page)));
   params.set('page_size', String(query.pageSize ?? 50));
   if (q.trim()) params.set('q', q.trim());
@@ -54,7 +52,6 @@ export function useDashboard(query: DashboardQuery) {
   return {
     data,
     items: data?.items ?? [],
-    sparklines: data?.sparklines ?? {},
     total: data?.total ?? 0,
     channels: data?.channels ?? [],
     baseline: data?.baseline ?? null,

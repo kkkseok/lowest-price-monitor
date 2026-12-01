@@ -96,26 +96,3 @@ export function BaselineDiff({
     </span>
   );
 }
-
-/** 가격 (한 줄). 지난 가격은 회색, URL 미등록은 옅은 대시 */
-export function PriceText({ cp }: { cp: ChannelPrice | null }) {
-  if (!cp || cp.status === 'no_url') {
-    return (
-      <span className="text-gray-300" title="URL 미등록">
-        —
-      </span>
-    );
-  }
-  const shown = shownPrice(cp);
-  if (!shown) return <span className="text-gray-300">—</span>;
-  return (
-    <span
-      className={`whitespace-nowrap tabular-nums ${
-        shown.stale ? 'text-gray-400' : 'font-medium text-gray-900'
-      } ${cp.is_suspicious ? 'underline decoration-dotted decoration-amber-500' : ''}`}
-      title={cp.is_suspicious ? '평소 가격대에서 크게 벗어난 값입니다' : undefined}
-    >
-      {shown.price.toLocaleString('ko-KR')}
-    </span>
-  );
-}
