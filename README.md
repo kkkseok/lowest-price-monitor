@@ -105,11 +105,15 @@ GITHUB_TOKEN=ghp_xxx     # Actions 읽기 권한 PAT
 GITHUB_REPOSITORY=user/repo
 ```
 
-관리자 로그인(필수 — 비어 있으면 모든 페이지·API가 500으로 막힌다). 계정은 하나이며 세션은 30일짜리 서명 쿠키다.
+로그인(필수 — 비어 있으면 모든 페이지·API가 500으로 막힌다). 세션은 30일짜리 서명 쿠키다.
+- `ADMIN_*`: 담당 실무자 계정 — Bright Data 사용량 화면·API는 서버에서 막히고, 수집 상태 배너의 기술 원인과 수집기 원문이 보이지 않는다
+- `DEV_*`(선택): 개발자 계정 — 모든 화면. 둘 다 넣거나 둘 다 비운다
 
 ```env
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=긴_비밀번호
+DEV_USERNAME=dev                 # 선택
+DEV_PASSWORD=긴_비밀번호           # 선택
 AUTH_SECRET=32자_이상_무작위_문자열   # 바꾸면 기존 로그인이 모두 풀린다
 ```
 

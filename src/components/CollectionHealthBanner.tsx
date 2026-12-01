@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import { formatElapsedHours } from '@/lib/collection-health';
 import { formatKstDateTime } from '@/lib/date-utils';
+import { useIsDeveloper } from '@/components/RoleProvider';
 
 /**
  * 수집 지연·중단 경고 배너 — 모든 페이지 상단.
@@ -12,6 +13,7 @@ import { formatKstDateTime } from '@/lib/date-utils';
  */
 export default function CollectionHealthBanner() {
   const { health, error } = useCollectionHealth();
+  const isDeveloper = useIsDeveloper();
 
   if (error) {
     return (
@@ -40,7 +42,10 @@ export default function CollectionHealthBanner() {
           . 화면의 가격은 그 시점 기준이에요.
         </p>
       )}
-      {health.causes.length > 0 ? (
+      {!isDeveloper ? (
+        // 원인(접속 키·잔액·예약 수집 설정)은 개발자가 손볼 일이라 운영자에게는 알릴 곳만
+        <p className="mt-1">개발자에게 알려 주세요.</p>
+      ) : health.causes.length > 0 ? (
         <ul className="mt-1.5 space-y-1">
           {health.causes.map((c) => (
             <li key={c.code} className="flex flex-wrap items-baseline gap-x-2">

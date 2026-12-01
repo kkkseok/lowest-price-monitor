@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { SESSION_COOKIE, safeNextPath, verifySessionToken } from '@/lib/auth';
+import { SESSION_COOKIE, isDeveloperOnlyPath, safeNextPath, verifySessionToken } from '@/lib/auth';
 
 const PUBLIC_PATHS = new Set(['/login', '/api/auth/login']);
 
@@ -7,7 +7,7 @@ export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
 
-  let session: { username: string } | null;
+  let session: ReturnType<typeof verifySessionToken>;
   try {
     session = verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
   } catch (e) {
@@ -15,7 +15,15 @@ export function proxy(request: NextRequest) {
     const message = e instanceof Error ? e.message : '인증 설정 오류';
     return NextResponse.json({ error: message }, { status: 500 });
   }
-  if (session) return NextResponse.next();
+  if (session) {
+    if (session.role !== 'developer' && isDeveloperOnlyPath(pathname)) {
+      if (pathname.startsWith('/api/')) {
+        return NextResponse.json({ error: '개발자 계정만 볼 수 있어요.' }, { status: 403 });
+      }
+      return NextResponse.redirect(new URL('/', request.url));
+    }
+    return NextResponse.next();
+  }
 
   if (pathname.startsWith('/api/')) {
     return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 });

@@ -5,6 +5,9 @@ import Navigation from "@/components/Navigation";
 import { ToastProvider } from "@/components/Toast";
 import CollectionHealthBanner from "@/components/CollectionHealthBanner";
 import HideOnLogin from "@/components/HideOnLogin";
+import { RoleProvider } from "@/components/RoleProvider";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, sessionRole } from "@/lib/auth";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -30,11 +33,12 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const role = sessionRole((await cookies()).get(SESSION_COOKIE)?.value) ?? "operator";
   return (
     <html
       lang="ko"
@@ -48,6 +52,7 @@ export default function RootLayout({
         >
           본문으로 건너뛰기
         </a>
+        <RoleProvider role={role}>
         <ToastProvider>
           <HideOnLogin>
             <Navigation />
@@ -63,6 +68,7 @@ export default function RootLayout({
             {children}
           </main>
         </ToastProvider>
+        </RoleProvider>
       </body>
     </html>
   );

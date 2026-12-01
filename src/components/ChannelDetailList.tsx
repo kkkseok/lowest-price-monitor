@@ -3,6 +3,7 @@
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
 import { failureHint } from '@/lib/failure-cause';
+import { useIsDeveloper } from '@/components/RoleProvider';
 import { baselineShown, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
 
 interface ChannelDetailListProps {
@@ -24,6 +25,7 @@ function formatCollectedAt(iso: string | null | undefined): string {
  */
 export default function ChannelDetailList({ item, channels, baseline }: ChannelDetailListProps) {
   const base = baselineShown(item, baseline);
+  const isDeveloper = useIsDeveloper();
   const baseName = channels.find((c) => c.code === baseline)?.name ?? '기준';
   const rank = (code: Channel): [number, number] => {
     const cp = channelPrice(item, code);
@@ -95,7 +97,7 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                   {(cp?.status === 'failed' || cp?.status === 'sold_out') && cp.failure_message && (
                     <p
                       className="mt-0.5 max-w-[280px] text-[11px] leading-snug text-gray-600 break-words"
-                      title={`수집 기록: ${cp.failure_message}`}
+                      title={isDeveloper ? `수집 기록: ${cp.failure_message}` : undefined}
                     >
                       {failureHint(cp.failure_message)}
                     </p>
