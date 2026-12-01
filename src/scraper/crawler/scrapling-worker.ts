@@ -123,7 +123,9 @@ class ScraplingWorker {
     });
   }
 
-  async fetch(url: string): Promise<WorkerResponse> {
+  constructor(private readonly browser = false) {}
+
+  async fetch(url: string, waitFor?: string): Promise<WorkerResponse> {
     if (!this.ready) this.ready = this.start();
     try {
       await this.ready;
@@ -142,7 +144,8 @@ class ScraplingWorker {
         reject(new Error(`크롤러 응답 시간 초과 (${REQUEST_TIMEOUT_MS / 1000}초)`));
       }, REQUEST_TIMEOUT_MS);
       this.pending.set(id, { resolve, reject, timer });
-      proc.stdin.write(JSON.stringify({ id, url }) + '\n');
+      const req = { id, url, ...(this.browser ? { browser: true, wait_for: waitFor } : {}) };
+      proc.stdin.write(JSON.stringify(req) + '\n');
     });
   }
 
@@ -165,14 +168,23 @@ class ScraplingWorker {
 }
 
 let worker: ScraplingWorker | null = null;
+// 브라우저 요청은 한 건에 수 초 — 같은 프로세스면 네이버 HTTP 요청이 그 뒤에 줄 서서 시간 초과가 난다
+let browserWorker: ScraplingWorker | null = null;
 
 export function scraplingFetch(url: string): Promise<WorkerResponse> {
   if (!worker) worker = new ScraplingWorker();
   return worker.fetch(url);
 }
 
+/** headless Chromium으로 연 페이지의 최종 HTML (같은 워커 스크립트의 browser 모드, 별도 프로세스) */
+export function browserFetch(url: string, waitFor?: string): Promise<WorkerResponse> {
+  if (!browserWorker) browserWorker = new ScraplingWorker(true);
+  return browserWorker.fetch(url, waitFor);
+}
+
 export async function shutdownScraplingWorker(): Promise<void> {
-  const w = worker;
+  const ws = [worker, browserWorker];
   worker = null;
-  if (w) await w.shutdown();
+  browserWorker = null;
+  await Promise.all(ws.map((w) => w?.shutdown()));
 }

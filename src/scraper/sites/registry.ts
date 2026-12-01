@@ -1,7 +1,19 @@
 import type { ScrapeResult } from '../types';
 import type { BudgetConfig } from '../crawler/request-budget';
 import type { SiteResponse, Transport } from './transport';
-import { alwayz, cjonstyle, kshop, nsmall, parseAuction, parseEnliple, parseHmall, parseLotteimall, parseSkstoa } from './parsers';
+import {
+  alwayz,
+  cjonstyle,
+  kshop,
+  nsmall,
+  parseAuction,
+  parseEnliple,
+  parseHmall,
+  parseHnsmall,
+  parseLocashop,
+  parseLotteimall,
+  parseSkstoa,
+} from './parsers';
 
 /**
  * 사이트(도메인) 단위 수집 규칙. 채널 코드가 아니라 URL 호스트로 고른다 —
@@ -16,6 +28,8 @@ export interface SiteRule {
   transport: Transport;
   /** 상품 페이지 대신 부를 주소(화면이 쓰는 내부 API). 없으면 상품 URL 그대로 */
   requestUrl?: (url: string) => string;
+  /** browser 전송에서 이 CSS 선택자가 붙으면 바로 HTML을 받는다 (없으면 네트워크가 잠잠해질 때까지, 최대 10초) */
+  waitFor?: string;
   /** 판매가(쿠폰·카드·멤버십 혜택 제외, 화면 대표 가격)를 돌려준다. 못 찾으면 null */
   parse?: (res: SiteResponse, url: string) => ScrapeResult | null;
   budget?: Partial<BudgetConfig>;
@@ -53,6 +67,12 @@ export const SITE_RULES: SiteRule[] = [
   { id: 'nsmall', hosts: ['nsmall.com'], transport: 'http', ...nsmall },
   { id: 'kshop', hosts: ['kshop.co.kr'], transport: 'http', ...kshop },
   { id: 'alwayz', hosts: ['ilevit.com'], transport: 'http', ...alwayz },
+
+  // 브라우저 수집 — 요청이 무거워 간격을 넉넉히 둔다
+  // 홈앤쇼핑: 상품 페이지 앞 접속 대기열(NetFunnel) — 일반 요청에는 대기열 화면만 온다 (M·D 두 채널이 같은 사이트)
+  { id: 'hnsmall', hosts: ['hnsmall.com'], transport: 'browser', parse: parseHnsmall, waitFor: '#sale_price', budget: { gapMs: 2_000 } },
+  // 띵샵: Nuxt 클라이언트 렌더링, 가격 요청은 페이지 코드가 암호화해 보낸다
+  { id: 'locashop', hosts: ['locashop.lottecard.co.kr'], transport: 'browser', parse: parseLocashop, waitFor: 'span:text-is("판매가")', budget: { gapMs: 2_000 } },
 ];
 
 /** 규칙이 없는 사이트도 일반 요청 + 구조화 데이터로 시도한다 (업로드로 새로 생긴 판매처) */

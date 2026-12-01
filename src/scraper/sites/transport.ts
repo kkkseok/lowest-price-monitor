@@ -1,4 +1,4 @@
-import { scraplingFetch } from '../crawler/scrapling-worker';
+import { browserFetch, scraplingFetch } from '../crawler/scrapling-worker';
 
 /** 사이트 응답 공통 형태 — 전송 방식(http·scrapling)과 무관하게 파서가 같은 값을 받는다 */
 export interface SiteResponse {
@@ -10,8 +10,10 @@ export interface SiteResponse {
 /**
  * http: Node fetch. 구조화 데이터를 그대로 내려주는 대부분의 사이트.
  * scrapling: 일반 클라이언트를 TLS 지문으로 거르는 사이트(지그재그·옥션 실측) — 로컬 크롤러 PC 전용.
+ * browser: 화면을 자바스크립트로 그리거나 접속 대기열을 거치는 사이트(띵샵·홈앤쇼핑) — 일반 headless Chromium,
+ *   요청당 4~5초. 로컬 크롤러 PC 전용. 봇 차단을 피하려는 위장(스텔스)에는 쓰지 않는다.
  */
-export type Transport = 'http' | 'scrapling';
+export type Transport = 'http' | 'scrapling' | 'browser';
 
 const FETCH_TIMEOUT_MS = 20_000;
 
@@ -38,9 +40,9 @@ async function httpGet(url: string): Promise<SiteResponse> {
   }
 }
 
-export async function fetchVia(transport: Transport, url: string): Promise<SiteResponse> {
-  if (transport === 'scrapling') {
-    const r = await scraplingFetch(url);
+export async function fetchVia(transport: Transport, url: string, waitFor?: string): Promise<SiteResponse> {
+  if (transport === 'scrapling' || transport === 'browser') {
+    const r = await (transport === 'browser' ? browserFetch(url, waitFor) : scraplingFetch(url));
     return { status: r.status, finalUrl: r.finalUrl || url, body: r.html };
   }
   return httpGet(url);

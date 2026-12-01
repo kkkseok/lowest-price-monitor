@@ -1,7 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SiteResponse } from './transport';
-import { alwayz, cjonstyle, kshop, nsmall, parseAuction, parseEnliple, parseHmall, parseLotteimall, parseSkstoa } from './parsers';
+import {
+  alwayz,
+  cjonstyle,
+  kshop,
+  nsmall,
+  parseAuction,
+  parseEnliple,
+  parseHmall,
+  parseHnsmall,
+  parseLocashop,
+  parseLotteimall,
+  parseSkstoa,
+} from './parsers';
 import { parseStructured } from './structured';
 
 const res = (body: string): SiteResponse => ({ status: 200, finalUrl: '', body });
@@ -38,6 +50,21 @@ test('옥션: 이 ItemNo의 OriginDiscountPrice만 (추천 상품·쿠폰가 제
   const body = `{"ItemNo":"B1","OriginDiscountPrice":9000}{"ItemNo":"B772408529","OriginPrice":14900,"OriginDiscountPrice":14150,"CouponAppliedPrice":13440.0}`;
   assert.equal(parseAuction(res(body), 'https://itempage3.auction.co.kr/DetailView.aspx?ItemNo=B772408529')?.price, 14150);
   assert.equal(parseAuction(res(body), 'https://itempage3.auction.co.kr/DetailView.aspx?ItemNo=B999'), null);
+});
+
+test('홈앤쇼핑: 이 goods_code의 sale_price, 없으면 판매가 hidden input', () => {
+  const url = 'https://www.hnsmall.com/display/goods.do?goods_code=18905705';
+  const withVar = `{"goods_code":"1","sale_price":9900}var flarelane_goods = {"goods_code":"18905705","goods_name":"x","sale_price":14900,"entp_code":"1"}`;
+  assert.equal(parseHnsmall(res(withVar), url)?.price, 14900);
+  const onlyInput = `<input type="hidden" name="sale_price" value="18900.0" id="sale_price">`;
+  assert.equal(parseHnsmall(res(onlyInput), url)?.price, 18900);
+  assert.equal(parseHnsmall(res('<div>NetFunnel 대기열</div>'), url), null);
+});
+
+test('띵샵: "판매가" 라벨 옆 금액만 (최대 혜택가 제외)', () => {
+  const body = `<span>최대 혜택가</span><span>12,510원</span><div><span data-v-2fcb45c3="" class="font-medium">판매가</span><span data-v-2fcb45c3="">13,900원</span></div>`;
+  assert.equal(parseLocashop(res(body))?.price, 13900);
+  assert.equal(parseLocashop(res('<span>판매가 없음</span>')), null);
 });
 
 test('API 주소: 상품 URL에서 번호를 뽑고, 형식이 다르면 실패를 드러낸다', () => {

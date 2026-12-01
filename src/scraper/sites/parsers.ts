@@ -78,6 +78,21 @@ export function parseAuction(res: SiteResponse, url: string): ScrapeResult | nul
   return result(toPrice(after(res.body, `"ItemNo":"${id}"`, /"OriginDiscountPrice"\s*:\s*(\d+)/, 600)?.[1]), null);
 }
 
+// ── 브라우저로 그린 HTML ──────────────────────────────────────────────────
+
+/** 홈앤쇼핑: 상품 정보 변수(flarelane_goods)의 이 상품 sale_price, 없으면 판매가 hidden input */
+export function parseHnsmall(res: SiteResponse, url: string): ScrapeResult | null {
+  const id = new URL(url).searchParams.get('goods_code');
+  const byGoods = id ? after(res.body, `"goods_code":"${id}"`, /"sale_price"\s*:\s*([\d.]+)/, 400)?.[1] : undefined;
+  const byInput = res.body.match(/name="sale_price"\s+value="([\d.]+)"\s+id="sale_price"/)?.[1];
+  return result(toPrice(byGoods ?? byInput), null);
+}
+
+/** 띵샵: 화면의 "판매가" 라벨 옆 금액 (최대 혜택가·첫구매 할인가 제외) */
+export function parseLocashop(res: SiteResponse): ScrapeResult | null {
+  return result(toPrice(res.body.match(/>판매가<\/span>\s*<span[^>]*>\s*([\d,]+)\s*원/)?.[1]), null);
+}
+
 // ── 내부 API (상품 페이지 URL → API URL) ─────────────────────────────────
 
 function idFrom(url: string, re: RegExp, site: string): string {
