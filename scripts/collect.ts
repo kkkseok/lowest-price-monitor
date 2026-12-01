@@ -244,7 +244,7 @@ async function main(): Promise<void> {
                 .update({ status: 'failed' })
                 .eq('id', requestId);
             }
-            await runGlobalPostProcessing(supabase, totalSuccess);
+            if (!productId) await runGlobalPostProcessing(supabase, totalSuccess);
           }
         }
       }
