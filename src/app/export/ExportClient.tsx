@@ -10,7 +10,13 @@ import {
 } from '@/hooks/useUrlState';
 import DateRangePicker from '@/components/DateRangePicker';
 import BrandFilter from '@/components/BrandFilter';
-import { exportToExcel, exportWideToExcel, sortExportRows } from '@/lib/export';
+import {
+  exportToExcel,
+  exportWideToExcel,
+  previewSheet,
+  sortExportRows,
+  type WideCell,
+} from '@/lib/export';
 import { useChannels } from '@/hooks/useChannels';
 import { visibleChannels } from '@/lib/channel-utils';
 import { chunkArray } from '@/lib/query-chunk';
@@ -40,6 +46,12 @@ const RAW_RETENTION_MONTHS = 6;
  * 넘으면 받기 전에 기간·상품을 좁히라고 안내한다
  */
 const EXPORT_MAX_ROWS = 300_000;
+/** 미리보기 줄 수와, 그 줄을 채우려고 받는 기록 수 (채널별 가격표는 채널 수만큼 기록이 한 줄로 합쳐진다) */
+const PREVIEW_LINES = 20;
+const PREVIEW_FETCH = 300;
+
+/** 미리보기용 API 첫 페이지 — 표 모양은 채널 목록이 바뀌어도 맞게 렌더 때 만든다 */
+type PreviewPage = { rows: ExportRow[]; full: boolean };
 
 type ActiveFilter = 'all' | 'active' | 'inactive';
 // daily = 채널별 가격표(일별 최저가를 날짜·상품당 1행으로 펼침, 기본) / raw = 원본 기록(수집 1번당 1행)
@@ -276,14 +288,22 @@ export default function ExportPage() {
     }),
     [startDate, endDate, mode, selectAll, selected]
   );
-  const [est, setEst] = useState<{ req: ExportRequest; count: number | null; failed: boolean } | null>(
-    null
-  );
+  const [est, setEst] = useState<{
+    req: ExportRequest;
+    count: number | null;
+    failed: boolean;
+    preview: PreviewPage | null;
+  } | null>(null);
   const estCurrent = est && est.req === estRequest ? est : null;
   const estLoading = estEnabled && !estCurrent;
   const estCount = estEnabled ? (estCurrent?.count ?? null) : null;
   // 예상 행 수 조회 실패를 "-"(값 없음)와 구분 — 실패를 빈 값처럼 보이게 하지 않는다
   const estFailed = estEnabled && !!estCurrent?.failed;
+  const previewPage = estEnabled ? (estCurrent?.preview ?? null) : null;
+  const previewFailed = estEnabled && !!estCurrent && !estCurrent.preview;
+  const preview = previewPage
+    ? previewSheet(previewPage.rows, mode, channelNames, previewPage.full, PREVIEW_LINES)
+    : null;
 
   useEffect(() => {
     if (!estEnabled) return;
@@ -292,24 +312,39 @@ export default function ExportPage() {
     let active = true;
     const controller = new AbortController();
     const handle = window.setTimeout(async () => {
-      let result: { count: number | null; failed: boolean };
-      try {
-        const res = await fetch('/api/export', {
+      const post = (req: ExportRequest) =>
+        fetch('/api/export', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(estRequest),
+          body: JSON.stringify(req),
           signal: controller.signal,
         });
-        if (res.ok) {
+      // 개수와 미리보기를 함께 묻는다. 미리보기는 내려받기의 첫 요청과 같은 조건(첫 상품 묶음·첫 페이지)
+      const countTask = (async () => {
+        try {
+          const res = await post(estRequest);
+          if (!res.ok) return { count: null, failed: true };
           const body = (await res.json()) as { rawCount: number };
-          result = { count: body.rawCount ?? 0, failed: false };
-        } else {
-          result = { count: null, failed: true };
+          return { count: body.rawCount ?? 0, failed: false };
+        } catch {
+          return { count: null, failed: true };
         }
-      } catch {
-        result = { count: null, failed: true };
-      }
-      if (active) setEst({ req: estRequest, ...result });
+      })();
+      const previewTask = (async (): Promise<PreviewPage | null> => {
+        try {
+          const ids = estRequest.product_ids
+            ? [...estRequest.product_ids].sort().slice(0, EXPORT_IDS_PER_REQUEST)
+            : undefined;
+          const res = await post({ ...estRequest, count_only: false, product_ids: ids, offset: 0, limit: PREVIEW_FETCH });
+          if (!res.ok) return null;
+          const page = (await res.json()) as ExportRow[];
+          return { rows: page, full: page.length === PREVIEW_FETCH };
+        } catch {
+          return null;
+        }
+      })();
+      const [result, previewResult] = await Promise.all([countTask, previewTask]);
+      if (active) setEst({ req: estRequest, ...result, preview: previewResult });
     }, 500);
     return () => {
       active = false;
@@ -701,6 +736,56 @@ export default function ExportPage() {
         </div>
       </div>
 
+      {/* 미리보기 — 받을 파일과 같은 열·같은 표시로 앞부분만 */}
+      <div className="bg-white rounded-lg shadow-sm border p-6 mb-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <h2 className="text-lg font-semibold text-gray-800">미리보기</h2>
+          <span className="text-xs text-gray-500">
+            받을 파일의 앞부분 최대 {PREVIEW_LINES}줄이에요. 줄 순서는 실제 파일과 다를 수 있어요.
+          </span>
+        </div>
+        {rawTooOld || noSelection ? (
+          <p className="text-sm text-gray-400">조건을 고르면 여기에 보여 줘요.</p>
+        ) : estLoading ? (
+          <p className="text-sm text-gray-400">불러오는 중…</p>
+        ) : previewFailed ? (
+          <p className="text-sm text-amber-700">미리보기를 불러오지 못했어요. 내려받기는 그대로 할 수 있어요.</p>
+        ) : !preview || preview.rows.length === 0 ? (
+          <p className="text-sm text-gray-500">이 기간에 수집한 가격이 없어요.</p>
+        ) : (
+          <div className="overflow-x-auto border border-gray-200 rounded-md">
+            <table className="min-w-full text-xs">
+              <thead className="bg-gray-50 text-gray-600">
+                <tr>
+                  {preview.header.map((h, i) => (
+                    <th key={i} scope="col" className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 text-gray-800">
+                {preview.rows.map((r, ri) => (
+                  <tr key={ri}>
+                    {r.map((c, ci) => (
+                      <td
+                        key={ci}
+                        className={`px-2 py-1 whitespace-nowrap ${
+                          typeof c === 'string' ? '' : 'text-right tabular-nums'
+                        } ${preview.header[ci] === '상품명' ? 'max-w-[20rem] truncate' : ''}`}
+                        title={preview.header[ci] === '상품명' && typeof c === 'string' ? c : undefined}
+                      >
+                        {previewCell(c)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* 다운로드 요약 바 — 설정이 페이지 위쪽에 흩어져 있어, 무엇을 받게 되는지와 버튼을
           스크롤 위치와 무관하게 한곳에서 보이게 하단에 고정한다 */}
       <div className="sticky bottom-0 z-20 -mx-3 sm:-mx-4 mt-6 border-t border-gray-200 bg-white/95 backdrop-blur px-3 sm:px-4 py-3 shadow-[0_-2px_8px_rgba(0,0,0,0.04)]">
@@ -759,6 +844,13 @@ export default function ExportPage() {
       </div>
     </div>
   );
+}
+
+/** 엑셀 칸 표시 형식과 같은 글자 — 숫자는 천 단위 쉼표, 품절이면 뒤에 '품절' */
+function previewCell(c: string | number | WideCell): string {
+  if (typeof c === 'string') return c;
+  if (typeof c === 'number') return c.toLocaleString('ko-KR');
+  return `${c.price.toLocaleString('ko-KR')}${c.soldOut ? ' 품절' : ''}`;
 }
 
 function SummaryItem({ label, value }: { label: string; value: string }) {
