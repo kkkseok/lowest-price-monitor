@@ -19,20 +19,28 @@ export function sortExportRows(rows: ExportRow[]): ExportRow[] {
 
 // xlsx 라이브러리(약 600KB)는 사용 시점에만 로드한다.
 // 모듈 정적 import 시 모든 페이지 초기 번들에 포함돼 라우팅 체감 속도가 느려진다.
+/** 원본 기록 표 — 파일과 화면 미리보기가 같은 열을 쓰도록 한곳에서 만든다 */
+export function rawSheet(data: ExportRow[]): { header: string[]; rows: (string | number)[][] } {
+  const header = ['날짜', '브랜드', '상품명', '사방넷코드', '채널', '가격', '판매 상태', '판매처'];
+  const rows = data.map((row) => [
+    row.date,
+    row.brandName || '',
+    row.productName,
+    row.sabangnetCode || '',
+    row.channel,
+    row.price,
+    row.stockStatus === 'sold_out' ? '품절' : row.stockStatus === 'in_stock' ? '판매중' : '',
+    row.storeName || '',
+  ]);
+  return { header, rows };
+}
+
+// xlsx 라이브러리(약 600KB)는 사용 시점에만 로드한다.
+// 모듈 정적 import 시 모든 페이지 초기 번들에 포함돼 라우팅 체감 속도가 느려진다.
 export async function exportToExcel(data: ExportRow[], filename: string): Promise<void> {
   const XLSX = await import('xlsx');
-  const wsData = data.map((row) => ({
-    날짜: row.date,
-    브랜드: row.brandName || '',
-    상품명: row.productName,
-    사방넷코드: row.sabangnetCode || '',
-    채널: row.channel,
-    가격: row.price,
-    '판매 상태': row.stockStatus === 'sold_out' ? '품절' : row.stockStatus === 'in_stock' ? '판매중' : '',
-    판매처: row.storeName || '',
-  }));
-
-  const ws = XLSX.utils.json_to_sheet(wsData);
+  const { header, rows } = rawSheet(data);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
   ws['!cols'] = [
     { wpx: 85 },  // 날짜
     { wpx: 110 }, // 브랜드
@@ -46,6 +54,31 @@ export async function exportToExcel(data: ExportRow[], filename: string): Promis
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '수집 기록');
   XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
+}
+
+/**
+ * 내려받을 파일의 앞부분 미리보기 — API 첫 페이지 한 장으로 만든다.
+ * 페이지가 꽉 찼으면(뒤에 더 있음) 마지막 날짜·상품 묶음은 채널이 잘렸을 수 있어 뺀다
+ * (API가 날짜 → 상품 id 순으로 주므로 잘릴 수 있는 건 마지막 묶음뿐).
+ */
+export function previewSheet(
+  page: ExportRow[],
+  mode: 'raw' | 'daily',
+  channelNames: string[],
+  pageFull: boolean,
+  maxLines: number
+): { header: string[]; rows: (string | number | WideCell)[][] } {
+  if (mode === 'raw') {
+    const { header, rows } = rawSheet(sortExportRows([...page]));
+    return { header, rows: rows.slice(0, maxLines) };
+  }
+  let data = page;
+  const last = page.at(-1);
+  if (pageFull && last) {
+    data = page.filter((r) => r.date !== last.date || r.productId !== last.productId);
+  }
+  const { header, rows } = pivotByChannel(sortExportRows([...data]), channelNames);
+  return { header, rows: rows.slice(0, maxLines) };
 }
 
 /**

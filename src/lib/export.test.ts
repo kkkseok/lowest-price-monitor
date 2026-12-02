@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ExportRow } from '@/types/database';
-import { pivotByChannel } from './export';
+import { pivotByChannel, previewSheet } from './export';
 
 const row = (
   date: string,
@@ -58,4 +58,17 @@ test('목록에 없는 채널 이름도 버리지 않고 뒤에 붙인다', () =
   const { header, rows } = pivotByChannel([row('2026-12-01', 'a', '다나와', 9000)], ['쿠팡']);
   assert.deepEqual(header.slice(4), ['쿠팡', '다나와']);
   assert.deepEqual(rows[0].slice(4), ['', on(9000)]);
+});
+
+test('미리보기: 페이지가 꽉 찼으면 잘렸을 수 있는 마지막 날짜·상품 묶음은 뺀다', () => {
+  const page = [row('2026-12-01', 'a', '쿠팡', 1), row('2026-12-01', 'b', '쿠팡', 2)];
+  assert.equal(previewSheet(page, 'daily', ['쿠팡'], true, 20).rows.length, 1);
+  assert.equal(previewSheet(page, 'daily', ['쿠팡'], false, 20).rows.length, 2);
+});
+
+test('미리보기: 원본 기록은 파일과 같은 열, 줄 수 상한', () => {
+  const page = [row('2026-12-01', 'a', '쿠팡', 1, 'sold_out'), row('2026-12-01', 'b', '쿠팡', 2)];
+  const { header, rows } = previewSheet(page, 'raw', ['쿠팡'], false, 1);
+  assert.deepEqual(header, ['날짜', '브랜드', '상품명', '사방넷코드', '채널', '가격', '판매 상태', '판매처']);
+  assert.deepEqual(rows, [['2026-12-01', '레킷', '상품a', 'SBa', '쿠팡', 1, '품절', '']]);
 });
