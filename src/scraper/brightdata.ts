@@ -224,3 +224,69 @@ export async function callWebUnlocker(opts: {
 
   return { ok, status, text, bytes, durationMs: Date.now() - start, error };
 }
+
+/** Bright Data의 쿠팡 전용 Scraper API(데이터셋형) — Web Unlocker와 같은 토큰을 쓴다 */
+const COUPANG_DATASET_ID = 'gd_mcsxmfqptpufr191p';
+const DATASETS_API = 'https://api.brightdata.com/datasets/v3';
+const SCRAPER_API_POLL_MS = 5_000;
+const SCRAPER_API_CALL_TIMEOUT_MS = 30_000;
+
+/**
+ * 쿠팡 상품 URL 하나를 Scraper API로 수집해 결과 행(JSON)을 돌려준다.
+ * 수집 요청 → 진행 조회 → 결과 내려받기의 비동기 흐름이다 (실측 한 건에 140~165초, 2026-12-03).
+ * 요청 자체가 실패하면 throw. 상품을 못 받은 경우는 행의 error 필드로 온다 — 해석은 호출자 몫.
+ * shortcut: 상품마다 수집 요청 1건, 쿠팡 상품이 수백 개로 늘면 한 요청에 URL을 묶어 보낼 것
+ */
+export async function callCoupangScraperApi(
+  url: string,
+  timeoutMs = 300_000
+): Promise<Record<string, unknown>> {
+  const token = process.env.BRIGHTDATA_API_TOKEN;
+  if (!token) throw new Error('BRIGHTDATA_API_TOKEN 환경 변수가 설정되지 않았습니다');
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const call = (path: string, init?: RequestInit) =>
+    fetch(`${DATASETS_API}/${path}`, { headers, signal: AbortSignal.timeout(SCRAPER_API_CALL_TIMEOUT_MS), ...init });
+
+  const start = Date.now();
+  let ok = false;
+  try {
+    const trigger = await call(`trigger?dataset_id=${COUPANG_DATASET_ID}&include_errors=true`, {
+      method: 'POST',
+      body: JSON.stringify([{ url }]),
+    });
+    const triggerText = await trigger.text();
+    let snapshotId: unknown;
+    try {
+      snapshotId = JSON.parse(triggerText).snapshot_id;
+    } catch {
+      snapshotId = undefined;
+    }
+    if (typeof snapshotId !== 'string') {
+      throw new Error(`수집 요청 거절 (HTTP ${trigger.status}: ${triggerText.replace(/\s+/g, ' ').slice(0, 120)})`);
+    }
+
+    for (;;) {
+      if (Date.now() - start > timeoutMs) throw new Error(`${Math.round(timeoutMs / 1000)}초 안에 끝나지 않음`);
+      await new Promise((r) => setTimeout(r, SCRAPER_API_POLL_MS));
+      const progress = (await (await call(`progress/${snapshotId}`)).json()) as { status?: string };
+      if (progress.status === 'failed') throw new Error('수집 작업 실패');
+      if (progress.status === 'ready') break;
+    }
+
+    const snapshot = await call(`snapshot/${snapshotId}?format=json`);
+    const rows = (await snapshot.json()) as Array<Record<string, unknown>>;
+    const row = Array.isArray(rows) ? rows[0] : undefined;
+    if (!row) throw new Error(`결과 0건 (HTTP ${snapshot.status})`);
+    ok = !row.error;
+    return row;
+  } finally {
+    // Web Unlocker와 같은 단가라 사용량·예산 집계에 한 건으로 같이 센다
+    recordUsage({
+      channel: 'coupang',
+      status_code: null,
+      success: ok,
+      response_bytes: null,
+      duration_ms: Date.now() - start,
+    });
+  }
+}
