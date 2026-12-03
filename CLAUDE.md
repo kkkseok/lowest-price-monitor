@@ -76,6 +76,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **scrape_errors**: 채널별 수집 실패 로그. `/errors` 화면이 상품×채널로 묶어 연속 실패 수를 보여 준다. 판매처 접속이 막혀 요청하지 않은 것은 `skipped=true`(024)로 남겨 대시보드엔 "건너뜀"으로 보이되 연속 실패 백오프·에러 화면에서는 뺀다. 원문은 기술 메시지라 화면 문구는 `lib/failure-cause`(사유 분류·사용자 문구)로만 보여 준다
 - **brightdata_usage**: Web Unlocker 호출 카운트 — 로컬 카운트 + 공식 통계 동기화
 - **ChannelPrice vs PriceLog**: `ChannelPrice`는 대시보드 표시용 계산 결과 (전일 대비 change 포함), `PriceLog`는 DB row. 혼동 금지
+- **쿠팡 Scraper API**: Bright Data의 쿠팡 전용 데이터셋 API(`callCoupangScraperApi`, 비동기 — 한 건에 1~3분). 쿠팡은 이것을 먼저 쓰고 실패하면 Web Unlocker로 받는다. 가격은 `wow_member_price`(와우할인가)
 - **Web Unlocker**: Bright Data의 차단 우회 HTTP 프록시. `collector='brightdata'` 채널(쿠팡)만 경유한다. `crawler` 채널은 자체 수집이며 국내 IP가 필요해 로컬에서 `COLLECT_COLLECTOR=crawler`로 실행
 
 ## 코딩 규칙
@@ -132,3 +133,4 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `2026-12-01`: `npm test`(node:test + tsx) 도입 — deriveStatus·query-chunk 페이지 헬퍼 테스트
 - `2026-12-01`: 관리자 아이디·비밀번호 로그인(`proxy.ts` + `lib/auth`) 추가
 - `2026-12-01`: 화면 개편 반영 — 상품 관리 오른쪽 패널, 가격 상세(돌아가기 `back`·현재가 표 중심), 수집 실패 표, 실무자/개발자 계정, 이력 채널별 가격표. collector 작업 트리 갱신 규칙 추가
+- `2026-12-03`: 쿠팡 수집을 Bright Data 쿠팡 Scraper API 우선 + Web Unlocker 예비로 전환 (Web Unlocker 쿠팡 성공률 28%, Bright Data 보류)

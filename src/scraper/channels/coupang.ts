@@ -1,4 +1,4 @@
-import { callWebUnlocker } from '../brightdata';
+import { callCoupangScraperApi, callWebUnlocker } from '../brightdata';
 import type { ScrapeResult } from '../types';
 
 export type { ScrapeResult };
@@ -7,7 +7,55 @@ export type { ScrapeResult };
 type PriceOnly = Omit<ScrapeResult, 'stockStatus'>;
 
 /**
- * 쿠팡 상품 페이지에서 최저가를 수집한다.
+ * 쿠팡 가격 수집 — Bright Data 쿠팡 Scraper API를 먼저 쓰고, 실패하면 Web Unlocker로 한 번 더 받는다.
+ *
+ * Web Unlocker의 쿠팡 성공률이 28%까지 떨어졌고 Bright Data가 일정 없이 보류했다(2026-12-03 지원 답변).
+ * 같은 날 Scraper API는 9건 중 8건을 받았고 와우할인가·품절을 필드로 준다.
+ * Web Unlocker는 실패가 과금되지 않아 예비 경로로 남긴다.
+ */
+export async function scrapeCoupang(
+  url: string,
+  opts?: { maxAttempts?: number }
+): Promise<ScrapeResult | null> {
+  let apiFailure: string;
+  try {
+    return parseScraperApiRow(await callCoupangScraperApi(url), url);
+  } catch (e) {
+    apiFailure = e instanceof Error ? e.message : String(e);
+    console.warn(`[coupang] Scraper API 실패 — Web Unlocker로 재시도: ${apiFailure}`);
+  }
+  try {
+    return await scrapeViaUnlocker(url, opts);
+  } catch (e) {
+    // 두 경로가 다 실패하면 둘의 이유를 함께 남긴다 (품절 등 Web Unlocker 쪽 사유가 앞에 와 분류는 그대로)
+    throw new Error(`${e instanceof Error ? e.message : String(e)} / Scraper API: ${apiFailure}`);
+  }
+}
+
+/** "₩8,960" → 8960. 숫자가 없으면 null */
+function won(v: unknown): number | null {
+  const n = Number(String(v ?? '').replace(/[^0-9.]/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+/**
+ * Scraper API 결과 행 → 수집 결과. 가격은 와우할인가(wow_member_price) — 와우 할인이 없는 상품은 판매가와 같은 값이 온다.
+ * 요청한 옵션(itemId)과 다른 옵션이 오면 버린다 — 다른 옵션 가격을 조용히 기록하지 않게.
+ */
+export function parseScraperApiRow(row: Record<string, unknown>, url: string): ScrapeResult {
+  if (row.error) throw new Error(String(row.error));
+  const itemId = new URL(url).searchParams.get('itemId');
+  if (itemId && row.variant_id != null && String(row.variant_id) !== itemId) {
+    throw new Error(`다른 옵션이 옴 (요청 ${itemId}, 응답 ${row.variant_id})`);
+  }
+  const price = won(row.wow_member_price) ?? won(row.final_price);
+  if (price === null) throw new Error('가격 필드 없음');
+  const stockStatus = row.is_in_stock === false ? 'sold_out' : row.is_in_stock === true ? 'in_stock' : null;
+  return { price, storeName: null, stockStatus };
+}
+
+/**
+ * 쿠팡 상품 페이지에서 최저가를 수집한다 (예비 경로).
  * Bright Data Web Unlocker 경유 → HTML → Schema.org Product JSON-LD → offers.price.
  *
  * 이전에는 쿠팡 파트너스 API를 썼으나, 파트너스 API 가격이 웹사이트 실제 판매가와
@@ -35,7 +83,7 @@ const RETRY_BACKOFF_BASE_MS = 1_000;
 const RETRY_BACKOFF_MAX_MS = 4_000;
 const MIN_HTML_BYTES = 5_000;
 
-export async function scrapeCoupang(
+async function scrapeViaUnlocker(
   url: string,
   opts?: { maxAttempts?: number }
 ): Promise<ScrapeResult | null> {
