@@ -38,11 +38,17 @@ function priceFromHtml(html: string): Outcome {
   return { ok: false, note: `${blocked ? '차단 페이지' : '가격 없음'} (${html.length}B)` };
 }
 
-async function htmlProvider(req: () => Promise<Response>): Promise<Outcome> {
+/** 서비스가 응답에 실어 주는 이번 요청의 크레딧 소모 — 비용 비교용 */
+function withCost(out: Outcome, cost: unknown): Outcome {
+  return cost === null || cost === undefined ? out : { ...out, note: `${out.note} | 크레딧 ${cost}` };
+}
+
+async function htmlProvider(req: () => Promise<Response>, costHeader: string): Promise<Outcome> {
   const res = await req();
   const body = await res.text();
-  if (!res.ok) return { ok: false, note: `HTTP ${res.status} ${body.replace(/\s+/g, ' ').slice(0, 100)}` };
-  return priceFromHtml(body);
+  const cost = res.headers.get(costHeader);
+  if (!res.ok) return withCost({ ok: false, note: `HTTP ${res.status} ${body.replace(/\s+/g, ' ').slice(0, 100)}` }, cost);
+  return withCost(priceFromHtml(body), cost);
 }
 
 const signal = () => AbortSignal.timeout(TIMEOUT_MS);
@@ -112,7 +118,8 @@ const PROVIDERS: Record<string, { ready: boolean; run: (url: string) => Promise<
       htmlProvider(() =>
         fetch(`https://api.scrape.do/?${q({ token: env.SCRAPEDO_TOKEN!, url, geoCode: 'kr', super: 'true', render: 'true' })}`, {
           signal: signal(),
-        })
+        }),
+        'scrape.do-request-cost'
       ),
   },
   scrapfly: {
@@ -123,8 +130,9 @@ const PROVIDERS: Record<string, { ready: boolean; run: (url: string) => Promise<
         { signal: signal() }
       );
       const text = await res.text();
-      if (!res.ok) return { ok: false, note: `HTTP ${res.status} ${text.slice(0, 100)}` };
-      return priceFromHtml((JSON.parse(text) as { result?: { content?: string } }).result?.content ?? '');
+      const cost = res.headers.get('x-scrapfly-api-cost');
+      if (!res.ok) return withCost({ ok: false, note: `HTTP ${res.status} ${text.slice(0, 100)}` }, cost);
+      return withCost(priceFromHtml((JSON.parse(text) as { result?: { content?: string } }).result?.content ?? ''), cost);
     },
   },
   firecrawl: {
@@ -138,7 +146,8 @@ const PROVIDERS: Record<string, { ready: boolean; run: (url: string) => Promise<
       });
       const text = await res.text();
       if (!res.ok) return { ok: false, note: `HTTP ${res.status} ${text.slice(0, 100)}` };
-      return priceFromHtml((JSON.parse(text) as { data?: { rawHtml?: string } }).data?.rawHtml ?? '');
+      const data = (JSON.parse(text) as { data?: { rawHtml?: string; metadata?: { creditsUsed?: number } } }).data;
+      return withCost(priceFromHtml(data?.rawHtml ?? ''), data?.metadata?.creditsUsed);
     },
   },
   scrapingbee: {
@@ -148,7 +157,8 @@ const PROVIDERS: Record<string, { ready: boolean; run: (url: string) => Promise<
         fetch(
           `https://app.scrapingbee.com/api/v1/?${q({ api_key: env.SCRAPINGBEE_API_KEY!, url, render_js: 'true', stealth_proxy: 'true', country_code: 'kr' })}`,
           { signal: signal() }
-        )
+        ),
+        'spb-cost'
       ),
   },
 };
