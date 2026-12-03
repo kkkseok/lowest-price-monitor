@@ -29,3 +29,9 @@ test('건너뜀은 "막혀"가 들어 있어도 접속 막힘이 아니라 건�
 test('메시지가 없으면 수집 실패', () => {
   assert.equal(shortFailureLabel(undefined), '수집 실패');
 });
+
+test('쿠팡이 페이지를 못 받은 실패는 가격 못 읽음이 아니라 응답 없음, 차단 페이지가 섞이면 접속 막힘', () => {
+  assert.equal(classifyFailure('페이지를 받지 못함 (Bright Data 3회: HTTP 500, 본문 0B, HTTP 500)'), 'timeout');
+  assert.equal(classifyFailure('페이지를 받지 못함 (Bright Data 2회: 응답 없음, 차단 페이지)'), 'blocked');
+  assert.equal(classifyFailure('가격 추출 실패'), 'parse');
+});
