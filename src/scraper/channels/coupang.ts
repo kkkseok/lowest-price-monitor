@@ -43,6 +43,8 @@ export async function scrapeCoupang(
   let html = '';
   const startedAt = Date.now();
   let attempt = 0; // 실제 callWebUnlocker 호출 횟수
+  // 시도마다 무엇을 받았는지 — HTML을 못 받은 실패를 '가격 추출 실패'(페이지 변경)와 구분해 남긴다
+  const outcomes: string[] = [];
 
   while (attempt < maxAttempts) {
     // 남은 예산이 한 번의 의미 있는 시도에도 못 미치면 중단.
@@ -66,19 +68,23 @@ export async function scrapeCoupang(
     attempt++;
 
     const res = await callWebUnlocker({ channel: 'coupang', url, timeoutMs });
+    const detail = res.error ? ` [${res.error}]` : '';
     if (!res.ok) {
-      console.warn(`[coupang] Web Unlocker ${res.status} (attempt ${attempt})`);
+      console.warn(`[coupang] Web Unlocker ${res.status} (attempt ${attempt})${detail}`);
+      outcomes.push((res.status ? `HTTP ${res.status}` : '응답 없음') + detail);
       continue;
     }
     const body = res.text ?? '';
     if (body.includes('차단된 접근입니다')) {
       console.warn(`[coupang] 차단 페이지 (attempt ${attempt})`);
+      outcomes.push('차단 페이지');
       continue;
     }
     if (body.length < MIN_HTML_BYTES) {
       console.warn(
-        `[coupang] 빈/짧은 응답 ${body.length}B (attempt ${attempt})`
+        `[coupang] 빈/짧은 응답 ${body.length}B (attempt ${attempt})${detail}`
       );
+      outcomes.push(`본문 ${body.length}B${detail}`);
       continue;
     }
     html = body;
@@ -87,7 +93,7 @@ export async function scrapeCoupang(
 
   if (!html) {
     console.warn(`[coupang] ${attempt}회 시도 모두 유효 HTML 확보 실패`);
-    return null;
+    throw new Error(`페이지를 받지 못함 (Bright Data ${attempt}회: ${outcomes.join(', ') || '시도 전 예산 소진'})`);
   }
 
   const soldOut = isSoldOut(html);

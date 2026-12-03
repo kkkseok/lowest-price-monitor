@@ -7,6 +7,25 @@ export interface UnlockerResult {
   text: string | null;
   bytes: number;
   durationMs: number;
+  /** Bright Data가 밝힌 실패 이유(x-brd-error* 헤더) + 실패 응답의 짧은 본문. 없으면 undefined */
+  error?: string;
+}
+
+/**
+ * 실패 원인 단서 — 헤더가 없으면 대상 사이트가 돌려준 상태를 그대로 전달한 것(Bright Data 문서).
+ * 본문은 실패이거나 짧을 때만, 한 줄로 줄여 붙인다.
+ */
+export function unlockerErrorDetail(
+  headers: { get(name: string): string | null },
+  status: number,
+  text: string | null
+): string | undefined {
+  const parts = ['x-brd-error-code', 'x-brd-err-code', 'x-brd-error']
+    .map((h) => headers.get(h))
+    .filter((v): v is string => !!v);
+  const body = text?.replace(/\s+/g, ' ').trim();
+  if (body && (status >= 400 || body.length < 200)) parts.push(`본문: ${body.slice(0, 120)}`);
+  return parts.length ? parts.join(' / ') : undefined;
 }
 
 interface UsageRow {
@@ -146,6 +165,7 @@ export async function callWebUnlocker(opts: {
   let text: string | null = null;
   let bytes = 0;
   let ok = false;
+  let error: string | undefined;
 
   // 한 호출이 무한 hang 시 전체 수집이 묶이는 것을 방지.
   // 쿠팡은 봇 우회 부담으로 30~50초 걸리는 경우가 흔해 기본 60초로 둔다.
@@ -176,6 +196,7 @@ export async function callWebUnlocker(opts: {
     }
     bytes = text ? new TextEncoder().encode(text).length : 0;
     ok = res.ok;
+    error = unlockerErrorDetail(res.headers, status, text);
   } catch (err) {
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
       console.warn(`[brightdata] ${opts.channel} 요청 ${REQUEST_TIMEOUT_MS}ms 초과로 중단`);
@@ -201,5 +222,5 @@ export async function callWebUnlocker(opts: {
     }
   }
 
-  return { ok, status, text, bytes, durationMs: Date.now() - start };
+  return { ok, status, text, bytes, durationMs: Date.now() - start, error };
 }

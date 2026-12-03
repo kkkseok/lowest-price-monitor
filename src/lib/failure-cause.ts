@@ -22,7 +22,7 @@ export const FAILURE_CAUSE_HINTS: Record<FailureCause, string> = {
   soldout: '채널에서 품절로 표시했어요',
   notfound: '판매가 끝났거나 URL이 바뀌었어요',
   blocked: '채널이 자동 수집을 막았어요',
-  timeout: '채널이 제때 응답하지 않았어요',
+  timeout: '페이지를 받아 오지 못했어요. 다음 수집에서 다시 시도해요',
   parse: '페이지에서 가격을 찾지 못했어요 (페이지가 바뀌었을 수 있어요)',
   skipped: '같은 채널 접속이 막혀 이번에는 건너뛰었어요',
   other: '수집 중 오류가 났어요',
@@ -37,7 +37,7 @@ export function classifyFailure(message: string): FailureCause {
   if (/\b404\b|페이지 없음|카탈로그 없음/.test(message)) return 'notfound';
   if (/품절|판매\s*종료/.test(message)) return 'soldout';
   if (/차단|blocked|\b40[35]\b|\b41[8]\b|\b429\b|제한|빈 응답|봇/i.test(message)) return 'blocked';
-  if (/timeout|시간 초과|abort/i.test(message)) return 'timeout';
+  if (/timeout|시간 초과|abort|페이지를 받지 못함/i.test(message)) return 'timeout';
   if (/가격 추출 실패|파싱|parse|파서|구조화 데이터|JSON이 아닌|상품 번호를 찾지/i.test(message)) return 'parse';
   return 'other';
 }
