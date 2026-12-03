@@ -59,14 +59,6 @@ function scraperFor(channel: Channel): Scraper {
   return CHANNEL_SCRAPERS[channel] ?? ((url) => scrapeSite(url));
 }
 
-/**
- * 쿠팡 재시도 상한을 등급별로 차등한다 — 안정(WARM/COLD) 상품은 특가 감시 우선순위가 낮아
- * 재시도를 아껴 과금을 줄인다. HOT·등급 미상은 기본(3)으로 신선도 우선.
- */
-function coupangAttempts(tier: Tier | undefined): number {
-  return tier === 'warm' || tier === 'cold' ? 2 : 3;
-}
-
 /** baseline(dominantPrice) 대비 ±50% 이상 벗어나면 1차 의심 */
 const SUSPICIOUS_THRESHOLD = 0.5;
 /**
@@ -649,8 +641,6 @@ export async function collectAll(
     // 이 상품 분만 누적 — 3채널이 끝나면 즉시 DB에 기록한다.
     const productPriceRows: PriceRow[] = [];
     const productErrorRows: ErrorRow[] = [];
-    // 채널별 등급 — 쿠팡 재시도 상한 차등에 재활용 (저빈도 필터 중 계산한 값을 버리지 않고 보관)
-    const channelTier = new Map<Channel, Tier>();
     // URL이 존재하는 채널만 수집 task를 만든다. URL 없는 채널은 Bright Data 호출 대상이 아니다.
     let activeChannels = channels.filter((channel) => !!getChannelUrl(product, channel));
     // 크론 전역 수집에서만: 오래 무변동인 (상품×채널)을 저빈도 주기로 낮춰 Bright Data 호출 자체를 아낀다.
@@ -664,7 +654,6 @@ export async function collectAll(
           now,
           tierIntervalScale
         );
-        channelTier.set(channel, decision.tier);
         if (!decision.skip) return true;
         tierSkipCounts[decision.tier]++;
         console.log(
@@ -708,11 +697,7 @@ export async function collectAll(
         console.log(`[${channel}] ${product.name} 수집 중...`);
         const scraper = scraperFor(channel);
         const collectorHint = { collector: collectorOf.get(channel) };
-        const hints =
-          channel === 'coupang'
-            ? { ...collectorHint, maxAttempts: coupangAttempts(channelTier.get('coupang')) }
-            : collectorHint;
-        const firstScrape = await scraper(url, product.name, hints);
+        const firstScrape = await scraper(url, product.name, collectorHint);
 
         if (firstScrape) {
           const baseline = baselineMap.get(`${product.id}:${channel}`);

@@ -23,10 +23,10 @@ type PriceOnly = Omit<ScrapeResult, 'stockStatus'>;
  * 동시에 도는 다른 쿠팡 호출과 재시도 박자가 겹쳐 zone 큐에 몰리지 않도록 지터 백오프를 둔다.
  */
 /**
- * 기본 재시도 상한. 빈 응답 35%를 독립사건으로 보면 3회로 성공률 ~96%를 유지하면서
- * (5회는 ~99.5%) 장애 시 낭비 호출을 40% 줄인다. 상품 등급별로 collectAll이 opts로 조정한다.
+ * 재시도 상한. Bright Data의 쿠팡 성공률이 28%까지 떨어진 적이 있고(2026-12-03 실측),
+ * 우회 실패 응답은 과금되지 않아(billed=false) 시도를 늘려도 비용은 그대로다 — 시간만 TOTAL_FETCH_BUDGET_MS로 묶는다.
  */
-const DEFAULT_MAX_FETCH_ATTEMPTS = 3;
+const DEFAULT_MAX_FETCH_ATTEMPTS = 5;
 /** 한 상품의 쿠팡 수집에 쓸 수 있는 총 시간(재시도 포함). 초과 시 더는 시도하지 않는다. */
 const TOTAL_FETCH_BUDGET_MS = 150_000;
 /** 한 번의 Web Unlocker 호출 상한 (정상 응답이 ~53초까지도 걸려 60초 유지). */
