@@ -12,7 +12,8 @@ import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import { useChannels } from '@/hooks/useChannels';
 import { channelName, visibleChannels } from '@/lib/channel-utils';
 import { formatKstDateTime } from '@/lib/date-utils';
-import { useUrlState, enumCodec } from '@/hooks/useUrlState';
+import { useUrlState, enumCodec, stringCodec } from '@/hooks/useUrlState';
+import SearchInput from '@/components/SearchInput';
 import {
   FAILURE_CAUSE_LABELS as CAUSE_LABELS,
   classifyFailure as classifyCause,
@@ -93,6 +94,7 @@ export default function ErrorsPage() {
   const [channelFilter, setChannelFilter] = useUrlState<Channel | 'all'>('channel', 'all', CHANNEL_FILTER_CODEC);
   const [causeFilter, setCauseFilter] = useUrlState<ErrorCause | 'all'>('cause', 'all', CAUSE_FILTER_CODEC);
   const [showResolved, setShowResolved] = useUrlState('resolved', false, RESOLVED_CODEC);
+  const [q, setQ] = useUrlState('q', '', stringCodec);
   // 렌더마다 Date.now()를 부르면 순수성 규칙 위반 — 화면을 연 시점 기준이면 충분하다
   const [openedAt] = useState(() => Date.now());
   const noRecentAttempt =
@@ -105,8 +107,12 @@ export default function ErrorsPage() {
   const summary = summarizeByChannel(failing);
   const pool = showResolved ? rows : failing;
   const channelRows = pool.filter((r) => channelFilter === 'all' || r.channel === channelFilter);
+  // 같은 채널에서 여러 상품이 실패할 때 고칠 상품을 바로 찾게 — 상품명·브랜드, 띄어 쓴 말은 모두 포함해야 맞음
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = channelRows.filter(
-    (r) => causeFilter === 'all' || classifyCause(r.last_failure_message) === causeFilter
+    (r) =>
+      (causeFilter === 'all' || classifyCause(r.last_failure_message) === causeFilter) &&
+      terms.every((t) => `${r.brand_name ?? ''} ${r.product_name}`.toLowerCase().includes(t))
   );
   const causeCounts = channelRows.reduce<Partial<Record<ErrorCause, number>>>((acc, r) => {
     const c = classifyCause(r.last_failure_message);
@@ -181,6 +187,7 @@ export default function ErrorsPage() {
 
       {!loading && !fetchError && (rows.length > 0 || causeFilter !== 'all') && (
         <div className="mb-2 flex flex-wrap items-center gap-3 text-xs">
+          <SearchInput value={q} onChange={setQ} placeholder="상품명·브랜드 검색…" />
           <select
             value={causeFilter}
             onChange={(e) => setCauseFilter(e.target.value as ErrorCause | 'all')}
@@ -224,6 +231,13 @@ export default function ErrorsPage() {
               실패가 없는 게 아니라 수집이 아예 돌지 않았어요.
               {health?.last_attempt_at && ` 마지막 시도: ${formatKstDateTime(health.last_attempt_at)}.`}
             </p>
+          </div>
+        ) : terms.length > 0 && channelRows.length > 0 ? (
+          <div className="text-center py-12 text-gray-500">
+            ‘{q.trim()}’에 맞는 실패 기록이 없어요.
+            <button type="button" onClick={() => setQ('')} className="ml-2 text-blue-600 hover:underline">
+              검색어 지우기
+            </button>
           </div>
         ) : causeFilter !== 'all' && channelRows.length > 0 ? (
           <div className="text-center py-12 text-gray-500">
