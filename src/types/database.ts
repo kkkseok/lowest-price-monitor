@@ -213,6 +213,8 @@ export type ChannelUrlsInput = Record<Channel, string | null>;
 export interface CreateProductInput {
   name: string;
   sabangnet_code?: string | null;
+  /** JKM 품절 목록의 자재코드 */
+  material_code?: string | null;
   brand_name?: string | null;
   brand_id?: string | null;
   channel_urls?: ChannelUrlsInput;
@@ -222,6 +224,7 @@ export interface CreateProductInput {
 export interface UpdateProductInput {
   name?: string;
   sabangnet_code?: string | null;
+  material_code?: string | null;
   brand_name?: string | null;
   brand_id?: string | null;
   channel_urls?: ChannelUrlsInput;
