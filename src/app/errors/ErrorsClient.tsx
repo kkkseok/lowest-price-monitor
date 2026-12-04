@@ -263,6 +263,7 @@ export default function ErrorsPage() {
               {filtered.map((r) => {
                 const resolved = r.consecutive_failures === 0;
                 const cause = classifyCause(r.last_failure_message);
+                const editHref = `/products/manage?id=${r.product_id}&panel=${r.product_id}&focus=${encodeURIComponent(r.channel)}&back=${encodeURIComponent(here)}`;
                 return (
                   <tr
                     key={`${r.product_id}:${r.channel}`}
@@ -277,6 +278,10 @@ export default function ErrorsPage() {
                       >
                         {r.brand_name && <span className="mr-1 text-purple-700">{r.brand_name}</span>}
                         {r.product_name}
+                      </Link>
+                      {/* 휴대폰은 작업 열이 표 오른쪽 끝이라 밀어야 보인다 — 상품명 아래에도 둔다 */}
+                      <Link href={editHref} className="sm:hidden text-xs text-blue-600 hover:underline">
+                        URL 수정
                       </Link>
                     </td>
                     <td className="px-3 py-1.5 whitespace-nowrap">{channelName(channels, r.channel)}</td>
@@ -308,10 +313,7 @@ export default function ErrorsPage() {
                       {r.last_success_at ? <time dateTime={r.last_success_at}>{formatRelative(r.last_success_at)}</time> : '없음'}
                     </td>
                     <td className="px-3 py-1.5 whitespace-nowrap text-right">
-                      <Link
-                        href={`/products/manage?id=${r.product_id}&panel=${r.product_id}&focus=${encodeURIComponent(r.channel)}&back=${encodeURIComponent(here)}`}
-                        className="text-blue-600 hover:underline"
-                      >
+                      <Link href={editHref} className="text-blue-600 hover:underline">
                         URL 수정
                       </Link>
                       <span className="mx-1.5 text-gray-300" aria-hidden="true">
