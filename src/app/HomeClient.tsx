@@ -48,7 +48,8 @@ const PAGE_CODEC = {
   format: (v: number) => (v <= 1 ? null : String(v)),
 };
 
-const PAGE_SIZE = 50;
+const PAGE_SIZES = ['50', '100'] as const;
+const SIZE_CODEC = enumCodec<(typeof PAGE_SIZES)[number]>(PAGE_SIZES, '50');
 
 /** 상대 시간 포맷 — 'N분 전' / 'N시간 전' / 'N일 전' + 절대 시간 보조 */
 function formatRelative(iso: string | null): { relative: string; absolute: string } | null {
@@ -85,6 +86,8 @@ export default function Home() {
     stringSetCodec
   );
   const [page, setPage] = useUrlState('page', 1, PAGE_CODEC);
+  const [sizeRaw, setSizeRaw] = useUrlState('size', '50', SIZE_CODEC);
+  const pageSize = Number(sizeRaw);
   // 표시 방식은 URL에 두어 같은 보기를 링크로 공유할 수 있게
   const [compareMode, setCompareMode] = useUrlState<CompareMode>('cmp', 'diff', COMPARE_CODEC);
   const [tol, setTol] = useUrlState('tol', '10', TOL_CODEC);
@@ -134,7 +137,7 @@ export default function Home() {
     refetch,
   } = useDashboard({
     page,
-    pageSize: PAGE_SIZE,
+    pageSize,
     q: search,
     brandIds: brandIdsArr,
     filter,
@@ -155,7 +158,7 @@ export default function Home() {
     );
   }, [items]);
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const listTopRef = useRef<HTMLDivElement>(null);
   const baseName = channels.find((c) => c.code === baseline)?.name ?? '기준';
 
@@ -349,7 +352,7 @@ export default function Home() {
           />
 
           <div className="mb-4 flex flex-wrap items-center gap-3 justify-between">
-            <div className="flex flex-wrap items-center gap-3 flex-1 w-full">
+            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
               <SearchInput value={search} onChange={setSearch} />
               <BrandFilter
                 brands={brands}
@@ -388,17 +391,6 @@ export default function Home() {
           />
 
           <div ref={listTopRef} className="scroll-mt-4" />
-          {totalPages > 1 && items.length > 0 && (
-            <div className="mb-3">
-              <Pagination
-                page={page}
-                totalPages={totalPages}
-                totalItems={total}
-                onChange={setPage}
-                compact
-              />
-            </div>
-          )}
           {items.length === 0 ? (
             <div className="bg-white rounded-lg shadow-sm border p-12 text-center text-gray-400">
               조건에 맞는 상품이 없어요.
@@ -407,6 +399,11 @@ export default function Home() {
             <>
               {/* 모바일은 카드, 데스크톱은 표 — 비교는 표가 가장 빨리 읽혀 토글을 두지 않는다 */}
               <div className="md:hidden">
+                {totalPages > 1 && (
+                  <div className="mb-3">
+                    <Pagination page={page} totalPages={totalPages} totalItems={total} onChange={setPage} compact />
+                  </div>
+                )}
                 <ComparisonCardList
                   data={items}
                   channels={channels}
@@ -416,7 +413,37 @@ export default function Home() {
                 />
               </div>
               <div className="hidden md:block bg-white rounded-lg shadow-sm border border-gray-200">
+                {/* 개수·쪽 이동은 표 위 막대에 — 표 안에서 스크롤하므로 아래 막대는 두지 않는다 */}
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  totalItems={total}
+                  onChange={setPage}
+                  bar={{
+                    pageSize,
+                    extra: (
+                      <label className="inline-flex items-center gap-1.5 text-gray-600">
+                        <span className="sr-only">한 쪽에 보일 상품 수</span>
+                        <select
+                          value={sizeRaw}
+                          onChange={(e) => {
+                            setSizeRaw(e.target.value as (typeof PAGE_SIZES)[number]);
+                            setPage(1);
+                          }}
+                          className="min-h-8 px-2 py-1 border border-gray-300 rounded bg-white text-sm"
+                        >
+                          {PAGE_SIZES.map((s) => (
+                            <option key={s} value={s}>
+                              {s}개씩
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ),
+                  }}
+                />
                 <ComparisonTable
+                  key={`${page}:${pageSize}`}
                   data={items}
                   channels={channels}
                   baseline={baseline}
@@ -427,8 +454,8 @@ export default function Home() {
                 />
               </div>
 
-              {/* 페이지네이션 — 서버 페이지 단위 */}
-              <div className="mt-4">
+              {/* 모바일(카드) 아래쪽 페이지 이동 — 데스크톱은 표 위 막대 */}
+              <div className="mt-4 md:hidden">
                 <Pagination
                   page={page}
                   totalPages={totalPages}

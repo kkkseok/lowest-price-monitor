@@ -12,7 +12,7 @@ import { selectAllRangeParallel } from '@/lib/query-chunk';
 import { escapeIlikeTerm, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
 import { getCompanyChannels } from '@/lib/channels';
 import { requestCompany } from '@/lib/company';
-import { baselineChannel, visibleChannels } from '@/lib/channel-utils';
+import { baselineChannel } from '@/lib/channel-utils';
 import { buildCurrentItems, type CurrentProductRow } from '@/lib/current-prices';
 import { computeFilterCounts, matchesFilter, sortItems } from '@/lib/price-utils';
 
@@ -88,8 +88,10 @@ export async function GET(request: NextRequest) {
     const supabase = createServiceClient();
 
     const company = requestCompany(request);
-    const registry = await getCompanyChannels(supabase, company);
-    const channels = visibleChannels(registry);
+    // JKM은 상품마다 주소가 있는 채널이 적어 빈 칸이 많다 — 주소가 많은 채널부터. 투윙스는 기존 순서 그대로
+    const registry = await getCompanyChannels(supabase, company, { byUsage: company === 'jkm' });
+    // getChannels가 이미 레지스트리 순으로 정렬해 둔다 — 다시 정렬하면 JKM의 주소 많은 순이 풀린다
+    const channels = registry.filter((c) => c.is_visible);
     const baseline = baselineChannel(channels)?.code ?? null;
     timer.mark('channels');
 

@@ -51,10 +51,11 @@ export function invalidateChannelCache(): void {
   usageCache = null;
 }
 
-/** 회사별로 활성 상품이 URL을 가진 채널 코드 — 상품 등록·업로드 뒤엔 invalidateChannelCache() */
-let usageCache: { at: number; byCompany: Map<Company, Set<string>> } | null = null;
+/** 회사별로 활성 상품이 URL을 가진 채널 코드 → 그 상품 수 — 상품 등록·업로드 뒤엔 invalidateChannelCache() */
+type Usage = Map<Company, Map<string, number>>;
+let usageCache: { at: number; byCompany: Usage } | null = null;
 
-async function channelUsage(supabase: Supabase): Promise<Map<Company, Set<string>>> {
+async function channelUsage(supabase: Supabase): Promise<Usage> {
   if (usageCache && Date.now() - usageCache.at < CACHE_TTL_MS) return usageCache.byCompany;
   const rows = await selectAllRange<{ company: Company; channel_urls: Record<string, string> | null }>((from, to) =>
     supabase
@@ -64,11 +65,11 @@ async function channelUsage(supabase: Supabase): Promise<Map<Company, Set<string
       .order('id', { ascending: true })
       .range(from, to)
   );
-  const byCompany = new Map<Company, Set<string>>();
+  const byCompany: Usage = new Map();
   for (const r of rows) {
-    const set = byCompany.get(r.company) ?? new Set<string>();
-    for (const [code, url] of Object.entries(r.channel_urls ?? {})) if (url) set.add(code);
-    byCompany.set(r.company, set);
+    const counts = byCompany.get(r.company) ?? new Map<string, number>();
+    for (const [code, url] of Object.entries(r.channel_urls ?? {})) if (url) counts.set(code, (counts.get(code) ?? 0) + 1);
+    byCompany.set(r.company, counts);
   }
   usageCache = { at: Date.now(), byCompany };
   return byCompany;
@@ -82,18 +83,28 @@ async function channelUsage(supabase: Supabase): Promise<Map<Company, Set<string
 export function scopeChannels(
   channels: ChannelInfo[],
   company: Company,
-  usage: Map<Company, Set<string>>
+  usage: Usage,
+  opts?: { byUsage?: boolean }
 ): ChannelInfo[] {
-  const mine = usage.get(company) ?? new Set<string>();
-  const anyone = new Set([...usage.values()].flatMap((s) => [...s]));
-  return channels.filter(
+  const mine = usage.get(company) ?? new Map<string, number>();
+  const anyone = new Set([...usage.values()].flatMap((m) => [...m.keys()]));
+  const scoped = channels.filter(
     (c) => c.is_baseline || mine.has(c.code) || (company === DEFAULT_COMPANY && !anyone.has(c.code))
+  );
+  if (!opts?.byUsage) return scoped;
+  // 주소가 많은 채널부터 — 기준 채널은 맨 앞 그대로, 같으면 레지스트리 순서(안정 정렬)
+  return [...scoped].sort(
+    (a, b) => Number(b.is_baseline) - Number(a.is_baseline) || (mine.get(b.code) ?? 0) - (mine.get(a.code) ?? 0)
   );
 }
 
-export async function getCompanyChannels(supabase: Supabase, company: Company): Promise<ChannelInfo[]> {
+export async function getCompanyChannels(
+  supabase: Supabase,
+  company: Company,
+  opts?: { byUsage?: boolean }
+): Promise<ChannelInfo[]> {
   const [channels, usage] = await Promise.all([getChannels(supabase), channelUsage(supabase)]);
-  return scopeChannels(channels, company, usage);
+  return scopeChannels(channels, company, usage, opts);
 }
 
 /** 새 채널은 기존 노출 채널 뒤에 붙는다 — 쿠팡(1)·네이버(2) 다음 */

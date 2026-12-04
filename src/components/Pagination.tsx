@@ -9,6 +9,8 @@ interface PaginationProps {
   onChange: (page: number) => void;
   /** 상단 배치용 — 총 개수 문구를 생략해 한 줄로 */
   compact?: boolean;
+  /** 표 위 막대용 — 왼쪽에 'N개 중 a–b', 오른쪽에 이동 버튼. 숫자가 바뀌어도 버튼이 움직이지 않게 */
+  bar?: { pageSize: number; extra?: React.ReactNode };
 }
 
 /**
@@ -20,8 +22,24 @@ export default function Pagination({
   totalItems,
   onChange,
   compact = false,
+  bar,
 }: PaginationProps) {
   const [draft, setDraft] = useState<string | null>(null);
+  if (bar) {
+    const from = totalItems === 0 ? 0 : (page - 1) * bar.pageSize + 1;
+    const to = Math.min(totalItems, page * bar.pageSize);
+    return (
+      <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-gray-200 text-sm text-gray-600">
+        <span className="tabular-nums">
+          {totalItems.toLocaleString('ko-KR')}개 중 {from.toLocaleString('ko-KR')}–{to.toLocaleString('ko-KR')}
+        </span>
+        <div className="flex items-center gap-3">
+          {bar.extra}
+          {totalPages > 1 && <Pagination page={page} totalPages={totalPages} totalItems={totalItems} onChange={onChange} compact />}
+        </div>
+      </div>
+    );
+  }
   if (totalPages <= 1) return null;
 
   const go = (p: number) => onChange(Math.min(totalPages, Math.max(1, p)));
@@ -57,7 +75,7 @@ export default function Pagination({
           aria-label="쪽 번호"
           className="w-14 min-h-8 px-1.5 py-1 text-center border border-gray-300 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         />
-        <span>/ {totalPages}쪽</span>
+        <span className="inline-block min-w-[4.5ch]">/ {totalPages}쪽</span>
         {!compact && (
           <span className="ml-1 text-gray-400">(총 {totalItems.toLocaleString('ko-KR')}개)</span>
         )}
