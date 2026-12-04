@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useHereHref } from '@/hooks/useHereHref';
+import { useCompany } from '@/components/RoleProvider';
 import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { CompactPriceCell, type CompareMode } from './CompactPriceCell';
@@ -22,6 +23,7 @@ interface ComparisonCardListProps {
  */
 export default function ComparisonCardList({ data, channels, baseline, compareMode, tolPct }: ComparisonCardListProps) {
   const here = useHereHref();
+  const company = useCompany();
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
 
@@ -61,7 +63,9 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
 
             <div className="mt-2 flex items-baseline justify-between gap-2 border-b border-gray-100 pb-2">
               <span className="text-xs text-gray-500">{base?.name ?? '기준'}</span>
-              {!baseCp || baseCp.status === 'no_url' ? (
+              {(!baseCp || baseCp.status === 'no_url') && company === 'jkm' ? (
+                <span className="text-sm text-gray-400">없음</span>
+              ) : !baseCp || baseCp.status === 'no_url' ? (
                 <span className="text-sm font-medium text-red-700">URL 없음 — 비교 불가</span>
               ) : (
                 <a

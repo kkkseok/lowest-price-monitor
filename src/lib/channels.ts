@@ -1,6 +1,7 @@
 import type { createServiceClient } from '@/lib/supabase';
 import type { ChannelInfo, Company } from '@/types/database';
 import { selectAllRange } from '@/lib/query-chunk';
+import { DEFAULT_COMPANY } from '@/lib/company';
 import {
   channelDisplayName,
   channelMatchKey,
@@ -74,7 +75,8 @@ async function channelUsage(supabase: Supabase): Promise<Map<Company, Set<string
 }
 
 /**
- * 회사 화면에 보일 채널 — 그 회사 상품이 쓰는 채널, 기준 채널(쿠팡), 어느 회사도 쓰지 않는 채널.
+ * 회사 화면에 보일 채널 — 그 회사 상품이 쓰는 채널과 기준 채널(쿠팡). 어느 상품도 쓰지 않는 채널은
+ * 기본 회사(투윙스)에만 — 회사 구분 전부터 있던 투윙스 채널 목록(네이버 등)이라 투윙스 화면이 그대로 보이게.
  * 회사마다 목록 엑셀의 채널 이름이 달라(쇼핑엔티[제휴] 등) 다른 회사 채널이 빈 열로 늘어서지 않게 한다.
  */
 export function scopeChannels(
@@ -84,7 +86,9 @@ export function scopeChannels(
 ): ChannelInfo[] {
   const mine = usage.get(company) ?? new Set<string>();
   const anyone = new Set([...usage.values()].flatMap((s) => [...s]));
-  return channels.filter((c) => c.is_baseline || mine.has(c.code) || !anyone.has(c.code));
+  return channels.filter(
+    (c) => c.is_baseline || mine.has(c.code) || (company === DEFAULT_COMPANY && !anyone.has(c.code))
+  );
 }
 
 export async function getCompanyChannels(supabase: Supabase, company: Company): Promise<ChannelInfo[]> {
