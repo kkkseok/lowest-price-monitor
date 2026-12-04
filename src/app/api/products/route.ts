@@ -53,9 +53,23 @@ export async function GET(request: NextRequest) {
     query = applyProductSort(query, filters);
 
     const from = (page - 1) * pageSize;
-    const { data, count, error } = await query.range(from, from + pageSize - 1);
+    const res = await query.range(from, from + pageSize - 1);
+    let { data, count } = res;
+    const { error } = res;
 
-    if (error) {
+    // 일괄 삭제·비활성화로 목록이 줄어 지금 쪽이 범위를 벗어나면 PostgREST가 416(PGRST103)을 준다 —
+    // 오류 대신 빈 쪽과 전체 건수를 돌려줘 화면이 남은 마지막 쪽으로 옮겨 가게 한다
+    if (error?.code === 'PGRST103') {
+      const countRes = await applyProductFilters(
+        supabase.from('products').select('id', { count: 'exact', head: true }),
+        filters,
+        searchBrandIds,
+        channels
+      ).eq('company', company);
+      if (countRes.error) return NextResponse.json({ error: countRes.error.message }, { status: 500 });
+      data = [];
+      count = countRes.count ?? 0;
+    } else if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
