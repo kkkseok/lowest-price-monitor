@@ -468,6 +468,15 @@ export default function ManageProductsPage() {
     if (panelDirty && panelShown && next !== panelId) setConfirmDiscard(() => go);
     else go();
   };
+  // 쪽을 넘기면 열린 상품이 목록에서 빠져 패널이 닫힌다 — 입력 중이면 먼저 묻는다
+  const goPage = (next: number) => {
+    const go = () => {
+      setPanelDirty(false);
+      setPage(next);
+    };
+    if (panelDirty && panelProduct !== null) setConfirmDiscard(() => go);
+    else go();
+  };
 
   return (
     <div onClick={() => setActionMenu(null)}>
@@ -825,7 +834,7 @@ export default function ManageProductsPage() {
         <div className="mt-4 mb-20 md:mb-4 flex items-center justify-center gap-3 text-sm">
           <button
             type="button"
-            onClick={() => setPage(Math.max(1, page - 1))}
+            onClick={() => goPage(Math.max(1, page - 1))}
             disabled={page <= 1}
             className="min-h-9 px-3 py-1.5 border border-gray-300 rounded bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -839,7 +848,7 @@ export default function ManageProductsPage() {
           </span>
           <button
             type="button"
-            onClick={() => setPage(page + 1)}
+            onClick={() => goPage(page + 1)}
             disabled={page >= Math.ceil(total / PAGE_SIZE)}
             className="min-h-9 px-3 py-1.5 border border-gray-300 rounded bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
