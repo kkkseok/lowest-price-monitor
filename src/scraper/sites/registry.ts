@@ -13,6 +13,7 @@ import {
   parseLocashop,
   parseLotteimall,
   parseSkstoa,
+  parseWshopping,
 } from './parsers';
 
 /**
@@ -43,7 +44,7 @@ export const SITE_RULES: SiteRule[] = [
   { id: 'lotteon', hosts: ['lotteon.com'], transport: 'http' }, // 화면 "판매가"와 JSON-LD 일치 (쿠폰가 제외)
   { id: 'st11', hosts: ['11st.co.kr'], transport: 'http' },
   { id: 'fashionplus', hosts: ['fashionplus.co.kr'], transport: 'http' },
-  { id: 'wshopping', hosts: ['w-shopping.co.kr'], transport: 'http' },
+  { id: 'wshopping', hosts: ['w-shopping.co.kr'], transport: 'http', parse: parseWshopping },
   { id: 'ohouse', hosts: ['ohou.se'], transport: 'http' },
   { id: 'gsshop', hosts: ['gsshop.com'], transport: 'http' },
   { id: 'cashdeal', hosts: ['cashwalk.com'], transport: 'http' },
