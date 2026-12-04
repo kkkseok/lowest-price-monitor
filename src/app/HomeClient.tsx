@@ -140,6 +140,7 @@ export default function Home() {
     loading,
     error,
     refetch,
+    searchPending,
   } = useDashboard({
     page,
     pageSize,
@@ -358,13 +359,14 @@ export default function Home() {
         </div>
       )}
 
-      {!loading && !error && !isFiltered && total === 0 && (
+      {!loading && !searchPending && !error && !isFiltered && total === 0 && (
         <div className="text-center py-12 text-gray-400">
           등록된 상품이 없어요. 상품 관리에서 상품을 추가해 주세요.
         </div>
       )}
 
-      {!error && filterCounts && (isFiltered || total > 0) && (
+      {/* 다시 불러오는 중·검색어 입력 대기 중에는 직전 0건으로 '상품 없음'을 판단하지 않는다 — 검색어를 지울 때 검색창이 사라지지 않게 */}
+      {!error && filterCounts && (isFiltered || total > 0 || loading || searchPending) && (
         <>
           {!baseline && (
             <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
