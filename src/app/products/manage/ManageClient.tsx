@@ -489,6 +489,31 @@ export default function ManageProductsPage() {
   }
   const goPage = (next: number) => guardList(() => setPage(next));
 
+  // 입력 중에 메뉴 등 링크로 화면을 떠나면 같은 확인을 띄운다(새로고침·창 닫기는 브라우저 확인)
+  useEffect(() => {
+    if (!panelDirty) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || a.origin !== location.origin) return;
+      if (a.pathname === location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const href = a.pathname + a.search + a.hash;
+      setConfirmDiscard(() => () => {
+        setPanelDirty(false);
+        router.push(href);
+      });
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [panelDirty, router]);
+
   return (
     <div onClick={() => setActionMenu(null)}>
       <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-3">
