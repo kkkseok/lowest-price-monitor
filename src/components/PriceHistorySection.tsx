@@ -87,7 +87,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
   // 차트는 그림이라 스크린리더가 읽을 수 없다 — 그린 채널의 최저·최고를 문장으로
   const chartSummary = lines
     .map((code) => {
-      const prices = data.filter((l) => l.channel === code && l.price > 0).map((l) => l.price);
+      const prices = data.flatMap((l) => (l.channel === code && l.price !== null && l.price > 0 ? [l.price] : []));
       if (prices.length === 0) return null;
       const won = (v: number) => `${v.toLocaleString('ko-KR')}원`;
       return `${name(code)}: 최저 ${won(Math.min(...prices))}, 최고 ${won(Math.max(...prices))}`;
@@ -228,7 +228,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
                         {name(log.channel)}
                       </td>
                       <td className="px-3 py-1.5 text-right font-medium text-gray-900 tabular-nums">
-                        {log.price.toLocaleString('ko-KR')}원
+                        {log.price === null ? '가격 없음' : `${log.price.toLocaleString('ko-KR')}원`}
                       </td>
                       <td className="px-3 py-1.5">
                         {/* 기록 당시 판정 — 옛 기록·요약 행은 근거가 없어 비워 둔다 */}
@@ -236,7 +236,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
                           <StatusBadge
                             cp={{
                               channel: log.channel,
-                              price: log.price,
+                              price: log.price ?? 0,
                               store_name: log.store_name,
                               change: null,
                               status: log.stock_status === 'sold_out' ? 'sold_out' : 'on_sale',

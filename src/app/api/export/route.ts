@@ -34,7 +34,7 @@ type ProductJoin = {
 type LogRow = {
   product_id: string;
   channel: string;
-  price: number;
+  price: number | null;
   store_name: string | null;
   stock_status: 'in_stock' | 'sold_out' | null;
   collected_at: string;
@@ -52,6 +52,9 @@ type DailyRow = {
 };
 
 type Supabase = ReturnType<typeof createServiceClient>;
+
+/** 정상 가격이 있는 날 + 가격 없이 품절만 있는 날 (026) */
+const PRICED_OR_SOLDOUT = 'min_price.not.is.null,latest_stock_status.eq.sold_out';
 
 /**
  * Export 데이터 조회.
@@ -223,7 +226,7 @@ async function handleDaily(
         .in('channel', codes)
         .gte('date', startDate)
         .lte('date', endDate)
-        .not('min_price', 'is', null);
+        .or(PRICED_OR_SOLDOUT);
       if (chunk) q = q.in('product_id', chunk);
       const { count: c, error } = await q;
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -241,7 +244,7 @@ async function handleDaily(
         .in('channel', codes)
         .gte('date', startDate)
         .lte('date', endDate)
-        .not('min_price', 'is', null)
+        .or(PRICED_OR_SOLDOUT)
         .order('date', { ascending: true })
         .order('product_id', { ascending: true })
         .order('channel', { ascending: true });
@@ -260,7 +263,7 @@ async function handleDaily(
     sabangnetCode: r.product?.sabangnet_code ?? null,
     brandName: r.product?.brand?.name ?? null,
     channel: nameOf(r.channel),
-    price: r.min_price as number,
+    price: r.min_price,
     storeName: r.min_store_name,
     stockStatus: r.latest_stock_status,
   }));

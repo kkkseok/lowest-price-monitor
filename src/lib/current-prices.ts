@@ -35,7 +35,8 @@ interface DailySlice {
   product_id: string;
   channel: Channel;
   date: string;
-  latest_price: number;
+  /** 가격 없는 품절이면 null (026) */
+  latest_price: number | null;
   latest_store_name: string | null;
   latest_is_suspicious: boolean;
   latest_stock_status: StockStatus | null;
@@ -168,10 +169,14 @@ export async function buildCurrentItems(
       const today = entry?.today;
       const yesterday = entry?.yesterday;
       const source = today ?? yesterday;
-      const change = today && yesterday ? today.latest_price - yesterday.latest_price : null;
+      const change =
+        today?.latest_price != null && yesterday?.latest_price != null
+          ? today.latest_price - yesterday.latest_price
+          : null;
       const current: CurrentSource | undefined = source
         ? {
-            price: source.latest_price,
+            // 가격 없는 품절은 "지금 가격 없음"(0) — 화면은 마지막 가격을 지난 가격으로 보여 준다
+            price: source.latest_price ?? 0,
             store_name: source.latest_store_name,
             is_suspicious: source.latest_is_suspicious,
             stock_status: source.latest_stock_status,
@@ -180,6 +185,11 @@ export async function buildCurrentItems(
         : undefined;
 
       const { status, failure_message } = deriveStatus(current, errorIndex.get(key));
+      // 오늘 가격 없는 품절인데 어제 가격이 있으면 그 값이 마지막 가격 (attachLastKnown은 어제 이전만 본다)
+      const lastKnown =
+        source === today && today?.latest_price == null && yesterday?.latest_price != null
+          ? { price: yesterday.latest_price, store_name: yesterday.latest_store_name, date: yesterday.date }
+          : undefined;
       return {
         channel,
         price: current?.price ?? 0,
@@ -190,6 +200,7 @@ export async function buildCurrentItems(
         stock_status: current?.stock_status ?? null,
         failure_message,
         collected_at: current?.collected_at ?? null,
+        ...(lastKnown ? { last_known: lastKnown } : {}),
       };
     });
 
@@ -244,7 +255,7 @@ type LastKnownRow = {
   product_id: string;
   channel: Channel;
   date: string;
-  latest_price: number;
+  latest_price: number | null;
   latest_store_name: string | null;
 };
 
@@ -259,7 +270,7 @@ async function attachLastKnown(
   channelCount: number
 ): Promise<void> {
   const needIds = items
-    .filter((item) => item.prices.some((p) => p.price <= 0 && !!item.urls[p.channel]))
+    .filter((item) => item.prices.some((p) => p.price <= 0 && !p.last_known && !!item.urls[p.channel]))
     .map((item) => item.product_id);
   if (needIds.length === 0) return;
   const chunkSize = Math.max(1, Math.floor(RPC_ROW_BUDGET / Math.max(1, channelCount)));
@@ -282,9 +293,9 @@ async function attachLastKnown(
 
   for (const item of items) {
     for (const p of item.prices) {
-      if (p.price > 0 || !item.urls[p.channel]) continue;
+      if (p.price > 0 || p.last_known || !item.urls[p.channel]) continue;
       const row = index.get(`${item.product_id}:${p.channel}`);
-      if (row && row.latest_price > 0) {
+      if (row && row.latest_price !== null && row.latest_price > 0) {
         p.last_known = {
           price: row.latest_price,
           store_name: row.latest_store_name,

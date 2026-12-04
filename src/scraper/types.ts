@@ -6,7 +6,8 @@ import type { StockStatus } from '@/types/database';
  * 판정 근거가 없으면 null (판매중으로 단정하지 않는다).
  */
 export interface ScrapeResult {
-  price: number;
+  /** 가격 없는 품절 페이지만 null — stockStatus='sold_out'과 함께 (price_logs 026 제약) */
+  price: number | null;
   storeName: string | null;
   stockStatus: StockStatus | null;
 }

@@ -49,7 +49,7 @@ async function main(): Promise<void> {
         const res = await scrapeNaver(r.channel_urls.naver as string, r.name, { collector: 'crawler' });
         if (res) {
           bump('ok');
-          line = `ok ${res.price.toLocaleString()}원 / ${res.storeName ?? '-'}`;
+          line = `ok ${res.price?.toLocaleString() ?? '가격 없음'}원 / ${res.storeName ?? '-'}`;
         } else {
           bump('parse_fail');
           line = 'parse_fail (가격 추출 실패)';

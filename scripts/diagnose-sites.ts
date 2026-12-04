@@ -34,7 +34,7 @@ async function main() {
       try {
         const r = await scrapeSite(url);
         ok++;
-        console.log(`✓ ${head[c]} [${site.id}] ${r?.price.toLocaleString('ko-KR')}원 ${r?.stockStatus ?? '-'} (${Date.now() - t0}ms) ${url}`);
+        console.log(`✓ ${head[c]} [${site.id}] ${r?.price?.toLocaleString('ko-KR') ?? '가격 없음'}원 ${r?.stockStatus ?? '-'} (${Date.now() - t0}ms) ${url}`);
       } catch (e) {
         fail++;
         console.log(`✗ ${head[c]} [${site.id}] ${e instanceof Error ? e.message : e} ${url}`);

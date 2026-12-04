@@ -63,14 +63,21 @@ export interface Product {
   channel_urls: ChannelUrls;
   created_at: string;
   is_active: boolean;
+  company: Company;
+  /** 품절 목록 엑셀의 자재코드 (화면 표시용, 목록 안에서 중복될 수 있어 키가 아니다) */
+  material_code: string | null;
 }
+
+/** 상품의 회사 (026) — 헤더 토글로 나눠 본다 */
+export type Company = 'jkm' | 'twowings';
 
 /** price_logs 테이블 */
 export interface PriceLog {
   id: string;
   product_id: string;
   channel: Channel;
-  price: number;
+  /** 가격 없는 품절 페이지(판매하지 않는 상품 등)는 null — 026 제약상 stock_status='sold_out'일 때만 */
+  price: number | null;
   store_name: string | null;
   collected_at: string;
   is_manual: boolean;
@@ -91,7 +98,8 @@ export interface PriceDaily {
   date: string;
   min_price: number | null;
   min_store_name: string | null;
-  latest_price: number;
+  /** 그날 최신 로그가 가격 없는 품절이면 null */
+  latest_price: number | null;
   latest_store_name: string | null;
   latest_is_suspicious: boolean;
   latest_stock_status: StockStatus | null;
@@ -371,7 +379,8 @@ export interface ExportRow {
   sabangnetCode: string | null;
   brandName: string | null;
   channel: string;
-  price: number;
+  /** 가격 없는 품절이면 null */
+  price: number | null;
   storeName: string | null;
   /**
    * 판매 상태 — 원본 기록은 그 수집 때 판정, 채널별 가격표(일별)는 그날 마지막 확인 때 판정.

@@ -150,7 +150,7 @@ async function lowFreqTargets(): Promise<void> {
     channel_urls: Record<string, string> | null;
   }>('products', 'id,channel_urls', (q) => q.eq('is_active', true));
 
-  const logs = await fetchAll<{ product_id: string; channel: Ch; price: number; collected_at: string }>(
+  const logs = await fetchAll<{ product_id: string; channel: Ch; price: number | null; collected_at: string }>(
     'price_logs',
     'product_id,channel,price,collected_at',
     (q) => q.eq('is_suspicious', false).gte('collected_at', new Date(Date.now() - 15 * DAY_MS).toISOString())
@@ -159,7 +159,7 @@ async function lowFreqTargets(): Promise<void> {
   const cutoff = Date.now() - 14 * DAY_MS;
   for (const r of logs) {
     const t = new Date(r.collected_at).getTime();
-    if (t < cutoff) continue;
+    if (t < cutoff || r.price === null) continue;
     const key = `${r.product_id}:${r.channel}`;
     const arr = hist.get(key) ?? [];
     arr.push(r.price);

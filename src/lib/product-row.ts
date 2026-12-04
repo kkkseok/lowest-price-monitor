@@ -1,8 +1,8 @@
-import type { ChannelUrls, Product } from '@/types/database';
+import type { ChannelUrls, Company, Product } from '@/types/database';
 
 /** products select — 채널 URL은 channel_urls 하나뿐 (구 컬럼은 023에서 삭제) */
 export const PRODUCT_SELECT =
-  'id, name, sabangnet_code, brand_id, channel_urls, created_at, is_active, brand:brands(id, name)';
+  'id, name, sabangnet_code, brand_id, channel_urls, created_at, is_active, company, material_code, brand:brands(id, name)';
 
 export type ProductRowWithBrand = {
   id: string;
@@ -12,6 +12,8 @@ export type ProductRowWithBrand = {
   channel_urls: ChannelUrls | null;
   created_at: string;
   is_active: boolean;
+  company: Company;
+  material_code: string | null;
   brand: { id: string; name: string } | null;
 };
 
@@ -25,5 +27,7 @@ export function mapProduct(row: ProductRowWithBrand): Product {
     channel_urls: row.channel_urls ?? {},
     created_at: row.created_at,
     is_active: row.is_active,
+    company: row.company,
+    material_code: row.material_code,
   };
 }
