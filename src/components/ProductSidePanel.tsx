@@ -59,8 +59,12 @@ export default function ProductSidePanel({
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
+  // 다른 상품으로 바꾸면 본문을 맨 위부터 — 이전 상품의 스크롤 위치가 남지 않게
+  const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    // 채널 주소 칸으로 가는 경우는 폼이 이미 스크롤했다(자식 effect가 먼저 돈다)
     if (focusChannel) return;
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
     asideRef.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus({ preventScroll: true });
   }, [product?.id, focusChannel]);
 
@@ -118,7 +122,7 @@ export default function ProductSidePanel({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pt-3">
+      <div ref={bodyRef} className="flex-1 overflow-y-auto px-4 pt-3">
         {/* key: 다른 상품으로 바꾸면 입력 상태를 새로 시작한다 */}
         <ProductForm
           key={product?.id ?? 'new'}

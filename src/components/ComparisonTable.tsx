@@ -61,6 +61,39 @@ function useFitToViewport() {
   return { boxRef, boxMax };
 }
 
+/**
+ * 가격 상세에 갔다 돌아오면 표 안의 위치(세로·가로)를 되살린다 — 같은 주소(검색·필터·쪽)일 때만.
+ * 상자는 높이가 정해진 뒤에야 스크롤되므로 boxMax가 생긴 다음 한 번 맞춘다.
+ */
+const SCROLL_KEY = 'dashboard:tableScroll';
+function useRestoreBoxScroll(boxRef: React.RefObject<HTMLDivElement | null>, ready: boolean) {
+  const pos = useRef<{ q: string; top: number; left: number } | null>(null);
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!ready || restored.current || !box) return;
+    restored.current = true;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SCROLL_KEY) ?? 'null');
+      if (saved && saved.q === location.search) {
+        box.scrollTop = saved.top;
+        box.scrollLeft = saved.left;
+      }
+    } catch {}
+  }, [boxRef, ready]);
+  useLayoutEffect(
+    () => () => {
+      try {
+        if (pos.current) sessionStorage.setItem(SCROLL_KEY, JSON.stringify(pos.current));
+      } catch {}
+    },
+    []
+  );
+  return (e: React.UIEvent<HTMLDivElement>) => {
+    pos.current = { q: location.search, top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft };
+  };
+}
+
 export default function ComparisonTable({
   data,
   channels,
@@ -74,6 +107,7 @@ export default function ComparisonTable({
   const here = useHereHref();
   const company = useCompany();
   const { boxRef, boxMax } = useFitToViewport();
+  const onBoxScroll = useRestoreBoxScroll(boxRef, data.length > 0 && boxMax !== undefined);
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
   const baseName = base?.name ?? '기준';
@@ -86,7 +120,7 @@ export default function ComparisonTable({
   return (
     // 표 상자가 화면 안에서 위아래·좌우로 스크롤한다 — 가로 스크롤바가 늘 화면 안에 보이고
     // 머리글(채널명)·상품명 열이 고정돼 50행 맨 아래까지 내려가지 않아도 옆 채널로 넘길 수 있다
-    <div ref={boxRef} className="overflow-auto" style={{ maxHeight: boxMax }}>
+    <div ref={boxRef} onScroll={onBoxScroll} className="overflow-auto" style={{ maxHeight: boxMax }}>
       <table className="border-separate border-spacing-0 text-sm">
         <thead className="text-xs text-gray-600">
           <tr className="bg-gray-50">
