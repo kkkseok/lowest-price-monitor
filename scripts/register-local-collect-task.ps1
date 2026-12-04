@@ -1,10 +1,11 @@
 # 자체 크롤러 채널(collector='crawler') 정기 수집을 Windows 작업 스케줄러에 등록한다.
 #
 # 왜 로컬인가: 네이버·쇼핑몰 다수가 해외 IP(GitHub Actions)를 차단해, 국내 IP인 이 PC에서 돌아야 한다.
-# Bright Data 채널(쿠팡)은 GitHub Actions가 매일 08:00 KST에 수집하므로 여기서는 crawler만 돈다.
+# 쿠팡(Bright Data)과 품절 확인 대상 14개 사이트(사이트 규칙 remote)는 GitHub Actions가 매일 06:00 KST에 수집한다.
+# 여기서는 그 밖의 크롤러 사이트만(--sites=local) 돈다 — 같은 사이트를 두 번 받지 않게.
 #
 # 사용 (PowerShell, 저장소 루트에서):
-#   .\scripts\register-local-collect-task.ps1               # 매일 08:30 등록
+#   .\scripts\register-local-collect-task.ps1               # 매일 06:00 등록
 #   .\scripts\register-local-collect-task.ps1 -At 09:00     # 시각 지정
 #   .\scripts\register-local-collect-task.ps1 -Remove       # 등록 해제
 #
@@ -12,7 +13,7 @@
 # 로그는 logs\collect-crawler.log 에 덧붙인다.
 
 param(
-  [string]$At = '08:30',
+  [string]$At = '06:00',
   [string]$TaskName = 'lowest-price-monitor crawler collect',
   [switch]$Remove
 )
@@ -35,7 +36,7 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'collect-crawler.log'
 
 # cmd /c 로 감싸 표준출력·에러를 로그 파일에 덧붙인다
-$cmdArgs = "/c cd /d `"$repo`" && `"$npm`" run collect:crawler >> `"$log`" 2>&1"
+$cmdArgs = "/c cd /d `"$repo`" && `"$npm`" run collect:crawler -- --sites=local >> `"$log`" 2>&1"
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $cmdArgs -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 5) -MultipleInstances IgnoreNew

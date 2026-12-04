@@ -27,7 +27,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 린트: `npm run lint`
 - 타입체크: `npx tsc --noEmit`
 - 로컬 수집 (1회): `npm run collect` — `.env.local` 자동 로드. 수집 대상 채널 전부
-- 크롤러 채널만 로컬 수집: `npm run crawler:setup`(최초 1회, Python venv) → `npm run collect:crawler` (국내 IP 필요 → Actions에서 못 돌림). 네이버 시험만: `npm run diagnose:naver-crawler`
+- 크롤러 채널만 로컬 수집: `npm run crawler:setup`(최초 1회, Python venv) → `npm run collect:crawler` (국내 IP 필요, `-- --sites=local`이면 Actions가 받는 사이트 제외). 네이버 시험만: `npm run diagnose:naver-crawler`
 - 상품 하나만 수집: `COLLECT_PRODUCT_ID=<uuid> npm run collect`
 - CI 수집: `npm run collect:ci` — 환경변수는 외부에서 주입
 - 유지보수 (price_daily 35일 재계산 + 보존 정책 purge): `npm run maintenance`
@@ -53,11 +53,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/types/database.ts` — DB/API 공용 타입 (단일 소스)
 - `scripts/` — `collect.ts`(수집 엔트리), `prepare-collect.ts`(샤드·예산 가드), `maintenance.ts`, 진단 스크립트들
 - `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션 (001~027)
-- `.github/workflows/` — `collect-prices.yml`(08:00 KST cron + dispatch), `maintenance.yml`(05:00 KST)
+- `.github/workflows/` — `collect-prices.yml`(06:00 KST cron + dispatch `target`=all/coupang/sites), `maintenance.yml`(05:00 KST)
 
 ## 아키텍처 핵심 (여러 파일을 읽어야 보이는 것)
 - **수집 파이프라인**: `collect-prices.yml`의 `prepare` job(`scripts/prepare-collect.ts`)이 `collect_requests` row 확보 + 샤드 수 산정(최대 8) + 월 예산 가드 → `collect` job이 matrix 샤드마다 `scripts/collect.ts` → `collectAll()`. 샤드 진행률은 016의 원자적 RPC로 갱신. 수집 후 `price_daily` 요약을 갱신
-- **collector 분리**: Actions는 `COLLECT_COLLECTOR=brightdata`(쿠팡)만. `crawler` 채널은 로컬 PC 스케줄 작업(`scripts/register-local-collect-task.ps1`)으로. 이 작업은 형제 폴더 `../lowest-price-monitor-collector`(이 저장소의 git worktree, main을 detached checkout)에서 돌고 **자동 갱신되지 않는다** — 수집 관련 코드를 병합하면 그 폴더를 `origin/main`으로 갱신하고(의존성이 바뀌었으면 `npm ci`) `COLLECT_PRODUCT_ID=<id> npm run collect:crawler`로 시험할 것
+- **collector 분리**: Actions `collect` job은 `COLLECT_COLLECTOR=brightdata`(쿠팡), `collect-sites` job은 `--collector=crawler --sites=remote` — 사이트 규칙 `remote`인 품절 확인 14곳(해외 IP를 막는 `remote: 'relay'`는 서울 중계 `/api/relay`, Vercel icn1, `RELAY_KEY` 공유 키). 그 밖의 `crawler` 채널(네이버 등)은 로컬 PC 스케줄 작업(`scripts/register-local-collect-task.ps1`, 06:00, `--sites=local`)으로. 중계는 relay 사이트 호스트만 받는다(리디렉트도 재검사) — 허용 목록을 넓히지 말 것. 이 작업은 형제 폴더 `../lowest-price-monitor-collector`(이 저장소의 git worktree, main을 detached checkout)에서 돌고 **자동 갱신되지 않는다** — 수집 관련 코드를 병합하면 그 폴더를 `origin/main`으로 갱신하고(의존성이 바뀌었으면 `npm ci`) `COLLECT_PRODUCT_ID=<id> npm run collect:crawler`로 시험할 것
 - **현재가 계산 단일화**: 대시보드(`api/dashboard`)와 가격 상세(`api/products/[id]/current`)는 둘 다 `lib/current-prices`를 쓴다. 한쪽만 고치지 말 것
 - **화면 간 이동(돌아가기)**: 목록 화면(대시보드·상품 관리·수집 실패)은 가격 상세 링크를 `lib/back-link`의 `detailHref(id, useHereHref())`로 만들어 자기 주소를 `?back=`으로 넘긴다. 상세는 `parseBack`으로 같은 출처·정해진 목록 경로(대시보드·상품 관리·수집 실패·품절)만 받아 그 화면으로 돌아간다(아니면 대시보드). 그래서 목록 화면의 검색·필터·정렬·페이지·열린 패널은 전부 URL(`useUrlState`)에 있어야 복원된다 — 새 목록 상태를 `useState`로만 두지 말 것. 상품 관리의 `?id=`는 단건 모드, 패널은 `?panel=`로만 열린다. 이전/다음 상품은 대시보드에서 왔고 `lib/dashboard-nav`의 저장 목록이 그 주소의 것일 때만
 - **이력 내보내기**: 기본 '채널별 가격표'는 `price_daily`(일별 최저가 + 그날 마지막 판매 상태 `latest_stock_status`)를 `lib/export`의 `pivotByChannel`로 날짜·상품 × 채널로 펼친다. 품절은 숫자 칸의 표시 형식(`#,##0" 품절"`)으로 — 값은 숫자로 둔다. 무료판 SheetJS는 셀 스타일·틀 고정을 파일에 쓰지 않는다. '원본 기록'은 `price_logs`(보존 6개월)

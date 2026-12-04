@@ -36,7 +36,8 @@ export async function scrapeSite(url: string): Promise<ScrapeResult | null> {
   const budget = budgetFor(site.id, { ...SITE_BUDGET_DEFAULTS, ...site.budget });
 
   const target = site.requestUrl ? site.requestUrl(url) : url;
-  const fetchOnce = () => budget.run(() => fetchVia(site.transport, target, site.waitFor));
+  const fetchOnce = () =>
+    budget.run(() => fetchVia(site.transport, target, site.waitFor, { relay: site.remote === 'relay' }));
   let res = await fetchOnce();
 
   // 품절 확인 대상 사이트는 HTTP 상태·본문 크기보다 판독을 먼저 본다 — 매진 안내(199B)·"판매하지 않는 상품"

@@ -78,7 +78,7 @@ npm run collect:crawler                            # 실제 수집 (price_logs �
 |---|---|---|
 | GitHub Actions 워크플로 활성 | 상단 경고 배너 / Actions 탭 | 60일 무활동이면 GitHub가 끈다 → `Collect Prices`·`Daily Maintenance` Enable |
 | Bright Data 토큰·잔액 | 상단 경고 배너 / `API 사용량` | 토큰 401이면 Bright Data에서 키 확인 후 GitHub Secrets `BRIGHTDATA_API_TOKEN` 갱신 |
-| 크롤러 채널 로컬 수집 | `logs/collect-crawler.log` | 최초 1회 `.\scripts\register-local-collect-task.ps1` (매일 08:30, PC 켜져 있어야 함) |
+| 크롤러 채널 로컬 수집 | `logs/collect-crawler.log` | 최초 1회 `.\scripts\register-local-collect-task.ps1` (매일 06:00, PC 켜져 있어야 함. 품절 확인 14개 사이트는 Actions가 받으므로 제외) |
 | 네이버 자체 크롤러 전환 | `channels.collector` | `npm run crawler:setup` 후 `UPDATE channels SET collector='crawler' WHERE code='naver'` — 이후 GitHub Actions는 네이버를 수집하지 않는다 |
 | URL 정리 | 대시보드 `URL 확인 필요` 카드 | 쿠팡과 ±50% 이상 어긋난 채널 URL을 같은 수량·구성 페이지로 교체 |
 
@@ -150,7 +150,7 @@ npm run collect
 
 | 트리거 | 동작 |
 |--------|------|
-| **GitHub Actions cron** | 매일 08:00 KST (23:00 UTC). Bright Data 채널(쿠팡). GitHub Actions 탭에서 수동 실행(`workflow_dispatch`)도 가능 |
+| **GitHub Actions cron** | 매일 06:00 KST (21:00 UTC). 쿠팡(Bright Data) + 품절 확인 14개 사이트(서울 중계 경유 포함, Secrets `RELAY_KEY` 필요). 수동 실행(`workflow_dispatch`)은 `target`으로 쿠팡/사이트만 고를 수 있음 |
 | **로컬 작업 스케줄러** | 크롤러 채널(네이버 등). `npm run collect:crawler` — 아래 "네이버 자체 크롤러" 참고 |
 
 ## 대시보드 기능
