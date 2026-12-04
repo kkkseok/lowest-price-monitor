@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import Link from 'next/link';
 import { useHereHref } from '@/hooks/useHereHref';
@@ -28,9 +28,32 @@ interface ComparisonCardListProps {
  * 모바일 카드 — 표와 같은 칸 규칙(가격 + 쿠팡 대비, 누르면 판매 페이지).
  * 채널은 레지스트리 순서 그대로 3열 격자. URL이 없는 채널은 칸 대신 개수만 적는다(작은 화면이라).
  */
+const LAST_CARD_KEY = 'dashboard:lastCard';
+
 export default function ComparisonCardList({ data, channels, baseline, compareMode, tolPct, wide }: ComparisonCardListProps) {
   const here = useHereHref();
   const company = useCompany();
+  // 가격 상세에서 같은 목록(같은 주소)으로 돌아오면 보던 카드로 — 아래쪽 카드를 매번 다시 찾지 않게
+  useEffect(() => {
+    if (data.length === 0) return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(LAST_CARD_KEY) ?? 'null');
+      if (!saved || saved.q !== location.search) return;
+      // 화면 이동 직후 Next가 맨 위로 올리므로 그다음 프레임에 옮긴다(다시 그려져 취소되면 다음 번에)
+      const id = requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          // 넓은 화면에는 휴대폰용 카드 목록이 숨은 채 함께 있다 — 보이는 카드로
+          const card = [...document.querySelectorAll<HTMLElement>(`[data-card-id="${CSS.escape(saved.id)}"]`)].find(
+            (el) => el.offsetParent !== null
+          );
+          if (!card) return;
+          sessionStorage.removeItem(LAST_CARD_KEY);
+          card.scrollIntoView({ block: 'center' });
+        })
+      );
+      return () => cancelAnimationFrame(id);
+    } catch {}
+  }, [data]);
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
   // JKM 대표 상품은 채널이 20곳 넘게 있어 카드 하나가 줄 높이를 정한다 — 3곳까지만 보이고 펼친다
@@ -83,9 +106,14 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
                 : '';
 
         return (
-          <div key={item.product_id} className="rounded-lg border border-gray-200 bg-white p-3">
+          <div key={item.product_id} data-card-id={item.product_id} className="rounded-lg border border-gray-200 bg-white p-3">
             <Link
               href={detailHref(item.product_id, here)}
+              onClick={() => {
+                try {
+                  sessionStorage.setItem(LAST_CARD_KEY, JSON.stringify({ id: item.product_id, q: location.search }));
+                } catch {}
+              }}
               className="block text-sm font-medium text-gray-900 hover:text-blue-700 leading-snug"
             >
               {item.brand_name && <span className="text-gray-500">{item.brand_name} </span>}
