@@ -108,6 +108,14 @@ export default function ComparisonTable({
   const company = useCompany();
   const { boxRef, boxMax } = useFitToViewport();
   const onBoxScroll = useRestoreBoxScroll(boxRef, data.length > 0 && boxMax !== undefined);
+  // 정렬·쪽이 바뀌어 새 목록이 오면 표를 첫 행부터 — 처음 그릴 때(돌아오기 복원)는 건드리지 않는다
+  const listKey = `${sort}|${data[0]?.product_id ?? ''}`;
+  const lastListKey = useRef(listKey);
+  useLayoutEffect(() => {
+    if (lastListKey.current === listKey) return;
+    lastListKey.current = listKey;
+    if (boxRef.current) boxRef.current.scrollTop = 0;
+  }, [listKey, boxRef]);
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
   const baseName = base?.name ?? '기준';
