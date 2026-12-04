@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useDashboard } from '@/hooks/useDashboard';
 import { useBrands } from '@/hooks/useBrands';
@@ -181,6 +183,8 @@ export default function Home() {
     failed: 0,
     noBaseline: 0,
   };
+  // JKM은 쿠팡 주소가 일부 상품에만 있다 — 쿠팡 가격이 있는 상품이 하나도 없으면 비교 화면 요소를 걷어 낸다
+  const comparable = !isJkm || counts.noBaseline < counts.all;
 
   // 엑셀 스냅샷 — 필터 결과 전체를 별도 요청 (페이지 슬라이스가 아닌 전량)
   const [exporting, setExporting] = useState(false);
@@ -205,13 +209,13 @@ export default function Home() {
       const body = (await res.json()) as DashboardResponse;
       // toISOString()은 UTC 날짜라 KST 00~09시에 내려받으면 파일명이 전날로 찍힌다
       const today = dateKeyKST();
-      await exportSnapshotToExcel(body.items, body.channels, body.baseline, `가격비교_${today}`);
+      await exportSnapshotToExcel(body.items, body.channels, body.baseline, `가격비교_${today}`, isJkm ? 'jkm' : 'twowings');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '내려받지 못했어요.');
     } finally {
       setExporting(false);
     }
-  }, [total, search, brandIdsArr, filter, sort, tol, toast]);
+  }, [total, search, brandIdsArr, filter, sort, tol, toast, isJkm]);
 
   // 적용된 필터 칩 — 사용자가 무엇이 활성인지 즉시 인지하도록
   const activeChips = useMemo(() => {
@@ -292,7 +296,13 @@ export default function Home() {
       <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
-            가격 비교 <span className="text-base font-medium text-gray-500">· {baseName} 기준</span>
+            {comparable ? (
+              <>
+                가격 비교 <span className="text-base font-medium text-gray-500">· {baseName} 기준</span>
+              </>
+            ) : (
+              '상품별 판매 상태'
+            )}
           </h1>
           {(() => {
             const fmt = formatRelative(lastCollectedAt);
@@ -307,6 +317,15 @@ export default function Home() {
           })()}
         </div>
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          {/* JKM은 품절 확인이 주 목적 — 대시보드에서도 품절 목록으로 바로 */}
+          {isJkm && (
+            <Link
+              href="/soldout"
+              className="flex-1 sm:flex-none min-h-9 inline-flex items-center justify-center px-3 py-2 border border-gray-300 rounded-md bg-white text-sm text-gray-700 hover:bg-gray-50 whitespace-nowrap"
+            >
+              품절 목록 보기
+            </Link>
+          )}
           <button
             onClick={handleExportSnapshot}
             disabled={exporting || total === 0}
@@ -355,6 +374,7 @@ export default function Home() {
             baseName={baseName}
             tolPct={Number(tol)}
             isScoped={search.trim() !== '' || brandSelection.size > 0}
+            compare={comparable}
           />
 
           <div className="mb-4 flex flex-wrap items-center gap-3 justify-between">
@@ -389,6 +409,8 @@ export default function Home() {
                   />
                 </span>
               )}
+              {comparable && (
+              <>
               <Segmented
                 label={`${baseName} 대비`}
                 value={compareMode}
@@ -405,6 +427,8 @@ export default function Home() {
                 onChange={setTol}
                 options={TOL_OPTIONS.map((v) => ({ value: v, label: `${v}%` }))}
               />
+              </>
+              )}
               <SortSelect value={sort} onChange={setSort} baseName={baseName} />
             </div>
           </div>

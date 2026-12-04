@@ -26,6 +26,7 @@ export interface CurrentProductRow {
   brand_id: string | null;
   brand?: { id: string; name: string } | null;
   channel_urls: ChannelUrls | null;
+  material_code?: string | null;
 }
 
 /** 이 개수 이하면 날짜 전체 스캔 대신 상품 id로 좁혀 조회 (상세 화면 등) */
@@ -208,6 +209,7 @@ export async function buildCurrentItems(
       product_id: product.id,
       product_name: product.name,
       sabangnet_code: product.sabangnet_code ?? null,
+      material_code: product.material_code ?? null,
       brand_id: product.brand_id ?? null,
       brand_name: product.brand?.name ?? null,
       urls,

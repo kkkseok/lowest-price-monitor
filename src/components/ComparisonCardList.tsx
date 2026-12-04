@@ -1,13 +1,18 @@
 'use client';
 
+import { useState } from 'react';
+
 import Link from 'next/link';
 import { useHereHref } from '@/hooks/useHereHref';
 import { useCompany } from '@/components/RoleProvider';
 import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { CompactPriceCell, type CompareMode } from './CompactPriceCell';
-import { shortFailureLabel } from '@/lib/failure-cause';
+import { classifyFailure, shortFailureLabel } from '@/lib/failure-cause';
 import { baselineShown, channelPrice, failedPriceNote, shortDate } from '@/lib/price-utils';
+
+/** JKM 카드에 처음 보이는 채널 수 */
+const CARD_CHANNEL_LIMIT = 3;
 
 interface ComparisonCardListProps {
   data: PriceWithChange[];
@@ -28,6 +33,15 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
   const company = useCompany();
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
+  // JKM 대표 상품은 채널이 20곳 넘게 있어 카드 하나가 줄 높이를 정한다 — 3곳까지만 보이고 펼친다
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const toggle = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   if (data.length === 0) {
     return <div className="p-12 text-center text-gray-400">표시할 상품이 없어요.</div>;
@@ -44,6 +58,21 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
           return cp && cp.status !== 'no_url';
         });
         const noUrlCount = others.length - listed.length;
+        // 건너뜀(수집을 멈춘 사이트·차단으로 요청 안 함)은 확인할 실패가 아니다
+        const isFailed = (code: string) => {
+          const cp = channelPrice(item, code);
+          return cp?.status === 'failed' && classifyFailure(cp.failure_message ?? '') !== 'skipped';
+        };
+        const isProblem = (code: string) => channelPrice(item, code)?.status === 'sold_out' || isFailed(code);
+        const soldCount = listed.filter((c) => channelPrice(item, c.code)?.status === 'sold_out').length;
+        const failCount = listed.filter((c) => isFailed(c.code)).length;
+        const collapsible = company === 'jkm' && listed.length > CARD_CHANNEL_LIMIT;
+        const open = expanded.has(item.product_id);
+        // 접을 때는 품절·실패 채널이 먼저 보이게 — 확인할 것이 접힌 쪽에 숨지 않게
+        const shownChannels =
+          collapsible && !open
+            ? [...listed].sort((a, b) => Number(isProblem(b.code)) - Number(isProblem(a.code))).slice(0, CARD_CHANNEL_LIMIT)
+            : listed;
         const baseSub =
           baseCp?.status === 'failed'
             ? failedPriceNote(shortFailureLabel(baseCp.failure_message), baseCp)
@@ -85,8 +114,14 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
             </div>
             )}
 
+            {collapsible && (soldCount > 0 || failCount > 0) && (
+              <p className="mt-1.5 text-xs">
+                {soldCount > 0 && <span className="mr-2 text-orange-700">품절 {soldCount}</span>}
+                {failCount > 0 && <span className="text-amber-700">수집 실패 {failCount}</span>}
+              </p>
+            )}
             <ul className="mt-2 grid grid-cols-3 gap-1">
-              {listed.map((ch) => (
+              {shownChannels.map((ch) => (
                 <li key={ch.code} className="min-w-0">
                   <span className="block truncate text-center text-[11px] text-gray-500">{ch.name}</span>
                   <CompactPriceCell
@@ -101,6 +136,16 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
                 </li>
               ))}
             </ul>
+            {collapsible && (
+              <button
+                type="button"
+                onClick={() => toggle(item.product_id)}
+                aria-expanded={open}
+                className="mt-1.5 w-full min-h-8 rounded text-xs text-blue-700 hover:bg-blue-50"
+              >
+                {open ? '채널 접기' : `채널 ${listed.length - CARD_CHANNEL_LIMIT}곳 더 보기`}
+              </button>
+            )}
             {/* JKM 상품은 원래 채널 한두 곳에만 주소가 있다 — 빠진 수는 경고가 아니다 */}
             {noUrlCount > 0 && company !== 'jkm' && (
               <p className="mt-1 text-[11px] text-gray-400">URL 없음 {noUrlCount}곳</p>

@@ -137,6 +137,9 @@ const COL_WIDTH: Record<string, number> = {
   날짜: 85, 브랜드: 110, 상품명: 375, 사방넷코드: 120, 자재코드: 110, 채널: 75, 가격: 75, '판매 상태': 70, 판매처: 150,
 };
 
+/** 지난 가격이 섞인 차액 — 화면의 흐린 차액과 같은 뜻 */
+const STALE_DIFF_FORMAT = '#,##0" (지난 가격)";-#,##0" (지난 가격)"';
+
 // 칸 값은 숫자로 두고 표시 형식만 바꾼다 — 글자로 넣으면 엑셀에서 합계·정렬이 안 된다
 const PRICE_FORMAT = '#,##0';
 const SOLD_OUT_FORMAT = '#,##0" 품절"';
@@ -179,13 +182,14 @@ export async function exportSnapshotToExcel(
   data: PriceWithChange[],
   channels: ChannelInfo[],
   baseline: Channel | null,
-  filename: string
+  filename: string,
+  productCols: ProductColumns = 'twowings'
 ): Promise<void> {
   const XLSX = await import('xlsx');
   const baseName = baseline ? channelName(channels, baseline) : '';
 
-  const header: string[] = ['브랜드', '상품명', '사방넷코드'];
-  const cols: Array<{ wpx: number }> = [{ wpx: 110 }, { wpx: 280 }, { wpx: 120 }];
+  const header: string[] = [...PRODUCT_HEAD[productCols]];
+  const cols: Array<{ wpx: number }> = header.map((h) => ({ wpx: h === '상품명' ? 280 : COL_WIDTH[h] ?? 110 }));
   const linkColumns: number[] = [];
   for (const ch of channels) {
     const isBase = ch.code === baseline;
@@ -202,13 +206,12 @@ export async function exportSnapshotToExcel(
     cols.push({ wpx: 200 });
   }
 
-  const rows: Array<Array<string | number>> = data.map((item) => {
+  const rows: Array<Array<string | number | { t: 'n'; v: number; z: string }>> = data.map((item) => {
     const base = baselineShown(item, baseline);
-    const row: Array<string | number> = [
-      item.brand_name ?? '',
-      item.product_name,
-      item.sabangnet_code ?? '',
-    ];
+    const row: Array<string | number | { t: 'n'; v: number; z: string }> =
+      productCols === 'jkm'
+        ? [item.material_code ?? '', item.product_name]
+        : [item.brand_name ?? '', item.product_name, item.sabangnet_code ?? ''];
     for (const ch of channels) {
       const cp = channelPrice(item, ch.code);
       const shown = shownPrice(cp);
@@ -217,7 +220,8 @@ export async function exportSnapshotToExcel(
       if (ch.code !== baseline) {
         // 숫자로 넣어 엑셀에서 정렬·합계가 되게 한다 (음수 = 쿠팡보다 쌈)
         const cmp = vsBaseline(cp, base);
-        row.push(cmp ? cmp.diff : '');
+        // 어느 한쪽이 지난 가격이면 숫자는 그대로(정렬·합계) 두고 표시 형식으로만 알린다
+        row.push(cmp ? (cmp.stale ? { t: 'n', v: cmp.diff, z: STALE_DIFF_FORMAT } : cmp.diff) : '');
       }
       // 지난 가격이면 그 가격의 판매처 — 가격과 판매처가 엇갈리지 않게
       row.push((shown?.stale && cp?.last_known ? cp.last_known.store_name : cp?.store_name) ?? '');

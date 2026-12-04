@@ -149,6 +149,8 @@ export interface PriceWithChange {
   product_id: string;
   product_name: string;
   sabangnet_code: string | null;
+  /** JKM 품절 목록의 자재코드 — 현재가 엑셀의 JKM 상품 열 */
+  material_code?: string | null;
   brand_id: string | null;
   brand_name: string | null;
   urls: ChannelUrls;

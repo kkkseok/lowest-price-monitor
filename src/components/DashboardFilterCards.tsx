@@ -10,6 +10,8 @@ interface DashboardFilterCardsProps {
   /** 검색·브랜드가 걸려 있으면 "전체"가 아니라 결과 수임을 밝힌다 */
   isScoped: boolean;
   tolPct: number;
+  /** false면 쿠팡 비교 카드(쌈·비쌈·가격 없음)를 뺀다 — 쿠팡 가격이 있는 상품이 하나도 없을 때(JKM) */
+  compare?: boolean;
 }
 
 /**
@@ -23,8 +25,9 @@ export default function DashboardFilterCards({
   baseName,
   isScoped,
   tolPct,
+  compare = true,
 }: DashboardFilterCardsProps) {
-  const cards: Array<{ key: DashboardFilterKey; label: string; hint: string; tone: string }> = [
+  const allCards: Array<{ key: DashboardFilterKey; label: string; hint: string; tone: string }> = [
     {
       key: 'all',
       label: isScoped ? '검색 결과' : '전체 상품',
@@ -63,11 +66,13 @@ export default function DashboardFilterCards({
     },
   ];
 
+  const COMPARE_KEYS: DashboardFilterKey[] = ['cheaper', 'outOfRange', 'noBaseline'];
+  const cards = compare ? allCards : allCards.filter((c) => !COMPARE_KEYS.includes(c.key));
   const activeCard = cards.find((c) => c.key === value && c.key !== 'all');
 
   return (
     <div className="mb-4">
-    <div className="grid grid-cols-3 gap-2 lg:grid-cols-6" role="group" aria-label="상품 필터">
+    <div className={`grid grid-cols-3 gap-2 ${compare ? 'lg:grid-cols-6' : ''}`} role="group" aria-label="상품 필터">
       {cards.map((c) => {
         const active = value === c.key;
         const count = counts[c.key] ?? 0;

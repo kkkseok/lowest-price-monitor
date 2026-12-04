@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
       let query = supabase
         .from('products')
         .select(
-          'id, name, sabangnet_code, brand_id, brand:brands(id, name), channel_urls',
+          'id, name, sabangnet_code, material_code, brand_id, brand:brands(id, name), channel_urls',
           withCount ? { count: 'exact' } : undefined
         )
         .eq('is_active', true)

@@ -65,7 +65,13 @@ export default function PriceHistorySection({ productId, channels, baseline }: P
 
 function HistoryBody({ productId, channels, baseline }: Props) {
   const [period, setPeriod] = useState<Period>('30d');
-  const [pickedRaw, setPicked] = useState<Channel[]>([]);
+  const [pickedRaw, setPickedRaw] = useState<Channel[]>([]);
+  // 사용자가 채널을 고르거나 지웠으면 자동 선택을 다시 하지 않는다
+  const [touched, setTouched] = useState(false);
+  const setPicked = (next: Channel[]) => {
+    setTouched(true);
+    setPickedRaw(next);
+  };
   const [logChannel, setLogChannel] = useState<Channel | 'all'>('all');
   const [page, setPage] = useState(1);
 
@@ -82,12 +88,13 @@ function HistoryBody({ productId, channels, baseline }: Props) {
   // 기준 채널(쿠팡) 기록이 없으면 기록이 있는 첫 채널을 바로 그린다 — 등록 채널이 한 곳뿐인 상품(JKM)은
   // 펼치자마자 빈 그래프만 보이던 것
   const autoPick =
-    pickedRaw.length === 0 && !(baseline && withData.has(baseline))
+    !touched && pickedRaw.length === 0 && !(baseline && withData.has(baseline))
       ? channels.find((c) => c.code !== baseline && withData.has(c.code))?.code
       : undefined;
   const picked = autoPick ? [autoPick] : pickedRaw;
   const pickable = channels.filter((c) => c.code !== baseline && !picked.includes(c.code) && withData.has(c.code));
-  const lines = [...(baseline ? [baseline] : []), ...picked];
+  // 기록 없는 기준 채널은 범례·선에서 뺀다 — 빈 범례가 그 채널도 그려진 것처럼 보이게 한다
+  const lines = [...(baseline && withData.has(baseline) ? [baseline] : []), ...picked];
   const colorOf = (code: Channel) =>
     code === baseline ? BASE_COLOR : PICK_COLORS[picked.indexOf(code)] ?? '#9ca3af';
 
@@ -134,10 +141,12 @@ function HistoryBody({ productId, channels, baseline }: Props) {
             </button>
           ))}
         </div>
-        <span className="ml-2 inline-flex items-center gap-1.5 text-xs text-gray-700">
-          <span className="inline-block w-4 h-0.5" style={{ backgroundColor: BASE_COLOR }} aria-hidden="true" />
-          {baseline ? name(baseline) : '기준 채널 없음'}
-        </span>
+        {baseline && withData.has(baseline) && (
+          <span className="ml-2 inline-flex items-center gap-1.5 text-xs text-gray-700">
+            <span className="inline-block w-4 h-0.5" style={{ backgroundColor: BASE_COLOR }} aria-hidden="true" />
+            {name(baseline)}
+          </span>
+        )}
         {picked.map((code) => (
           <button
             key={code}
