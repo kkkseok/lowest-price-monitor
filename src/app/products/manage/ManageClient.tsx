@@ -33,7 +33,7 @@ import ProductSidePanel from '@/components/ProductSidePanel';
 import { useChannels } from '@/hooks/useChannels';
 import { visibleChannels } from '@/lib/channel-utils';
 import { dateKeyKST } from '@/lib/date-utils';
-import { detailHref } from '@/lib/back-link';
+import { detailHref, parseBack } from '@/lib/back-link';
 import { useHereHref } from '@/hooks/useHereHref';
 
 // SheetJS를 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
@@ -80,6 +80,8 @@ export default function ManageProductsPage() {
   const channels = useMemo(() => visibleChannels(registry ?? []), [registry]);
   const searchParams = useSearchParams();
   const focusId = searchParams.get('id');
+  // 상세의 '상품 수정'으로 한 상품만 연 경우, 다시 상세로 갈 때 처음 목록(대시보드 등)으로 돌아가게 넘겨받은 주소
+  const passBack = focusId ? parseBack(searchParams.get('back'))?.href ?? null : null;
 
   const [search, setSearchRaw] = useUrlState('q', '', stringCodec);
   const [statusFilter, setStatusFilterRaw] = useUrlState<StatusFilter>(
@@ -866,11 +868,11 @@ export default function ManageProductsPage() {
           onDirtyChange={setPanelDirty}
           onToggleActive={() => handleToggleActive(panelProduct.id)}
           onDelete={() => setConfirmDelete({ ids: [panelProduct.id], label: panelProduct.name })}
-          detailHref={detailHref(panelProduct.id, here)}
+          detailHref={detailHref(panelProduct.id, passBack ?? here)}
           onOpenDetail={(e) => {
             if (!panelDirty) return;
             e.preventDefault();
-            const href = detailHref(panelProduct.id, here);
+            const href = detailHref(panelProduct.id, passBack ?? here);
             setConfirmDiscard(() => () => {
               setPanelDirty(false);
               router.push(href);
