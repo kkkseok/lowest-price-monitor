@@ -203,7 +203,7 @@ export default function ExportPage() {
   }, [selected, hydrated, company, scope]);
 
   const selectAll = scope === 'all';
-  const rawTooOld = mode === 'raw' && startDate < rawCutoffISO();
+  const rawTooOld = mode === 'raw' && !!startDate && startDate < rawCutoffISO(); // 날짜가 비면 '보관 기간 지남'이 아니라 날짜 입력 안내만
 
   const toggleProduct = (id: string, name: string | null) => {
     setSelected((prev) => {
@@ -786,7 +786,7 @@ export default function ExportPage() {
             선택한 조건의 예시 최대 {PREVIEW_LINES}줄이에요. 줄 순서는 실제 파일과 다를 수 있어요.
           </span>
         </div>
-        {rawTooOld || noSelection ? (
+        {rawTooOld || noSelection || noDates ? (
           <p className="text-sm text-gray-400">조건을 고르면 여기에 보여 줘요.</p>
         ) : estLoading ? (
           <p className="text-sm text-gray-400">불러오는 중…</p>
