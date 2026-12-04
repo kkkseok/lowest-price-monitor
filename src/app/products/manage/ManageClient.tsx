@@ -489,6 +489,13 @@ export default function ManageProductsPage() {
     else apply();
   }
   const goPage = (next: number) => guardList(() => setPage(next));
+  // 아래쪽 이동은 새 쪽의 첫 상품부터 보이게 목록 위로 올린다 (대시보드와 같은 방식)
+  const listTopRef = useRef<HTMLDivElement>(null);
+  const goPageFromBottom = (next: number) =>
+    guardList(() => {
+      setPage(next);
+      listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
 
   // 입력 중에 메뉴 등 링크로 화면을 떠나면 같은 확인을 띄운다(새로고침·창 닫기는 브라우저 확인)
   useEffect(() => {
@@ -702,6 +709,7 @@ export default function ManageProductsPage() {
         </div>
       )}
 
+      <div ref={listTopRef} className="scroll-mt-4" />
       {/* 위쪽 페이지 이동 — 목록 끝까지 내리지 않고 쪽을 넘기게 (대시보드와 같은 컴포넌트) */}
       {!focusId && !listLoading && !error && total > PAGE_SIZE && (
         <div className="mb-2 flex justify-end">
@@ -884,7 +892,7 @@ export default function ManageProductsPage() {
         <div className="mt-4 mb-20 md:mb-4 flex items-center justify-center gap-3 text-sm">
           <button
             type="button"
-            onClick={() => goPage(Math.max(1, page - 1))}
+            onClick={() => goPageFromBottom(Math.max(1, page - 1))}
             disabled={page <= 1}
             className="min-h-9 px-3 py-1.5 border border-gray-300 rounded bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -898,7 +906,7 @@ export default function ManageProductsPage() {
           </span>
           <button
             type="button"
-            onClick={() => goPage(page + 1)}
+            onClick={() => goPageFromBottom(page + 1)}
             disabled={page >= Math.ceil(total / PAGE_SIZE)}
             className="min-h-9 px-3 py-1.5 border border-gray-300 rounded bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
