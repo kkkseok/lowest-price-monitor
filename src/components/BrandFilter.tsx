@@ -38,15 +38,27 @@ export default function BrandFilter({
   const panelId = `${useId()}-panel`;
   // 오른쪽 끝에 맞춰 여는 메뉴가 좁은 화면에서 왼쪽으로 잘리지 않게 화면 안으로 민다
   const panelRef = useRef<HTMLDivElement>(null);
+  // 열려 있는 동안 화면·필터 줄이 바뀌면(고른 브랜드 칩이 생기는 등) 버튼이 옮겨지므로 그때마다 다시 맞춘다
   useLayoutEffect(() => {
     const el = panelRef.current;
     if (!open || !el) return;
-    el.style.transform = '';
-    const r = el.getBoundingClientRect();
-    const margin = 8;
-    const shift = r.left < margin ? margin - r.left : r.right > window.innerWidth - margin ? window.innerWidth - margin - r.right : 0;
-    if (shift) el.style.transform = `translateX(${shift}px)`;
-  }, [open, selected]); // 고르면 버튼 글자가 바뀌어 줄이 넘어갈 수 있어 다시 맞춘다
+    const fit = () => {
+      el.style.transform = '';
+      const r = el.getBoundingClientRect();
+      const margin = 8;
+      const shift =
+        r.left < margin ? margin - r.left : r.right > window.innerWidth - margin ? window.innerWidth - margin - r.right : 0;
+      if (shift) el.style.transform = `translateX(${shift}px)`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(document.body);
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [open, selected]);
 
   useEffect(() => {
     if (brandsProp) return;
