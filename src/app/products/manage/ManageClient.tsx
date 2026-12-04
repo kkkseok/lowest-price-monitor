@@ -702,6 +702,19 @@ export default function ManageProductsPage() {
         </div>
       )}
 
+      {/* 위쪽 페이지 이동 — 목록 끝까지 내리지 않고 쪽을 넘기게 (대시보드와 같은 컴포넌트) */}
+      {!focusId && !listLoading && !error && total > PAGE_SIZE && (
+        <div className="mb-2 flex justify-end">
+          <Pagination
+            page={page}
+            totalPages={Math.ceil(total / PAGE_SIZE)}
+            totalItems={total}
+            onChange={goPage}
+            compact
+          />
+        </div>
+      )}
+
       {/* 목록 — 모바일 카드 리스트 */}
       <div className="md:hidden mb-20">
         {listLoading && (
@@ -738,19 +751,6 @@ export default function ManageProductsPage() {
           </div>
         )}
       </div>
-
-      {/* 위쪽 페이지 이동 — 목록 끝까지 내리지 않고 쪽을 넘기게 (대시보드와 같은 컴포넌트) */}
-      {!focusId && !listLoading && !error && total > PAGE_SIZE && (
-        <div className="mb-2 flex justify-end">
-          <Pagination
-            page={page}
-            totalPages={Math.ceil(total / PAGE_SIZE)}
-            totalItems={total}
-            onChange={goPage}
-            compact
-          />
-        </div>
-      )}
 
       {/* 목록 — 데스크톱 테이블 */}
       <div className="hidden md:block bg-white rounded-lg shadow-sm border border-gray-200">
