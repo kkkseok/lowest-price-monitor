@@ -61,7 +61,11 @@ export default function SearchInput({
       {value ? (
         <button
           type="button"
-          onClick={() => onChange('')}
+          onClick={() => {
+            onChange('');
+            // 버튼이 사라지며 초점이 풀리지 않게 — 지우고 바로 다시 입력할 수 있도록
+            inputRef.current?.focus();
+          }}
           className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-sm"
           aria-label="검색어 지우기"
         >
