@@ -430,11 +430,12 @@ export default function ExportPage() {
     }
   };
 
+  // 오늘을 포함해 N일 — 시작일은 N-1일 전
   const presets: { label: string; apply: () => void }[] = [
     { label: '오늘', apply: () => { setStartDate(todayISO()); setEndDate(todayISO()); } },
-    { label: '최근 7일', apply: () => { setStartDate(daysAgoISO(7)); setEndDate(todayISO()); } },
-    { label: '최근 30일', apply: () => { setStartDate(daysAgoISO(30)); setEndDate(todayISO()); } },
-    { label: '최근 90일', apply: () => { setStartDate(daysAgoISO(90)); setEndDate(todayISO()); } },
+    { label: '최근 7일', apply: () => { setStartDate(daysAgoISO(6)); setEndDate(todayISO()); } },
+    { label: '최근 30일', apply: () => { setStartDate(daysAgoISO(29)); setEndDate(todayISO()); } },
+    { label: '최근 90일', apply: () => { setStartDate(daysAgoISO(89)); setEndDate(todayISO()); } },
     { label: '이번 달', apply: () => { setStartDate(startOfMonthISO()); setEndDate(todayISO()); } },
   ];
 

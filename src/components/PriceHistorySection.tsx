@@ -24,7 +24,8 @@ const PICK_COLORS = ['#2563eb', '#ea580c', '#0d9488'];
 
 function startDateOf(period: Period): string | undefined {
   if (period === 'all') return undefined;
-  return daysAgoKeyKST(period === '7d' ? 7 : period === '30d' ? 30 : 90);
+  // 오늘을 포함해 N일 — 이력 내보내기 기간 버튼과 같은 기준
+  return daysAgoKeyKST(period === '7d' ? 6 : period === '30d' ? 29 : 89);
 }
 
 interface Props {
