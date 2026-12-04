@@ -481,7 +481,12 @@ export default function ManageProductsPage() {
       setPanelDirty(false);
       apply();
     };
-    if (panelDirty && panelProduct !== null) setConfirmDiscard(() => go);
+    // 버리기로 했으면 패널도 닫는다 — 같은 상품이 새 목록에 남아도 입력값이 그대로 남지 않게
+    if (panelDirty && panelProduct !== null)
+      setConfirmDiscard(() => () => {
+        setPanelId(null);
+        go();
+      });
     else go();
   }
   const goPage = (next: number) => guardList(() => setPage(next));
