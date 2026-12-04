@@ -39,3 +39,19 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * 오른쪽 패널(상품 등록·수정)이 열려 있으면 알림이 패널의 닫기(×)를 가리지 않게 옮긴다.
+ * 넓은 화면은 패널 왼쪽, 패널이 화면을 다 덮는 휴대폰은 아래 버튼 줄 위로.
+ */
+body:has([data-side-panel]) [data-toast-region] {
+  top: auto;
+  bottom: 5rem;
+}
+@media (min-width: 640px) {
+  body:has([data-side-panel]) [data-toast-region] {
+    top: 1rem;
+    bottom: auto;
+    right: calc(480px + 1rem);
+  }
+}

@@ -53,6 +53,7 @@ export default function ProductSidePanel({
   return (
     <aside
       aria-label={product ? `${product.name} 수정` : '새 상품 등록'}
+      data-side-panel
       className="fixed inset-y-0 right-0 z-40 w-full sm:w-[480px] bg-white border-l border-gray-200 shadow-xl flex flex-col"
     >
       <div className="px-4 pt-4 pb-3 border-b border-gray-100">
