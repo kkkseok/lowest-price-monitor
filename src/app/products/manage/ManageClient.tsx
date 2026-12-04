@@ -215,8 +215,8 @@ export default function ManageProductsPage() {
     uncategorized: facets?.uncategorized ?? 0,
   };
 
-  // 적용된 필터 요약
-  const activeChips = useMemo(() => {
+  // 적용된 필터 요약 — 메모하지 않는다: 해제 버튼이 최신 편집 상태(입력 중 확인)를 봐야 한다
+  const activeChips = (() => {
     const items: Array<{
       label: string;
       tone?: 'search' | 'filter' | 'brand';
@@ -267,16 +267,18 @@ export default function ManageProductsPage() {
       }
     }
     return items;
-    // setter들은 useUrlState의 안정 참조 + setPage 조합이라 deps 불필요
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, statusFilter, brandSelection, opsPreset, brands, channels]);
+  })();
 
-  const clearAllFilters = () => {
-    setSearch('');
-    setStatusFilter('all');
-    setOpsPreset('none');
-    setBrandSelection(new Set());
-  };
+  // 확인 한 번에 전부 — 개별 setter를 이어 부르면 확인이 마지막 것만 남는다
+  const clearAllFilters = () =>
+    guardList(() => {
+      setSearchRaw('');
+      setStatusFilterRaw('all');
+      setOpsPresetRaw('none');
+      setBrandSelectionRaw(new Set());
+      setPage(1);
+      setSelected(new Set());
+    });
 
   const allVisibleSelected =
     displayItems.length > 0 && displayItems.every((p) => selected.has(p.id));
