@@ -93,6 +93,22 @@ export function parseWshopping(res: SiteResponse): ScrapeResult | null {
   return app === null ? base : { price: app, storeName: null, stockStatus: base?.stockStatus ?? null };
 }
 
+/** 한미양행: 화면 판매가 `<ins class="textContent">`(정가 취소선 옆) = 상품 JSON salePrice (2026-12-04 대조) */
+export function parseWapleshop(res: SiteResponse): ScrapeResult | null {
+  const shown = res.body.match(/<ins class="textContent">([\d,]+)<\/ins>/)?.[1];
+  return result(toPrice(shown ?? res.body.match(/"salePrice":(\d+)/)?.[1]), null);
+}
+
+/** 코오롱(고도몰): regularPrice = 화면 판매가 (정가 33,900 취소선 → 24,900 상품에서 24900, 2026-12-04 대조) */
+export function parseWstore(res: SiteResponse): ScrapeResult | null {
+  return result(toPrice(res.body.match(/regularPrice\s*:\s*([\d.]+)/)?.[1]), null);
+}
+
+/** 농협몰: 상단 대표가 data-price */
+export function parseNonghyupmall(res: SiteResponse): ScrapeResult | null {
+  return result(toPrice(res.body.match(/product-top-info-price[^>]*data-price\s*=\s*"(\d+)"/)?.[1]), null);
+}
+
 // ── 브라우저로 그린 HTML ──────────────────────────────────────────────────
 
 /** 홈앤쇼핑: 상품 정보 변수(flarelane_goods)의 이 상품 sale_price, 없으면 판매가 hidden input */

@@ -44,6 +44,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/scraper/` — 수집 로직
   - `channels/{coupang,naver,danawa}.ts` — 전용 파서
   - `sites/` — 그 외 채널. **채널 코드가 아니라 URL 도메인**으로 사이트 규칙(`registry.ts`: 전송 방식 http/scrapling/browser·전용 파서·요청 예산)을 고른다. browser는 렌더 후 가격이 생기는 사이트용(Scrapling 워커의 브라우저 모드, `waitFor` 셀렉터로 대기). 규칙 없는 사이트는 JSON-LD/메타 태그 공통 추출. 점검: `npx tsx scripts/diagnose-sites.ts <업로드양식.xlsx>`
+  - `sites/sale-status.ts` — 품절 확인 대상 14개 사이트의 판매 상태 판독(jkm `read.ts` 이식). **판매중 신호가 있을 때만 판매중, 모르는 값은 품절, 신호 없으면 확인 실패(null)** — 이 원칙은 바꾸지 말 것. 대상 사이트는 파서의 판매 상태보다 판독이 우선하고, HTTP 상태·본문 크기 검사 전에 판독해 가격 없는 품절(매진 안내 등)도 품절로 남긴다. 판독 실패 시 5초 뒤 한 번 재요청
   - `brightdata.ts` — Web Unlocker 호출 + 사용량 버퍼 + 채널별 circuit breaker
   - `crawler/` — 크롤러 채널 공용: Scrapling Python 워커 클라이언트(`scripts/crawler/fetch_worker.py`), 사이트별 요청 예산(배치·휴식·차단 시 중단)
   - `index.ts` — `collectAll`: 레지스트리 기반 채널 병렬 수집, 이상치 재수집, bulk insert
