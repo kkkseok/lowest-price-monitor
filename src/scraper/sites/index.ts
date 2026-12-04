@@ -18,12 +18,21 @@ function isBlocked(status: number): boolean {
   return status === 403 || status === 418 || status === 429;
 }
 
+/** 수집하지 않는 사이트(사이트 규칙 paused) — 수집기는 실패가 아니라 '건너뜀'으로 남긴다 */
+export class SitePausedError extends Error {
+  constructor(readonly reason: string) {
+    super(`수집하지 않는 사이트: ${reason}`);
+    this.name = 'SitePausedError';
+  }
+}
+
 /** 판독 신호가 없을 때 다시 받기 전 대기 — jkm 품절 배치와 같은 값 */
 const RECHECK_MS = 5_000;
 
 /** 전용 파서가 없는 채널(쿠팡·네이버 외)의 수집 — URL 도메인으로 사이트 규칙을 고른다 */
 export async function scrapeSite(url: string): Promise<ScrapeResult | null> {
   const site = siteFor(url);
+  if (site.paused) throw new SitePausedError(site.paused);
   const budget = budgetFor(site.id, { ...SITE_BUDGET_DEFAULTS, ...site.budget });
 
   const target = site.requestUrl ? site.requestUrl(url) : url;

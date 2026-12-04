@@ -24,7 +24,7 @@ export const FAILURE_CAUSE_HINTS: Record<FailureCause, string> = {
   blocked: '채널이 자동 수집을 막았어요',
   timeout: '페이지를 받아 오지 못했어요. 다음 수집에서 다시 시도해요',
   parse: '페이지에서 가격을 찾지 못했어요 (페이지가 바뀌었을 수 있어요)',
-  skipped: '같은 채널 접속이 막혀 이번에는 건너뛰었어요',
+  skipped: '이번 수집에서는 요청하지 않았어요 (채널 접속이 막혔거나 수집하지 않는 사이트예요)',
   other: '수집 중 오류가 났어요',
 };
 

@@ -38,12 +38,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 디렉터리 구조
 - `src/app/` — Next.js App Router (페이지 + API 라우트)
   - 페이지: `/` 대시보드, `products/[id]` 가격 상세, `products/manage` 상품 관리, `export` 이력 내보내기, `errors` 수집 실패, `brightdata` 사용량(개발자 전용)
-  - API: `dashboard`(메인 화면 통합), `products`(CRUD·bulk·`[id]/current`), `channels`, `brands`, `prices`, `collect/health`, `export`, `errors`, `brightdata`
+  - API: `dashboard`(메인 화면 통합), `products`(CRUD·bulk·`[id]/current`·`soldout-import`=JKM 품절 목록 업로드), `channels`, `brands`, `prices`, `collect/health`, `export`, `errors`, `brightdata`
 - `src/components/` — React 컴포넌트. 대시보드 `ComparisonTable`/`ComparisonCardList`, 상품 관리의 오른쪽 패널 `ProductSidePanel`(본문은 등록·수정 공용 `ProductForm`), 가격 상세 `ProductCurrentPanel`·`ChannelDetailList`(현재가 표)·`PriceHistorySection`(접힌 이력, 펼칠 때 조회)
 - `src/hooks/` — 클라이언트 데이터 훅 (`useDashboard`, `useChannels`, `useUrlState` 등)
 - `src/scraper/` — 수집 로직
   - `channels/{coupang,naver,danawa}.ts` — 전용 파서
   - `sites/` — 그 외 채널. **채널 코드가 아니라 URL 도메인**으로 사이트 규칙(`registry.ts`: 전송 방식 http/scrapling/browser·전용 파서·요청 예산)을 고른다. browser는 렌더 후 가격이 생기는 사이트용(Scrapling 워커의 브라우저 모드, `waitFor` 셀렉터로 대기). 규칙 없는 사이트는 JSON-LD/메타 태그 공통 추출. 점검: `npx tsx scripts/diagnose-sites.ts <업로드양식.xlsx>`
+  - 사이트 규칙 `paused`: 가격을 받을 수 없는 사이트(제이슨딜 3종·이지웰·에이블리·스마트스토어, 2026-12-04) — 주소는 상품에 두되 요청하지 않고 '건너뜀'으로 남긴다. 스마트스토어는 같은 PC의 네이버 수집까지 막힐 수 있어 켜지 말 것
   - `sites/sale-status.ts` — 품절 확인 대상 14개 사이트의 판매 상태 판독(jkm `read.ts` 이식). **판매중 신호가 있을 때만 판매중, 모르는 값은 품절, 신호 없으면 확인 실패(null)** — 이 원칙은 바꾸지 말 것. 대상 사이트는 파서의 판매 상태보다 판독이 우선하고, HTTP 상태·본문 크기 검사 전에 판독해 가격 없는 품절(매진 안내 등)도 품절로 남긴다. 판독 실패 시 5초 뒤 한 번 재요청
   - `brightdata.ts` — Web Unlocker 호출 + 사용량 버퍼 + 채널별 circuit breaker
   - `crawler/` — 크롤러 채널 공용: Scrapling Python 워커 클라이언트(`scripts/crawler/fetch_worker.py`), 사이트별 요청 예산(배치·휴식·차단 시 중단)
@@ -71,7 +72,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **비교 기준(baseline)**: 대시보드의 모든 비교는 쿠팡 대비. 다른 채널은 채널마다 한 열로 가격과 쿠팡 대비 차액(원)만 단순 표시한다 (어느 한쪽이 지난 가격이면 차액을 회색으로). 가격 차이만으로 "URL이 틀렸다"는 경고를 띄우지 않는다 — 쿠팡 특가 하나에 거의 모든 채널이 걸려 2026-12-01 제거했다. 수집 단계의 이상치는 `is_suspicious`로 따로 다룬다
 - **channel_urls**: `products.channel_urls` jsonb `{채널코드: URL}`. 구 컬럼 `coupang_url/naver_url/danawa_url`과 동기화 트리거는 023에서 삭제 — 다시 만들지 말 것
 - **stock_status**: 파서가 판정한 판매 상태(`in_stock`/`sold_out`, 근거 없으면 null). 가격과 독립 — 품절이어도 가격을 기록할 수 있다. 반대로 가격 없는 품절 페이지(판매하지 않는 상품·매진 안내 등)는 `price=null` + `sold_out`으로 기록한다(026 제약: 가격이 비면 반드시 품절). 화면에서는 "지금 가격 없음"(현재가 0)으로 다루고 마지막 가격을 지난 가격으로 보여 준다
-- **company**: 상품의 회사 `jkm`/`twowings`(026, 기본 투윙스). 품절 목록 업로드분이 JKM. `material_code`는 품절 목록의 자재코드(표시용, 키 아님)
+- **company**: 상품의 회사 `jkm`/`twowings`(026, 기본 투윙스). 품절 목록 업로드분이 JKM(`lib/soldout-list`: 자재코드 행 = 상품, 한 칸의 두 번째 주소부터 별도 상품, 재업로드는 URL로 맞추고 빠진 상품은 비활성화). `material_code`는 품절 목록의 자재코드(표시용, 키 아님)
 - **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다. 가격 상세 화면에는 표시하지 않는다(채널명이 두 줄이 돼 사용자 요청으로 뺌) — DB·원본 기록 엑셀에만
 - **price_logs**: 모든 수집 이력 (히스토리). 차트·Export의 원천 데이터
 - **collect_requests**: 수집 실행 기록 — 크론 샤드의 진행률(`progress_done/total`)·결과. 화면에서 수집을 시작하는 기능(즉시 수집)은 2026-11-30 제거 — 다시 만들지 말 것 (외부 호출로 과금·차단 유발)
