@@ -335,7 +335,7 @@ export default function Home() {
           <button
             onClick={handleExportSnapshot}
             // 조건을 바꿔 다시 불러오는 동안에는 잠근다 — 화면(이전 결과)과 파일(새 조건)이 달라지지 않게
-            disabled={exporting || total === 0 || loading || searchPending}
+            disabled={exporting || total === 0 || loading || searchPending || !!error}
             title="지금 화면의 검색·필터·정렬 결과를 현재가로 내려받아요. 기간별 이력은 '이력 내보내기' 메뉴에서 받을 수 있어요."
             className="flex-1 sm:flex-none min-h-9 px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 text-sm"
           >
