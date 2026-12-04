@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -167,13 +168,15 @@ export default function Home() {
   const toast = useToast();
 
   // 상세에서 같은 조건의 목록으로 돌아오고, 이 페이지 순서대로 이전/다음 상품을 열 수 있게 남긴다
+  // 목록이 그대로여도 주소(차액·%·기준 등)가 바뀌면 다시 남긴다 — 상세는 주소가 맞을 때만 이전/다음을 보인다
+  const urlSearch = useSearchParams().toString();
   useEffect(() => {
     if (typeof window === 'undefined' || items.length === 0) return;
     saveDashboardContext(
       `${window.location.pathname}${window.location.search}`,
       items.map((i) => ({ id: i.product_id, name: i.product_name }))
     );
-  }, [items]);
+  }, [items, urlSearch]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const listTopRef = useRef<HTMLDivElement>(null);

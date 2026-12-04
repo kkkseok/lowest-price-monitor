@@ -73,7 +73,12 @@ function useFitToViewport() {
  */
 const SCROLL_KEY = 'dashboard:tableScroll';
 function useRestoreBoxScroll(boxRef: React.RefObject<HTMLDivElement | null>, ready: boolean) {
-  const pos = useRef<{ q: string; top: number; left: number } | null>(null);
+  const pos = useRef<{ top: number; left: number } | null>(null);
+  // 저장할 주소는 마지막으로 그린 때의 것 — 스크롤 없이 쪽만 넘긴 뒤 상세로 가도 그 쪽 주소로 남게
+  const shownSearch = useRef('');
+  useLayoutEffect(() => {
+    shownSearch.current = location.search;
+  });
   const restored = useRef(false);
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -90,13 +95,13 @@ function useRestoreBoxScroll(boxRef: React.RefObject<HTMLDivElement | null>, rea
   useLayoutEffect(
     () => () => {
       try {
-        if (pos.current) sessionStorage.setItem(SCROLL_KEY, JSON.stringify(pos.current));
+        if (pos.current) sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ q: shownSearch.current, ...pos.current }));
       } catch {}
     },
     []
   );
   return (e: React.UIEvent<HTMLDivElement>) => {
-    pos.current = { q: location.search, top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft };
+    pos.current = { top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft };
   };
 }
 
