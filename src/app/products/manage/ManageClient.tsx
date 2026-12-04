@@ -127,7 +127,7 @@ export default function ManageProductsPage() {
   };
 
   const brandIdsArr = useMemo(() => [...brandSelection].sort(), [brandSelection]);
-  const { items, total, facets, loading, error, refetch } = useProductList({
+  const { items, total, facets, loading, error, refetch, searchPending } = useProductList({
     page,
     pageSize: PAGE_SIZE,
     q: search,
@@ -596,7 +596,8 @@ export default function ManageProductsPage() {
           <button
             type="button"
             onClick={selectAllFiltered}
-            disabled={selectingAll}
+            // 새 결과가 보이기 전에는 잠근다 — 보이는 건수와 실제 선택 범위가 달라지지 않게
+            disabled={selectingAll || loading || searchPending}
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
             {selectingAll

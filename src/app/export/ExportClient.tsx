@@ -168,6 +168,7 @@ export default function ExportPage() {
     loading: productsLoading,
     error: productsError,
     refetch: refetchProducts,
+    searchPending: productsSearchPending,
   } = useProductList({
     page: listPage,
     pageSize: LIST_PAGE_SIZE,
@@ -585,14 +586,15 @@ export default function ExportPage() {
         <div className="flex flex-wrap gap-2 mb-3 text-sm">
           <button
             onClick={selectFilteredAll}
-            disabled={bulkSelecting}
+            // 새 결과가 보이기 전에는 잠근다 — 보이는 건수와 실제 선택 범위가 달라지지 않게
+            disabled={bulkSelecting || productsLoading || productsSearchPending}
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
             검색 결과 {productTotal.toLocaleString('ko-KR')}개 모두 선택
           </button>
           <button
             onClick={deselectFilteredAll}
-            disabled={bulkSelecting}
+            disabled={bulkSelecting || productsLoading || productsSearchPending}
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
             검색 결과 선택 해제
