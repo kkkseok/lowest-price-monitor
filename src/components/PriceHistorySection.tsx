@@ -24,7 +24,8 @@ const PICK_COLORS = ['#2563eb', '#ea580c', '#0d9488'];
 
 function startDateOf(period: Period): string | undefined {
   if (period === 'all') return undefined;
-  return daysAgoKeyKST(period === '7d' ? 7 : period === '30d' ? 30 : 90);
+  // 오늘을 포함해 N일 — 이력 내보내기 기간 버튼과 같은 기준
+  return daysAgoKeyKST(period === '7d' ? 6 : period === '30d' ? 29 : 89);
 }
 
 interface Props {
@@ -65,7 +66,13 @@ export default function PriceHistorySection({ productId, channels, baseline }: P
 
 function HistoryBody({ productId, channels, baseline }: Props) {
   const [period, setPeriod] = useState<Period>('30d');
-  const [picked, setPicked] = useState<Channel[]>([]);
+  const [pickedRaw, setPickedRaw] = useState<Channel[]>([]);
+  // 사용자가 채널을 고르거나 지웠으면 자동 선택을 다시 하지 않는다
+  const [touched, setTouched] = useState(false);
+  const setPicked = (next: Channel[]) => {
+    setTouched(true);
+    setPickedRaw(next);
+  };
   const [logChannel, setLogChannel] = useState<Channel | 'all'>('all');
   const [page, setPage] = useState(1);
 
@@ -78,9 +85,25 @@ function HistoryBody({ productId, channels, baseline }: Props) {
   }, [raw, channels]);
 
   const name = (code: Channel) => channels.find((c) => c.code === code)?.name ?? code;
-  const withData = useMemo(() => new Set(data.map((l) => l.channel)), [data]);
-  const pickable = channels.filter((c) => c.code !== baseline && !picked.includes(c.code) && withData.has(c.code));
-  const lines = [...(baseline ? [baseline] : []), ...picked];
+  // 가격이 있는 기록만 — 가격 없는 품절 기록뿐인 채널은 선을 그릴 수 없어 범례·자동 선택에서 뺀다
+  const withData = useMemo(
+    () => new Set(data.filter((l) => l.price !== null && l.price > 0).map((l) => l.channel)),
+    [data]
+  );
+  // 기준 채널(쿠팡) 기록이 없으면 기록이 있는 첫 채널을 바로 그린다 — 등록 채널이 한 곳뿐인 상품(JKM)은
+  // 펼치자마자 빈 그래프만 보이던 것
+  const autoPick =
+    !touched && pickedRaw.length === 0 && !(baseline && withData.has(baseline))
+      ? channels.find((c) => c.code !== baseline && withData.has(c.code))?.code
+      : undefined;
+  // 기간을 줄여 가격이 없어진 선택은 범례·선·3개 한도에서 뺀다(고른 상태는 남겨 기간을 늘리면 다시 보인다)
+  const picked = autoPick ? [autoPick] : pickedRaw.filter((c) => withData.has(c)).slice(0, MAX_PICKED);
+  // 자동으로 보이는 채널(기준가가 없을 때)도 이미 그래프에 있으니 추가 목록에서 뺀다
+  const pickable = channels.filter(
+    (c) => c.code !== baseline && c.code !== autoPick && !pickedRaw.includes(c.code) && withData.has(c.code)
+  );
+  // 기록 없는 기준 채널은 범례·선에서 뺀다 — 빈 범례가 그 채널도 그려진 것처럼 보이게 한다
+  const lines = [...(baseline && withData.has(baseline) ? [baseline] : []), ...picked];
   const colorOf = (code: Channel) =>
     code === baseline ? BASE_COLOR : PICK_COLORS[picked.indexOf(code)] ?? '#9ca3af';
 
@@ -95,12 +118,18 @@ function HistoryBody({ productId, channels, baseline }: Props) {
     .filter(Boolean)
     .join('. ');
 
+  // 수집 기록은 가격 없는 품절 기록도 보여 준다 — 그래프 기준(가격 있는 채널)과 따로
+  const withAnyRecord = useMemo(() => new Set(data.map((l) => l.channel)), [data]);
+  const logFilter: Channel | 'all' = logChannel !== 'all' && withAnyRecord.has(logChannel) ? logChannel : 'all';
+  // 조회가 끝났는데 고른 채널의 기록이 없으면 선택도 '전체'로 — 기간을 넓혔을 때 예전 필터가 되살아나지 않게
+  // (렌더 중 상태 맞추기 — 조건이 한 번 풀리면 다시 들어오지 않는다)
+  if (!loading && !error && logChannel !== 'all' && !withAnyRecord.has(logChannel)) setLogChannel('all');
   const logs = useMemo(
     () =>
       data
-        .filter((l) => logChannel === 'all' || l.channel === logChannel)
+        .filter((l) => logFilter === 'all' || l.channel === logFilter)
         .sort((a, b) => b.collected_at.localeCompare(a.collected_at)),
-    [data, logChannel]
+    [data, logFilter]
   );
   const totalPages = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -127,15 +156,17 @@ function HistoryBody({ productId, channels, baseline }: Props) {
             </button>
           ))}
         </div>
-        <span className="ml-2 inline-flex items-center gap-1.5 text-xs text-gray-700">
-          <span className="inline-block w-4 h-0.5" style={{ backgroundColor: BASE_COLOR }} aria-hidden="true" />
-          {baseline ? name(baseline) : '기준 채널 없음'}
-        </span>
+        {baseline && withData.has(baseline) && (
+          <span className="ml-2 inline-flex items-center gap-1.5 text-xs text-gray-700">
+            <span className="inline-block w-4 h-0.5" style={{ backgroundColor: BASE_COLOR }} aria-hidden="true" />
+            {name(baseline)}
+          </span>
+        )}
         {picked.map((code) => (
           <button
             key={code}
             type="button"
-            onClick={() => setPicked(picked.filter((c) => c !== code))}
+            onClick={() => setPicked(pickedRaw.filter((c) => c !== code))}
             aria-label={`${name(code)} 선 빼기`}
             className="inline-flex items-center gap-1.5 rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-700 hover:bg-gray-50"
           >
@@ -146,7 +177,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
         {picked.length < MAX_PICKED && pickable.length > 0 && (
           <select
             value=""
-            onChange={(e) => e.target.value && setPicked([...picked, e.target.value])}
+            onChange={(e) => e.target.value && setPicked([...(autoPick ? [autoPick] : []), ...pickedRaw, e.target.value])}
             aria-label="비교할 채널 추가"
             className="rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700"
           >
@@ -189,7 +220,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
                 수집 기록 <span className="ml-1 text-xs font-normal text-gray-500">{logs.length.toLocaleString('ko-KR')}건</span>
               </h3>
               <select
-                value={logChannel}
+                value={logFilter}
                 onChange={(e) => {
                   setLogChannel(e.target.value);
                   setPage(1);
@@ -199,7 +230,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
               >
                 <option value="all">전체 채널</option>
                 {channels
-                  .filter((c) => withData.has(c.code))
+                  .filter((c) => withAnyRecord.has(c.code))
                   .map((c) => (
                     <option key={c.code} value={c.code}>
                       {c.name}

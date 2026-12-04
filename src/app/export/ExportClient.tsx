@@ -1,5 +1,7 @@
 'use client';
 
+import { useCompany } from '@/components/RoleProvider';
+
 import { useState, useEffect, useMemo } from 'react';
 import { useProductList } from '@/hooks/useProductList';
 import {
@@ -35,7 +37,14 @@ import {
   type ProductIdsResponse,
 } from '@/types/database';
 
-const STORAGE_KEY = 'export:lastSelectedIds';
+/** 미리보기에서 오른쪽 채널을 볼 때도 어느 상품 줄인지 보이게 상품명 열만 고정 */
+const STICKY_NAME_HEAD = 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_0_#e5e7eb]';
+const STICKY_NAME_CELL = 'sticky left-0 bg-white shadow-[1px_0_0_0_#e5e7eb]';
+
+/** 회사마다 상품이 달라 마지막 선택도 회사별로 — 다른 회사 상품이 선택 목록에 남지 않게 */
+const storageKey = (company: string) => `export:lastSelectedIds:${company}`;
+// 마지막 범위(전체/직접 선택) — 선택 목록만 저장하면 '전체'로 받은 뒤에도 다시 열 때 직접 선택으로 돌아간다
+const scopeKey = (company: string) => `export:lastScope:${company}`;
 const LIST_PAGE_SIZE = 50;
 /** 이 수를 넘는 선택은 칩 대신 개수 요약만 표시 (이름을 모두 들고 있지 않음) */
 const CHIP_DISPLAY_LIMIT = 50;
@@ -80,9 +89,9 @@ function rawCutoffISO() {
 /** 선택 상태 — id → 상품명(모르면 null). 이름은 칩 표시용으로만 쓴다 */
 type SelectionMap = Map<string, string | null>;
 
-function loadSavedSelection(): SelectionMap {
+function loadSavedSelection(company: string): SelectionMap {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(storageKey(company));
     if (!saved) return new Map();
     const parsed = JSON.parse(saved) as Array<string | { id: string; name?: string | null }>;
     const map: SelectionMap = new Map();
@@ -98,8 +107,9 @@ function loadSavedSelection(): SelectionMap {
 }
 
 export default function ExportPage() {
+  const company = useCompany();
   const toast = useToast();
-  const [startDate, setStartDate] = useState(() => daysAgoISO(30));
+  const [startDate, setStartDate] = useState(() => daysAgoISO(29));
   const [endDate, setEndDate] = useState(todayISO);
   const [selected, setSelected] = useState<SelectionMap>(new Map());
   const [hydrated, setHydrated] = useState(false);
@@ -156,6 +166,9 @@ export default function ExportPage() {
     total: productTotal,
     facets,
     loading: productsLoading,
+    error: productsError,
+    refetch: refetchProducts,
+    searchPending: productsSearchPending,
   } = useProductList({
     page: listPage,
     pageSize: LIST_PAGE_SIZE,
@@ -168,24 +181,29 @@ export default function ExportPage() {
   // localStorage에서 마지막 선택 복원 — 서버 렌더에는 localStorage가 없어 초기값으로 읽으면
   // hydration이 어긋난다. 마운트 후 1회 외부 저장소와 맞추는 것이라 effect 안 setState가 맞다
   useEffect(() => {
-    const saved = loadSavedSelection();
+    const saved = loadSavedSelection(company);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected(saved);
-    if (saved.size > 0) setScope('pick');
+    let savedScope: string | null = null;
+    try {
+      savedScope = localStorage.getItem(scopeKey(company));
+    } catch {}
+    if (savedScope === 'pick' || (savedScope === null && saved.size > 0)) setScope('pick');
     setHydrated(true);
-  }, []);
+  }, [company]);
 
   // 선택이 바뀔 때마다 저장 ({id, name} 쌍 — 전체 목록 없이도 칩 이름 복원)
   useEffect(() => {
     if (!hydrated) return;
     try {
       const entries = Array.from(selected.entries()).map(([id, name]) => ({ id, name }));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+      localStorage.setItem(storageKey(company), JSON.stringify(entries));
+      localStorage.setItem(scopeKey(company), scope);
     } catch {}
-  }, [selected, hydrated]);
+  }, [selected, hydrated, company, scope]);
 
   const selectAll = scope === 'all';
-  const rawTooOld = mode === 'raw' && startDate < rawCutoffISO();
+  const rawTooOld = mode === 'raw' && !!startDate && startDate < rawCutoffISO(); // 날짜가 비면 '보관 기간 지남'이 아니라 날짜 입력 안내만
 
   const toggleProduct = (id: string, name: string | null) => {
     setSelected((prev) => {
@@ -277,7 +295,9 @@ export default function ExportPage() {
   // 예상 행 수 — 필터 변경 후 디바운스로 count_only 호출.
   // 결과를 요청 객체와 함께 저장해 "지금 조건의 결과인지"로 로딩·표시를 파생한다 —
   // 조건이 바뀌면 옛 결과는 자동으로 무효가 되고, effect 안에서 상태를 초기화할 필요가 없다
-  const estEnabled = hydrated && !rawTooOld && !(scope === 'pick' && selected.size === 0);
+  // 날짜 칸을 비우면 서버가 요청을 거절한다 — 미리보기·내려받기를 막고 날짜 칸에서 바로 알린다
+  const noDates = !startDate || !endDate;
+  const estEnabled = hydrated && !noDates && !rawTooOld && !(scope === 'pick' && selected.size === 0);
   const estRequest = useMemo<ExportRequest>(
     () => ({
       start_date: startDate,
@@ -302,7 +322,7 @@ export default function ExportPage() {
   const previewPage = estEnabled ? (estCurrent?.preview ?? null) : null;
   const previewFailed = estEnabled && !!estCurrent && !estCurrent.preview;
   const preview = previewPage
-    ? previewSheet(previewPage.rows, mode, channelNames, previewPage.full, PREVIEW_LINES)
+    ? previewSheet(previewPage.rows, mode, channelNames, previewPage.full, PREVIEW_LINES, company)
     : null;
 
   useEffect(() => {
@@ -407,8 +427,8 @@ export default function ExportPage() {
       const name = `최저가_${startDate}_${endDate}`;
       const lines =
         mode === 'daily'
-          ? await exportWideToExcel(data, channelNames, name)
-          : (await exportToExcel(data, `${name}_원본기록`), data.length);
+          ? await exportWideToExcel(data, channelNames, name, company)
+          : (await exportToExcel(data, `${name}_원본기록`, company), data.length);
       toast.success(`${lines.toLocaleString('ko-KR')}줄을 내려받았어요`);
     } catch (err) {
       toast.error(
@@ -420,11 +440,12 @@ export default function ExportPage() {
     }
   };
 
+  // 오늘을 포함해 N일 — 시작일은 N-1일 전
   const presets: { label: string; apply: () => void }[] = [
     { label: '오늘', apply: () => { setStartDate(todayISO()); setEndDate(todayISO()); } },
-    { label: '최근 7일', apply: () => { setStartDate(daysAgoISO(7)); setEndDate(todayISO()); } },
-    { label: '최근 30일', apply: () => { setStartDate(daysAgoISO(30)); setEndDate(todayISO()); } },
-    { label: '최근 90일', apply: () => { setStartDate(daysAgoISO(90)); setEndDate(todayISO()); } },
+    { label: '최근 7일', apply: () => { setStartDate(daysAgoISO(6)); setEndDate(todayISO()); } },
+    { label: '최근 30일', apply: () => { setStartDate(daysAgoISO(29)); setEndDate(todayISO()); } },
+    { label: '최근 90일', apply: () => { setStartDate(daysAgoISO(89)); setEndDate(todayISO()); } },
     { label: '이번 달', apply: () => { setStartDate(startOfMonthISO()); setEndDate(todayISO()); } },
   ];
 
@@ -473,6 +494,11 @@ export default function ExportPage() {
           onStartDateChange={setStartDate}
           onEndDateChange={setEndDate}
         />
+        {noDates && (
+          <p role="alert" className="mt-2 text-sm text-amber-700">
+            시작일과 종료일을 모두 골라 주세요.
+          </p>
+        )}
         {rawTooOld && (
           <div className="mt-3 flex items-center gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
             <span>
@@ -535,7 +561,7 @@ export default function ExportPage() {
             spellCheck={false}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="상품명·사방넷코드·브랜드 검색…"
+            placeholder={company === 'jkm' ? '상품명·자재코드 검색…' : '상품명·사방넷코드·브랜드 검색…'}
             className="flex-1 min-w-[200px] px-3 py-2 border border-gray-300 rounded-md text-sm"
           />
           <div className="flex gap-1" role="group" aria-label="활성 상태">
@@ -567,14 +593,15 @@ export default function ExportPage() {
         <div className="flex flex-wrap gap-2 mb-3 text-sm">
           <button
             onClick={selectFilteredAll}
-            disabled={bulkSelecting}
+            // 새 결과가 보이기 전에는 잠근다 — 보이는 건수와 실제 선택 범위가 달라지지 않게
+            disabled={bulkSelecting || productsLoading || productsSearchPending}
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
             검색 결과 {productTotal.toLocaleString('ko-KR')}개 모두 선택
           </button>
           <button
             onClick={deselectFilteredAll}
-            disabled={bulkSelecting}
+            disabled={bulkSelecting || productsLoading || productsSearchPending}
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
             검색 결과 선택 해제
@@ -582,9 +609,10 @@ export default function ExportPage() {
           <button
             onClick={selectActiveOnly}
             disabled={bulkSelecting}
+            title="검색·브랜드 조건과 관계없이, 지금 선택을 활성 상품 전체로 바꿔요"
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
-            활성 상품만 선택
+            전체 활성 상품으로 바꾸기
           </button>
           <button
             onClick={clearSelection}
@@ -625,7 +653,15 @@ export default function ExportPage() {
 
         {/* 상품 리스트 (서버 페이지) */}
         <div className="border border-gray-200 rounded-md max-h-72 overflow-y-auto divide-y divide-gray-100">
-          {productsLoading ? (
+          {productsError ? (
+            // 실패 시 이전 목록을 남겨 두면 지금 검색과 다른 상품을 고를 수 있다
+            <div role="alert" className="p-4 text-sm text-center text-red-600">
+              상품 목록을 불러오지 못했어요.{' '}
+              <button type="button" onClick={() => refetchProducts()} className="underline hover:text-red-700">
+                다시 시도
+              </button>
+            </div>
+          ) : productsLoading ? (
             <div className="p-4 text-sm text-gray-500 text-center">불러오는 중…</div>
           ) : products.length === 0 ? (
             <div className="p-4 text-sm text-gray-500 text-center">검색 결과가 없어요.</div>
@@ -652,6 +688,12 @@ export default function ExportPage() {
                     )}
                     {product.name}
                   </span>
+                  {/* 이름이 같은 상품을 구분하고, 코드로 검색했을 때 맞는지 바로 보이게 */}
+                  {(product.material_code || product.sabangnet_code) && (
+                    <span className="shrink-0 text-xs text-gray-500 tabular-nums" translate="no">
+                      {product.material_code || product.sabangnet_code}
+                    </span>
+                  )}
                   {!product.is_active && (
                     <span className="px-1.5 py-0.5 text-xs bg-gray-200 text-gray-600 rounded">
                       비활성
@@ -741,10 +783,10 @@ export default function ExportPage() {
         <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
           <h2 className="text-lg font-semibold text-gray-800">미리보기</h2>
           <span className="text-xs text-gray-500">
-            받을 파일의 앞부분 최대 {PREVIEW_LINES}줄이에요. 줄 순서는 실제 파일과 다를 수 있어요.
+            선택한 조건의 예시 최대 {PREVIEW_LINES}줄이에요. 줄 순서는 실제 파일과 다를 수 있어요.
           </span>
         </div>
-        {rawTooOld || noSelection ? (
+        {rawTooOld || noSelection || noDates ? (
           <p className="text-sm text-gray-400">조건을 고르면 여기에 보여 줘요.</p>
         ) : estLoading ? (
           <p className="text-sm text-gray-400">불러오는 중…</p>
@@ -758,7 +800,11 @@ export default function ExportPage() {
               <thead className="bg-gray-50 text-gray-600">
                 <tr>
                   {preview.header.map((h, i) => (
-                    <th key={i} scope="col" className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
+                    <th
+                      key={i}
+                      scope="col"
+                      className={`px-2 py-1.5 text-left font-medium whitespace-nowrap ${h === '상품명' ? STICKY_NAME_HEAD : ''}`}
+                    >
                       {h}
                     </th>
                   ))}
@@ -772,7 +818,7 @@ export default function ExportPage() {
                         key={ci}
                         className={`px-2 py-1 whitespace-nowrap ${
                           typeof c === 'string' ? '' : 'text-right tabular-nums'
-                        } ${preview.header[ci] === '상품명' ? 'max-w-[20rem] truncate' : ''}`}
+                        } ${preview.header[ci] === '상품명' ? `max-w-[20rem] truncate ${STICKY_NAME_CELL}` : ''}`}
                         title={preview.header[ci] === '상품명' && typeof c === 'string' ? c : undefined}
                       >
                         {previewCell(c)}
@@ -799,7 +845,7 @@ export default function ExportPage() {
             <SummaryItem label="형식" value={MODE_LABELS[mode]} />
             <div className="flex items-baseline gap-1.5" aria-live="polite">
               {/* 채널별 가격표는 가격 여러 건이 한 줄로 합쳐져, 줄 수 대신 담길 가격 수를 보여 준다 */}
-              <dt className="text-xs text-gray-500">{mode === 'daily' ? '담길 가격' : '예상'}</dt>
+              <dt className="text-xs text-gray-500">{mode === 'daily' ? '담길 기록(품절 포함)' : '예상'}</dt>
               <dd>
                 {rawTooOld ? (
                   <span className="text-amber-700">보관 기간이 지났어요. 채널별 가격표를 골라 주세요</span>
@@ -831,7 +877,8 @@ export default function ExportPage() {
           <button
             type="button"
             onClick={runDownload}
-            disabled={downloading || noSelection || rawTooOld || estCount === 0}
+            // 일괄 선택이 끝나기 전에는 잠근다 — 이전 선택 범위로 파일이 만들어지지 않게
+            disabled={downloading || bulkSelecting || noDates || noSelection || rawTooOld || estCount === 0}
             className="shrink-0 px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
           >
             {downloading

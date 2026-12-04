@@ -8,7 +8,7 @@ import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo, DashboardSortKey, PriceWithChange } from '@/types/database';
 import { CHANNEL_COL, CompactPriceCell, FitText, type CompareMode } from './CompactPriceCell';
 import { failureHint, shortFailureLabel } from '@/lib/failure-cause';
-import { baselineShown, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
+import { baselineShown, channelPrice, failedPriceNote, shortDate, shownPrice } from '@/lib/price-utils';
 
 interface ComparisonTableProps {
   data: PriceWithChange[];
@@ -20,6 +20,8 @@ interface ComparisonTableProps {
   compareMode: CompareMode;
   /** 이 %를 넘게 쿠팡보다 비싸면 강조 */
   tolPct: number;
+  /** false면 쿠팡 열 머리글을 정렬 버튼 없이 이름만 (비교할 쿠팡 가격이 없을 때) */
+  baseSortable?: boolean;
 }
 
 /**
@@ -54,9 +56,53 @@ function useFitToViewport() {
     };
     update();
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    // 필터 칩 등 위쪽 영역이 커져 상자가 밀려도 다시 맞춘다 — 같은 값이면 React가 다시 그리지 않아 반복되지 않는다
+    const ro = new ResizeObserver(update);
+    ro.observe(document.body);
+    return () => {
+      window.removeEventListener('resize', update);
+      ro.disconnect();
+    };
   }, []);
   return { boxRef, boxMax };
+}
+
+/**
+ * 가격 상세에 갔다 돌아오면 표 안의 위치(세로·가로)를 되살린다 — 같은 주소(검색·필터·쪽)일 때만.
+ * 상자는 높이가 정해진 뒤에야 스크롤되므로 boxMax가 생긴 다음 한 번 맞춘다.
+ */
+const SCROLL_KEY = 'dashboard:tableScroll';
+function useRestoreBoxScroll(boxRef: React.RefObject<HTMLDivElement | null>, ready: boolean) {
+  const pos = useRef<{ top: number; left: number } | null>(null);
+  // 저장할 주소는 마지막으로 그린 때의 것 — 스크롤 없이 쪽만 넘긴 뒤 상세로 가도 그 쪽 주소로 남게
+  const shownSearch = useRef('');
+  useLayoutEffect(() => {
+    shownSearch.current = location.search;
+  });
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!ready || restored.current || !box) return;
+    restored.current = true;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SCROLL_KEY) ?? 'null');
+      if (saved && saved.q === location.search) {
+        box.scrollTop = saved.top;
+        box.scrollLeft = saved.left;
+      }
+    } catch {}
+  }, [boxRef, ready]);
+  useLayoutEffect(
+    () => () => {
+      try {
+        if (pos.current) sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ q: shownSearch.current, ...pos.current }));
+      } catch {}
+    },
+    []
+  );
+  return (e: React.UIEvent<HTMLDivElement>) => {
+    pos.current = { top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft };
+  };
 }
 
 export default function ComparisonTable({
@@ -67,10 +113,20 @@ export default function ComparisonTable({
   onSortChange,
   compareMode,
   tolPct,
+  baseSortable,
 }: ComparisonTableProps) {
   const here = useHereHref();
   const company = useCompany();
   const { boxRef, boxMax } = useFitToViewport();
+  const onBoxScroll = useRestoreBoxScroll(boxRef, data.length > 0 && boxMax !== undefined);
+  // 정렬·쪽이 바뀌어 새 목록이 오면 표를 첫 행부터 — 처음 그릴 때(돌아오기 복원)는 건드리지 않는다
+  const listKey = `${sort}|${data[0]?.product_id ?? ''}`;
+  const lastListKey = useRef(listKey);
+  useLayoutEffect(() => {
+    if (lastListKey.current === listKey) return;
+    lastListKey.current = listKey;
+    if (boxRef.current) boxRef.current.scrollTop = 0;
+  }, [listKey, boxRef]);
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
   const baseName = base?.name ?? '기준';
@@ -83,7 +139,7 @@ export default function ComparisonTable({
   return (
     // 표 상자가 화면 안에서 위아래·좌우로 스크롤한다 — 가로 스크롤바가 늘 화면 안에 보이고
     // 머리글(채널명)·상품명 열이 고정돼 50행 맨 아래까지 내려가지 않아도 옆 채널로 넘길 수 있다
-    <div ref={boxRef} className="overflow-auto" style={{ maxHeight: boxMax }}>
+    <div ref={boxRef} onScroll={onBoxScroll} className="overflow-auto" style={{ maxHeight: boxMax }}>
       <table className="border-separate border-spacing-0 text-sm">
         <thead className="text-xs text-gray-600">
           <tr className="bg-gray-50">
@@ -96,7 +152,9 @@ export default function ComparisonTable({
               />
             </th>
             <th scope="col" className={`${STICKY_BASE.replace('z-10', 'top-0 z-30')} bg-gray-50 px-2 py-2.5 text-right font-semibold text-gray-900 border-b border-gray-200`}>
-              {base ? (
+              {base && baseSortable === false ? (
+                baseName
+              ) : base ? (
                 <SortButton
                   label={baseName}
                   active={priceSortActive}
@@ -184,7 +242,7 @@ function BaseCell({
   }
   const sub =
     cp.status === 'failed'
-      ? shortFailureLabel(cp.failure_message)
+      ? failedPriceNote(shortFailureLabel(cp.failure_message), cp)
       : cp.status === 'sold_out'
         ? '품절'
         : shown?.stale && shown.date

@@ -51,10 +51,11 @@ export default function ProductDetailClient({ productId, initialProduct, back: b
   );
   const nav = useMemo(() => JSON.parse(navSnapshot) as DashboardNav, [navSnapshot]);
   // 상품 관리에서 왔으면 보던 목록 그대로 이 상품 패널을 열고, 아니면 이 상품만 보이게 연다
+  // 다른 목록(대시보드 등)에서 왔으면 그 주소를 넘겨, 수정 후 '가격 상세'로 와도 원래 목록으로 돌아가게 한다
   const editHref =
     origin?.pathname === '/products/manage'
       ? withPanel(origin.href, productId)
-      : `/products/manage?id=${productId}&panel=${productId}`;
+      : `/products/manage?id=${productId}&panel=${productId}${origin ? `&back=${encodeURIComponent(origin.href)}` : ''}`;
 
   // 채널별 현재가·판매 상태 — 대시보드와 같은 계산(api/products/[id]/current)
   const [current, setCurrent] = useState<ProductCurrentResponse | null>(null);

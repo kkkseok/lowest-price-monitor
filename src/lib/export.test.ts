@@ -14,6 +14,7 @@ const row = (
   productId,
   productName: `상품${productId}`,
   sabangnetCode: `SB${productId}`,
+  materialCode: `M${productId}`,
   brandName: '레킷',
   channel,
   price,
@@ -84,4 +85,11 @@ test('가격 없는 품절: 그 채널 기록이 그것뿐이면 품절만, 가�
   );
   assert.deepEqual(rows[0].slice(4), [on(6420), { price: null, soldOut: true }]);
   assert.equal(rawSheet([row('2026-12-01', 'a', 'CJ온스타일', null, 'sold_out')]).rows[0][5], '');
+});
+
+test('JKM 파일은 상품 열이 자재코드·상품명 (브랜드·사방넷코드 없음)', () => {
+  const { header, rows } = pivotByChannel([row('2026-12-01', 'a', '쿠팡', 6420)], ['쿠팡'], 'jkm');
+  assert.deepEqual(header, ['날짜', '자재코드', '상품명', '쿠팡']);
+  assert.deepEqual(rows[0].slice(0, 3), ['2026-12-01', 'Ma', '상품a']);
+  assert.deepEqual(rawSheet([row('2026-12-01', 'a', '쿠팡', 6420)], 'jkm').header.slice(0, 3), ['날짜', '자재코드', '상품명']);
 });

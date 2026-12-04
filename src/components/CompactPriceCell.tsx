@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { ChannelPrice } from '@/types/database';
 import { failureHint, shortFailureLabel } from '@/lib/failure-cause';
-import { shortDate, shownPrice, vsBaseline } from '@/lib/price-utils';
+import { failedPriceNote, shortDate, shownPrice, vsBaseline } from '@/lib/price-utils';
 
 /** 쿠팡 대비 둘째 줄 표시 — 차액(원) 또는 % */
 export type CompareMode = 'diff' | 'pct';
@@ -30,7 +30,7 @@ interface Look {
   line1: string;
   line2: string;
   /** cheap: 쿠팡보다 쌈 / over: 허용 범위 초과 / near: 범위 안 / mute: 비교 안 함 / warn: 수집 안 됨 */
-  tone: 'cheap' | 'over' | 'near' | 'mute' | 'warn';
+  tone: 'cheap' | 'over' | 'near' | 'mute' | 'warn' | 'staleWarn';
   note?: string;
 }
 
@@ -48,6 +48,16 @@ export function lookOf(
 ): Look | null {
   if (!cp || cp.status === 'no_url') return null;
   if (cp.status === 'failed') {
+    const last = shownPrice(cp);
+    // 남은 가격이 있으면 흐린 가격 + 실패 사유 — 가격을 숨기면 마지막으로 얼마였는지 상세까지 가야 안다
+    if (last) {
+      return {
+        line1: won(last.price),
+        line2: failedPriceNote(shortFailureLabel(cp.failure_message), cp),
+        tone: 'staleWarn',
+        note: failureHint(cp.failure_message),
+      };
+    }
     return { line1: shortFailureLabel(cp.failure_message), line2: '', tone: 'warn', note: failureHint(cp.failure_message) };
   }
   if (cp.status === 'pending') {
@@ -87,6 +97,7 @@ const TONE: Record<Look['tone'], { box: string; l1: string; l2: string }> = {
   near: { box: 'hover:bg-gray-100', l1: 'text-gray-900 font-medium', l2: 'text-gray-500' },
   mute: { box: 'hover:bg-gray-100', l1: 'text-gray-500', l2: 'text-gray-400' },
   warn: { box: 'hover:bg-gray-100', l1: 'text-amber-700 text-xs', l2: '' },
+  staleWarn: { box: 'hover:bg-gray-100', l1: 'text-gray-400', l2: 'text-amber-700' },
 };
 
 /** 한 칸 — 누르면 그 채널 판매 페이지를 새 탭으로 연다. URL 미등록은 점만 */

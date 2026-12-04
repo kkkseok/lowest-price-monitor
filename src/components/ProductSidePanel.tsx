@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import ProductForm from '@/components/ProductForm';
 import UrlCoverage from '@/components/UrlCoverage';
@@ -19,6 +19,8 @@ interface ProductSidePanelProps {
   detailHref?: string;
   /** 저장 안 한 입력이 있으면 이동을 막고 확인을 띄우는 쪽은 부모 */
   onOpenDetail?: (e: React.MouseEvent) => void;
+  /** 열자마자 이 채널 주소 칸으로 — 수집 실패 화면의 'URL 수정'에서 온 경우 */
+  focusChannel?: string;
 }
 
 /**
@@ -35,6 +37,7 @@ export default function ProductSidePanel({
   onDelete,
   detailHref,
   onOpenDetail,
+  focusChannel,
 }: ProductSidePanelProps) {
   // 패널 위에 뜬 확인창의 Esc는 확인창만 닫아야 한다
   useEffect(() => {
@@ -47,9 +50,29 @@ export default function ProductSidePanel({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // 키보드로 열어도 바로 입력하게 상품명 칸으로, 닫으면 연 자리로 초점을 돌린다(채널 주소 칸으로 가는 경우는 폼이 맡음)
+  const asideRef = useRef<HTMLElement>(null);
+  // 연 자리를 먼저 기억한 뒤 상품명 칸으로 옮긴다(effect는 적힌 순서대로 돈다)
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    return () => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  // 다른 상품으로 바꾸면 본문을 맨 위부터 — 이전 상품의 스크롤 위치가 남지 않게
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // 채널 주소 칸으로 가는 경우는 폼이 이미 스크롤했다(자식 effect가 먼저 돈다)
+    if (focusChannel) return;
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    asideRef.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus({ preventScroll: true });
+  }, [product?.id, focusChannel]);
+
   return (
     <aside
+      ref={asideRef}
       aria-label={product ? `${product.name} 수정` : '새 상품 등록'}
+      data-side-panel
       className="fixed inset-y-0 right-0 z-40 w-full sm:w-[480px] bg-white border-l border-gray-200 shadow-xl flex flex-col"
     >
       <div className="px-4 pt-4 pb-3 border-b border-gray-100">
@@ -99,7 +122,7 @@ export default function ProductSidePanel({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pt-3">
+      <div ref={bodyRef} className="flex-1 overflow-y-auto px-4 pt-3">
         {/* key: 다른 상품으로 바꾸면 입력 상태를 새로 시작한다 */}
         <ProductForm
           key={product?.id ?? 'new'}
@@ -107,6 +130,7 @@ export default function ProductSidePanel({
           onSubmit={onSave}
           onCancel={onClose}
           onDirtyChange={onDirtyChange}
+          focusChannel={focusChannel}
         />
       </div>
     </aside>

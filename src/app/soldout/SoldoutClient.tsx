@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useUrlState, enumCodec } from '@/hooks/useUrlState';
+import { useUrlState, enumCodec, stringCodec } from '@/hooks/useUrlState';
+import SearchInput from '@/components/SearchInput';
 import { useHereHref } from '@/hooks/useHereHref';
 import { detailHref } from '@/lib/back-link';
 import type { SoldoutResponse, SoldoutRow } from '@/types/database';
@@ -24,6 +25,7 @@ export default function SoldoutClient() {
   const [data, setData] = useState<SoldoutResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useUrlState<View>('view', 'issues', VIEW_CODEC);
+  const [q, setQ] = useUrlState('q', '', stringCodec);
   const here = useHereHref();
 
   useEffect(() => {
@@ -41,46 +43,64 @@ export default function SoldoutClient() {
     };
   }, []);
 
-  const rows = (data?.rows ?? []).filter((r) => view === 'issues' || r.state === view);
-  const cards: { key: View | null; label: string; value: number | undefined; tone: string }[] = [
-    { key: 'sold_out', label: '품절', value: data?.counts.sold_out, tone: 'text-red-700' },
-    { key: 'failed', label: '확인 실패', value: data?.counts.failed, tone: 'text-amber-700' },
-    { key: null, label: '판매중', value: data?.counts.on_sale, tone: 'text-gray-900' },
-    { key: null, label: '확인 전', value: data?.counts.pending, tone: 'text-gray-500' },
+  // 문의받은 상품을 바로 찾게 — 상품명·자재코드·채널명, 띄어 쓴 말은 모두 포함해야 맞음
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = (data?.rows ?? []).filter(
+    (r) =>
+      (view === 'issues' || r.state === view) &&
+      terms.every((t) => `${r.product_name} ${r.material_code ?? ''} ${r.channel_name}`.toLowerCase().includes(t))
+  );
+  const cards: { label: string; value: number | undefined; tone: string }[] = [
+    { label: '품절', value: data?.counts.sold_out, tone: 'text-red-700' },
+    { label: '확인 실패', value: data?.counts.failed, tone: 'text-amber-700' },
+    { label: '판매중', value: data?.counts.on_sale, tone: 'text-gray-900' },
+    { label: '확인 전', value: data?.counts.pending, tone: 'text-gray-500' },
   ];
 
   return (
     <div>
-      <h1 className="text-xl sm:text-2xl font-bold text-gray-900 mb-4">품절</h1>
+      <h1 className="text-xl sm:text-2xl font-bold text-gray-900">품절</h1>
+      <p className="mt-1 mb-4 text-sm text-gray-600">
+        판매 상태를 확인할 수 있는 판매 페이지 기준이에요. 한 상품이 여러 채널에 있으면 채널마다 한 건으로 셉니다.
+      </p>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-        {cards.map((c) => {
-          const active = c.key !== null && view === c.key;
-          const body = (
-            <>
-              <span className="block text-xs text-gray-600">{c.label}</span>
-              <span className={`block text-xl font-semibold tabular-nums ${c.tone}`}>
-                {c.value === undefined ? ' ' : `${c.value.toLocaleString('ko-KR')}건`}
-              </span>
-            </>
-          );
-          return c.key ? (
+      {/* 건수 요약 — 보기 전환은 목록 위 탭 하나로 */}
+      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+        {cards.map((c) => (
+          <div key={c.label} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
+            <dt className="text-xs text-gray-600">{c.label}</dt>
+            <dd className={`text-xl font-semibold tabular-nums ${c.tone}`}>
+              {c.value === undefined ? ' ' : `${c.value.toLocaleString('ko-KR')}건`}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      {data && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="보기" className="inline-flex rounded-md border border-gray-300 bg-white p-0.5 text-sm">
+          {(
+            [
+              ['issues', `조치 대상 ${(data.counts.sold_out + data.counts.failed).toLocaleString('ko-KR')}`],
+              ['sold_out', `품절 ${data.counts.sold_out.toLocaleString('ko-KR')}`],
+              ['failed', `확인 실패 ${data.counts.failed.toLocaleString('ko-KR')}`],
+            ] as [View, string][]
+          ).map(([key, label]) => (
             <button
-              key={c.label}
+              key={key}
               type="button"
-              aria-pressed={active}
-              onClick={() => setView(active ? 'issues' : (c.key as View))}
-              className={`text-left rounded-lg border px-3 py-2 ${active ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+              role="tab"
+              aria-selected={view === key}
+              onClick={() => setView(key)}
+              className={`min-h-8 px-3 rounded whitespace-nowrap ${view === key ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
             >
-              {body}
+              {label}
             </button>
-          ) : (
-            <div key={c.label} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
-              {body}
-            </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+        <SearchInput value={q} onChange={setQ} placeholder="상품명·자재코드·채널 검색…" />
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-red-700 bg-red-50 rounded px-3 py-2 mb-4">
@@ -94,9 +114,17 @@ export default function SoldoutClient() {
       )}
       {data && rows.length === 0 && (
         <p className="text-sm text-gray-600">
-          {data.counts.on_sale + data.counts.pending + data.counts.sold_out + data.counts.failed === 0
+          {terms.length > 0
+            ? `‘${q.trim()}’에 맞는 판매 페이지가 없어요.`
+            : data.counts.on_sale + data.counts.pending + data.counts.sold_out + data.counts.failed === 0
             ? '품절을 확인할 상품이 없어요. 상품 관리에서 품절 목록을 올려 주세요.'
-            : '품절이나 확인 실패인 건이 없어요.'}
+            : `${
+                view === 'failed'
+                  ? '확인 실패로 분류된 판매 페이지가 없어요.'
+                  : view === 'sold_out'
+                    ? '품절인 판매 페이지가 없어요.'
+                    : '품절이나 확인 실패인 판매 페이지가 없어요.'
+              }${data.counts.pending > 0 ? ` 아직 확인 전인 판매 페이지가 ${data.counts.pending.toLocaleString('ko-KR')}건 있어요.` : ''}`}
         </p>
       )}
 

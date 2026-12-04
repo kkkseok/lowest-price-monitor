@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Pagination from '@/components/Pagination';
 import dynamic from 'next/dynamic';
 import { useProductList } from '@/hooks/useProductList';
 import { useBrands } from '@/hooks/useBrands';
@@ -32,7 +33,7 @@ import ProductSidePanel from '@/components/ProductSidePanel';
 import { useChannels } from '@/hooks/useChannels';
 import { visibleChannels } from '@/lib/channel-utils';
 import { dateKeyKST } from '@/lib/date-utils';
-import { detailHref } from '@/lib/back-link';
+import { detailHref, parseBack } from '@/lib/back-link';
 import { useHereHref } from '@/hooks/useHereHref';
 
 // SheetJS를 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
@@ -79,6 +80,9 @@ export default function ManageProductsPage() {
   const channels = useMemo(() => visibleChannels(registry ?? []), [registry]);
   const searchParams = useSearchParams();
   const focusId = searchParams.get('id');
+  // 상세의 '상품 수정'으로 한 상품만 연 경우, 다시 상세로 갈 때 처음 목록(대시보드 등)으로 돌아가게 넘겨받은 주소
+  const backLink = focusId ? parseBack(searchParams.get('back')) : null;
+  const passBack = backLink?.href ?? null;
 
   const [search, setSearchRaw] = useUrlState('q', '', stringCodec);
   const [statusFilter, setStatusFilterRaw] = useUrlState<StatusFilter>(
@@ -103,31 +107,35 @@ export default function ManageProductsPage() {
   // 필터가 바뀌면 1페이지로 리셋 — 기존 페이지 번호를 유지하면 빈 페이지가 보인다.
   // 선택도 함께 비운다: "필터 결과 모두 선택" 뒤 검색으로 범위를 좁혀도 선택은 그대로라
   // 화면엔 12개만 보이는데 삭제하면 이전 필터의 수천 개가 이력째 지워진다. (페이지 이동은 유지)
-  const setSearch = (next: string | ((prev: string) => string)) => {
-    setSearchRaw(next);
-    setPage(1);
-    setSelected(new Set());
-  };
-  const setStatusFilter = (next: StatusFilter) => {
-    setStatusFilterRaw(next);
-    setPage(1);
-    setSelected(new Set());
-  };
-  const setOpsPreset = (next: OpsPreset) => {
-    setOpsPresetRaw(next);
-    setPage(1);
-    setSelected(new Set());
-  };
+  const setSearch = (next: string | ((prev: string) => string)) =>
+    guardList(() => {
+      setSearchRaw(next);
+      setPage(1);
+      setSelected(new Set());
+    });
+  const setStatusFilter = (next: StatusFilter) =>
+    guardList(() => {
+      setStatusFilterRaw(next);
+      setPage(1);
+      setSelected(new Set());
+    });
+  const setOpsPreset = (next: OpsPreset) =>
+    guardList(() => {
+      setOpsPresetRaw(next);
+      setPage(1);
+      setSelected(new Set());
+    });
   const setBrandSelection = (
     next: Set<string> | ((prev: Set<string>) => Set<string>)
-  ) => {
-    setBrandSelectionRaw(next);
-    setPage(1);
-    setSelected(new Set());
-  };
+  ) =>
+    guardList(() => {
+      setBrandSelectionRaw(next);
+      setPage(1);
+      setSelected(new Set());
+    });
 
   const brandIdsArr = useMemo(() => [...brandSelection].sort(), [brandSelection]);
-  const { items, total, facets, loading, error, refetch } = useProductList({
+  const { items, total, facets, loading, error, refetch, searchPending } = useProductList({
     page,
     pageSize: PAGE_SIZE,
     q: search,
@@ -211,8 +219,8 @@ export default function ManageProductsPage() {
     uncategorized: facets?.uncategorized ?? 0,
   };
 
-  // 적용된 필터 요약
-  const activeChips = useMemo(() => {
+  // 적용된 필터 요약 — 메모하지 않는다: 해제 버튼이 최신 편집 상태(입력 중 확인)를 봐야 한다
+  const activeChips = (() => {
     const items: Array<{
       label: string;
       tone?: 'search' | 'filter' | 'brand';
@@ -263,16 +271,18 @@ export default function ManageProductsPage() {
       }
     }
     return items;
-    // setter들은 useUrlState의 안정 참조 + setPage 조합이라 deps 불필요
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, statusFilter, brandSelection, opsPreset, brands, channels]);
+  })();
 
-  const clearAllFilters = () => {
-    setSearch('');
-    setStatusFilter('all');
-    setOpsPreset('none');
-    setBrandSelection(new Set());
-  };
+  // 확인 한 번에 전부 — 개별 setter를 이어 부르면 확인이 마지막 것만 남는다
+  const clearAllFilters = () =>
+    guardList(() => {
+      setSearchRaw('');
+      setStatusFilterRaw('all');
+      setOpsPresetRaw('none');
+      setBrandSelectionRaw(new Set());
+      setPage(1);
+      setSelected(new Set());
+    });
 
   const allVisibleSelected =
     displayItems.length > 0 && displayItems.every((p) => selected.has(p.id));
@@ -296,7 +306,14 @@ export default function ManageProductsPage() {
 
   // 필터 결과 전체(모든 페이지) 선택 — 서버에서 id만 받아온다
   const [selectingAll, setSelectingAll] = useState(false);
+  // 응답이 오기 전에 검색·필터가 바뀌면 그 응답은 버린다 — 화면에 없는 상품이 일괄 작업 대상에 들어가지 않게
+  const filterKey = JSON.stringify([search.trim(), statusFilter, brandIdsArr, opsPreset]);
+  const filterKeyRef = useRef(filterKey);
+  useEffect(() => {
+    filterKeyRef.current = filterKey;
+  }, [filterKey]);
   const selectAllFiltered = async () => {
+    const startedKey = filterKey;
     setSelectingAll(true);
     try {
       const params = new URLSearchParams();
@@ -310,6 +327,7 @@ export default function ManageProductsPage() {
         return;
       }
       const body = (await res.json()) as ProductIdsResponse;
+      if (filterKeyRef.current !== startedKey) return;
       setSelected(new Set(body.ids));
     } catch {
       toast.error('필터 결과를 모두 선택하지 못했어요. 다시 시도해 주세요.');
@@ -327,15 +345,16 @@ export default function ManageProductsPage() {
     });
   };
 
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortKey(key);
-      setSortDir(key === 'name' ? 'asc' : 'desc');
-    }
-    setPage(1);
-  };
+  const handleSort = (key: SortKey) =>
+    guardList(() => {
+      if (sortKey === key) {
+        setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+      } else {
+        setSortKey(key);
+        setSortDir(key === 'name' ? 'asc' : 'desc');
+      }
+      setPage(1);
+    });
 
   // 같은 상품을 다시 누르면 닫는다
   const togglePanel = (id: string) => goPanel(panelId === id ? null : id);
@@ -460,6 +479,51 @@ export default function ManageProductsPage() {
     if (panelDirty && panelShown && next !== panelId) setConfirmDiscard(() => go);
     else go();
   };
+  // 쪽·검색·필터·정렬이 바뀌면 열린 상품이 목록에서 빠져 패널이 닫힐 수 있다 — 입력 중이면 먼저 묻는다
+  function guardList(apply: () => void) {
+    // 입력 중인 상품이 목록에서 빠질 수 있을 때만 묻는다. 새 상품 등록 패널은 목록과 무관해 그대로 두고
+    // 미저장 상태도 유지한다. 버리기로 했으면 패널도 닫는다(같은 상품이 새 목록에 남아도 입력값이 남지 않게)
+    if (panelDirty && panelProduct !== null)
+      setConfirmDiscard(() => () => {
+        setPanelDirty(false);
+        setPanelId(null);
+        apply();
+      });
+    else apply();
+  }
+  const goPage = (next: number) => guardList(() => setPage(next));
+  // 아래쪽 이동은 새 쪽의 첫 상품부터 보이게 목록 위로 올린다 (대시보드와 같은 방식)
+  const listTopRef = useRef<HTMLDivElement>(null);
+  const goPageFromBottom = (next: number) =>
+    guardList(() => {
+      setPage(next);
+      listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+  // 입력 중에 메뉴 등 링크로 화면을 떠나면 같은 확인을 띄운다(새로고침·창 닫기는 브라우저 확인)
+  useEffect(() => {
+    if (!panelDirty) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || a.origin !== location.origin) return;
+      if (a.pathname === location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const href = a.pathname + a.search + a.hash;
+      setConfirmDiscard(() => () => {
+        setPanelDirty(false);
+        router.push(href);
+      });
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [panelDirty, router]);
 
   return (
     <div onClick={() => setActionMenu(null)}>
@@ -499,12 +563,23 @@ export default function ManageProductsPage() {
             </span>
             <span className="ml-1 text-blue-600">관리 모드</span>
           </span>
-          <Link
-            href="/products/manage"
-            className="shrink-0 px-2.5 py-1 text-xs border border-blue-300 bg-white text-blue-700 rounded hover:bg-blue-100"
-          >
-            전체 상품 보기
-          </Link>
+          <span className="shrink-0 flex items-center gap-2">
+            {/* 수집 실패·대시보드 등에서 왔으면 보던 목록(검색·필터 그대로)으로 바로 돌아가게 */}
+            {backLink && backLink.pathname !== '/products/manage' && (
+              <Link
+                href={backLink.href}
+                className="px-2.5 py-1 text-xs border border-blue-300 bg-white text-blue-700 rounded hover:bg-blue-100"
+              >
+                ← {backLink.label}
+              </Link>
+            )}
+            <Link
+              href="/products/manage"
+              className="px-2.5 py-1 text-xs border border-blue-300 bg-white text-blue-700 rounded hover:bg-blue-100"
+            >
+              전체 상품 보기
+            </Link>
+          </span>
         </div>
       )}
 
@@ -588,7 +663,8 @@ export default function ManageProductsPage() {
           <button
             type="button"
             onClick={selectAllFiltered}
-            disabled={selectingAll}
+            // 새 결과가 보이기 전에는 잠근다 — 보이는 건수와 실제 선택 범위가 달라지지 않게
+            disabled={selectingAll || loading || searchPending}
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
             {selectingAll
@@ -644,6 +720,20 @@ export default function ManageProductsPage() {
               해제
             </button>
           </div>
+        </div>
+      )}
+
+      <div ref={listTopRef} className="scroll-mt-4" />
+      {/* 위쪽 페이지 이동 — 목록 끝까지 내리지 않고 쪽을 넘기게 (대시보드와 같은 컴포넌트) */}
+      {!focusId && !listLoading && !error && total > PAGE_SIZE && (
+        <div className="mb-2 flex justify-end">
+          <Pagination
+            page={page}
+            totalPages={Math.ceil(total / PAGE_SIZE)}
+            totalItems={total}
+            onChange={goPage}
+            compact
+          />
         </div>
       )}
 
@@ -722,8 +812,8 @@ export default function ManageProductsPage() {
                 <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 whitespace-nowrap">
                   {isJkm ? '자재코드' : '사방넷코드'}
                 </th>
-                <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 w-72">
-                  채널 URL
+                <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 w-72 whitespace-nowrap">
+                  {isJkm ? '등록 채널' : '채널 URL'}
                 </th>
                 <SortableHeader
                   label="상태"
@@ -784,16 +874,17 @@ export default function ManageProductsPage() {
         <ProductSidePanel
           product={panelProduct}
           channels={channels}
+          focusChannel={searchParams.get('focus') ?? undefined}
           onClose={() => goPanel(null)}
           onSave={(data) => handleUpdate(panelProduct.id, data)}
           onDirtyChange={setPanelDirty}
           onToggleActive={() => handleToggleActive(panelProduct.id)}
           onDelete={() => setConfirmDelete({ ids: [panelProduct.id], label: panelProduct.name })}
-          detailHref={detailHref(panelProduct.id, here)}
+          detailHref={detailHref(panelProduct.id, passBack ?? here)}
           onOpenDetail={(e) => {
             if (!panelDirty) return;
             e.preventDefault();
-            const href = detailHref(panelProduct.id, here);
+            const href = detailHref(panelProduct.id, passBack ?? here);
             setConfirmDiscard(() => () => {
               setPanelDirty(false);
               router.push(href);
@@ -815,7 +906,7 @@ export default function ManageProductsPage() {
         <div className="mt-4 mb-20 md:mb-4 flex items-center justify-center gap-3 text-sm">
           <button
             type="button"
-            onClick={() => setPage(Math.max(1, page - 1))}
+            onClick={() => goPageFromBottom(Math.max(1, page - 1))}
             disabled={page <= 1}
             className="min-h-9 px-3 py-1.5 border border-gray-300 rounded bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -829,7 +920,7 @@ export default function ManageProductsPage() {
           </span>
           <button
             type="button"
-            onClick={() => setPage(page + 1)}
+            onClick={() => goPageFromBottom(page + 1)}
             disabled={page >= Math.ceil(total / PAGE_SIZE)}
             className="min-h-9 px-3 py-1.5 border border-gray-300 rounded bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >

@@ -2,7 +2,7 @@ import type { PriceWithChange, Channel, ChannelInfo, ChannelPrice, ExportRow } f
 import { channelName } from '@/lib/channel-utils';
 import { shortFailureLabel } from '@/lib/failure-cause';
 import { CHANNEL_STATUS_LABELS } from '@/lib/channel-status';
-import { baselineShown, channelPrice, shortDate, shownPrice, vsBaseline } from '@/lib/price-utils';
+import { baselineShown, channelPrice, failedPriceNote, shortDate, shownPrice, vsBaseline } from '@/lib/price-utils';
 
 /**
  * 내보내기 행 정렬 — 날짜 → 상품명 → 채널. API는 페이지 경계가 안정적인 DB 키 순서로
@@ -19,14 +19,30 @@ export function sortExportRows(rows: ExportRow[]): ExportRow[] {
 
 // xlsx 라이브러리(약 600KB)는 사용 시점에만 로드한다.
 // 모듈 정적 import 시 모든 페이지 초기 번들에 포함돼 라우팅 체감 속도가 느려진다.
+/**
+ * 상품 열 — 투윙스는 브랜드·상품명·사방넷코드, JKM은 자재코드·상품명(브랜드·사방넷코드를 쓰지 않는다).
+ * 파일과 미리보기가 같은 열을 쓰도록 한곳에서.
+ */
+export type ProductColumns = 'twowings' | 'jkm';
+const PRODUCT_HEAD: Record<ProductColumns, string[]> = {
+  twowings: ['브랜드', '상품명', '사방넷코드'],
+  jkm: ['자재코드', '상품명'],
+};
+function productCells(row: ExportRow, cols: ProductColumns): string[] {
+  return cols === 'jkm'
+    ? [row.materialCode || '', row.productName]
+    : [row.brandName || '', row.productName, row.sabangnetCode || ''];
+}
+
 /** 원본 기록 표 — 파일과 화면 미리보기가 같은 열을 쓰도록 한곳에서 만든다 */
-export function rawSheet(data: ExportRow[]): { header: string[]; rows: (string | number)[][] } {
-  const header = ['날짜', '브랜드', '상품명', '사방넷코드', '채널', '가격', '판매 상태', '판매처'];
+export function rawSheet(
+  data: ExportRow[],
+  cols: ProductColumns = 'twowings'
+): { header: string[]; rows: (string | number)[][] } {
+  const header = ['날짜', ...PRODUCT_HEAD[cols], '채널', '가격', '판매 상태', '판매처'];
   const rows = data.map((row) => [
     row.date,
-    row.brandName || '',
-    row.productName,
-    row.sabangnetCode || '',
+    ...productCells(row, cols),
     row.channel,
     row.price ?? '',
     row.stockStatus === 'sold_out' ? '품절' : row.stockStatus === 'in_stock' ? '판매중' : '',
@@ -37,20 +53,11 @@ export function rawSheet(data: ExportRow[]): { header: string[]; rows: (string |
 
 // xlsx 라이브러리(약 600KB)는 사용 시점에만 로드한다.
 // 모듈 정적 import 시 모든 페이지 초기 번들에 포함돼 라우팅 체감 속도가 느려진다.
-export async function exportToExcel(data: ExportRow[], filename: string): Promise<void> {
+export async function exportToExcel(data: ExportRow[], filename: string, cols: ProductColumns = 'twowings'): Promise<void> {
   const XLSX = await import('xlsx');
-  const { header, rows } = rawSheet(data);
+  const { header, rows } = rawSheet(data, cols);
   const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
-  ws['!cols'] = [
-    { wpx: 85 },  // 날짜
-    { wpx: 110 }, // 브랜드
-    { wpx: 375 }, // 상품명
-    { wpx: 120 }, // 사방넷코드
-    { wpx: 75 },  // 채널
-    { wpx: 75 },  // 가격
-    { wpx: 70 },  // 판매 상태
-    { wpx: 150 }, // 판매처
-  ];
+  ws['!cols'] = header.map((h) => ({ wpx: COL_WIDTH[h] ?? 80 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '수집 기록');
   XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
@@ -66,10 +73,11 @@ export function previewSheet(
   mode: 'raw' | 'daily',
   channelNames: string[],
   pageFull: boolean,
-  maxLines: number
+  maxLines: number,
+  cols: ProductColumns = 'twowings'
 ): { header: string[]; rows: (string | number | WideCell)[][] } {
   if (mode === 'raw') {
-    const { header, rows } = rawSheet(sortExportRows([...page]));
+    const { header, rows } = rawSheet(sortExportRows([...page]), cols);
     return { header, rows: rows.slice(0, maxLines) };
   }
   let data = page;
@@ -77,7 +85,7 @@ export function previewSheet(
   if (pageFull && last) {
     data = page.filter((r) => r.date !== last.date || r.productId !== last.productId);
   }
-  const { header, rows } = pivotByChannel(sortExportRows([...data]), channelNames);
+  const { header, rows } = pivotByChannel(sortExportRows([...data]), channelNames, cols);
   return { header, rows: rows.slice(0, maxLines) };
 }
 
@@ -89,7 +97,8 @@ export function previewSheet(
  */
 export function pivotByChannel(
   data: ExportRow[],
-  channelNames: string[]
+  channelNames: string[],
+  productCols: ProductColumns = 'twowings'
 ): { header: string[]; rows: (string | WideCell)[][] } {
   const groups = new Map<string, { row: ExportRow; prices: Map<string, WideCell> }>();
   for (const r of data) {
@@ -108,12 +117,10 @@ export function pivotByChannel(
   const known = new Set(channelNames);
   const extra = [...new Set(data.map((r) => r.channel))].filter((c) => !known.has(c));
   const cols = [...channelNames, ...extra];
-  const header = ['날짜', '브랜드', '상품명', '사방넷코드', ...cols];
+  const header = ['날짜', ...PRODUCT_HEAD[productCols], ...cols];
   const rows = [...groups.values()].map(({ row, prices }) => [
     row.date,
-    row.brandName || '',
-    row.productName,
-    row.sabangnetCode || '',
+    ...productCells(row, productCols),
     ...cols.map((c) => prices.get(c) ?? ''),
   ]);
   return { header, rows };
@@ -125,14 +132,27 @@ export interface WideCell {
   soldOut: boolean;
 }
 
+/** 엑셀 열 폭 — 이름으로 정해 회사마다 상품 열이 달라도 맞는다. 없으면 채널 열 폭(80) */
+const COL_WIDTH: Record<string, number> = {
+  날짜: 85, 브랜드: 110, 상품명: 375, 사방넷코드: 120, 자재코드: 110, 채널: 75, 가격: 75, '판매 상태': 70, 판매처: 150,
+};
+
+/** 지난 가격이 섞인 차액 — 화면의 흐린 차액과 같은 뜻 */
+const STALE_DIFF_FORMAT = '#,##0" (지난 가격)";-#,##0" (지난 가격)"';
+
 // 칸 값은 숫자로 두고 표시 형식만 바꾼다 — 글자로 넣으면 엑셀에서 합계·정렬이 안 된다
 const PRICE_FORMAT = '#,##0';
 const SOLD_OUT_FORMAT = '#,##0" 품절"';
 
 /** 채널별 가격표를 엑셀로 — 만든 행 수를 돌려준다 */
-export async function exportWideToExcel(data: ExportRow[], channelNames: string[], filename: string): Promise<number> {
+export async function exportWideToExcel(
+  data: ExportRow[],
+  channelNames: string[],
+  filename: string,
+  productCols: ProductColumns = 'twowings'
+): Promise<number> {
   const XLSX = await import('xlsx');
-  const { header, rows } = pivotByChannel(data, channelNames);
+  const { header, rows } = pivotByChannel(data, channelNames, productCols);
   const cells = rows.map((r) =>
     r.map((c) =>
       typeof c !== 'object'
@@ -143,7 +163,7 @@ export async function exportWideToExcel(data: ExportRow[], channelNames: string[
     )
   );
   const ws = XLSX.utils.aoa_to_sheet([header, ...cells]);
-  ws['!cols'] = header.map((_, i) => ({ wpx: i === 2 ? 375 : i === 0 ? 85 : i < 4 ? 110 : 80 }));
+  ws['!cols'] = header.map((h) => ({ wpx: COL_WIDTH[h] ?? 80 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '채널별 가격');
   XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
@@ -162,13 +182,14 @@ export async function exportSnapshotToExcel(
   data: PriceWithChange[],
   channels: ChannelInfo[],
   baseline: Channel | null,
-  filename: string
+  filename: string,
+  productCols: ProductColumns = 'twowings'
 ): Promise<void> {
   const XLSX = await import('xlsx');
   const baseName = baseline ? channelName(channels, baseline) : '';
 
-  const header: string[] = ['브랜드', '상품명', '사방넷코드'];
-  const cols: Array<{ wpx: number }> = [{ wpx: 110 }, { wpx: 280 }, { wpx: 120 }];
+  const header: string[] = [...PRODUCT_HEAD[productCols]];
+  const cols: Array<{ wpx: number }> = header.map((h) => ({ wpx: h === '상품명' ? 280 : COL_WIDTH[h] ?? 110 }));
   const linkColumns: number[] = [];
   for (const ch of channels) {
     const isBase = ch.code === baseline;
@@ -185,13 +206,12 @@ export async function exportSnapshotToExcel(
     cols.push({ wpx: 200 });
   }
 
-  const rows: Array<Array<string | number>> = data.map((item) => {
+  const rows: Array<Array<string | number | { t: 'n'; v: number; z: string }>> = data.map((item) => {
     const base = baselineShown(item, baseline);
-    const row: Array<string | number> = [
-      item.brand_name ?? '',
-      item.product_name,
-      item.sabangnet_code ?? '',
-    ];
+    const row: Array<string | number | { t: 'n'; v: number; z: string }> =
+      productCols === 'jkm'
+        ? [item.material_code ?? '', item.product_name]
+        : [item.brand_name ?? '', item.product_name, item.sabangnet_code ?? ''];
     for (const ch of channels) {
       const cp = channelPrice(item, ch.code);
       const shown = shownPrice(cp);
@@ -200,10 +220,11 @@ export async function exportSnapshotToExcel(
       if (ch.code !== baseline) {
         // 숫자로 넣어 엑셀에서 정렬·합계가 되게 한다 (음수 = 쿠팡보다 쌈)
         const cmp = vsBaseline(cp, base);
-        row.push(cmp ? cmp.diff : '');
+        // 어느 한쪽이 지난 가격이면 숫자는 그대로(정렬·합계) 두고 표시 형식으로만 알린다
+        row.push(cmp ? (cmp.stale ? { t: 'n', v: cmp.diff, z: STALE_DIFF_FORMAT } : cmp.diff) : '');
       }
       // 지난 가격이면 그 가격의 판매처 — 가격과 판매처가 엇갈리지 않게
-      row.push((shown?.stale ? cp?.last_known?.store_name : cp?.store_name) ?? '');
+      row.push((shown?.stale && cp?.last_known ? cp.last_known.store_name : cp?.store_name) ?? '');
       row.push(item.urls[ch.code] ?? '');
     }
     return row;
@@ -235,7 +256,7 @@ export async function exportSnapshotToExcel(
 /** 엑셀 상태 칸 — 화면 배지와 같은 문구 */
 function statusText(cp: ChannelPrice): string {
   const label = CHANNEL_STATUS_LABELS[cp.status];
-  if (cp.status === 'failed') return `${shortFailureLabel(cp.failure_message)}`;
+  if (cp.status === 'failed') return failedPriceNote(shortFailureLabel(cp.failure_message), cp);
   if (cp.status === 'stale' && cp.last_known) return `${shortDate(cp.last_known.date)} 기준`;
   return label;
 }

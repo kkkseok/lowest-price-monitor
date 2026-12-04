@@ -12,7 +12,8 @@ import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import { useChannels } from '@/hooks/useChannels';
 import { channelName, visibleChannels } from '@/lib/channel-utils';
 import { formatKstDateTime } from '@/lib/date-utils';
-import { useUrlState, enumCodec } from '@/hooks/useUrlState';
+import { useUrlState, enumCodec, stringCodec } from '@/hooks/useUrlState';
+import SearchInput from '@/components/SearchInput';
 import {
   FAILURE_CAUSE_LABELS as CAUSE_LABELS,
   classifyFailure as classifyCause,
@@ -80,6 +81,16 @@ function summarizeByChannel(rows: ErrorGroupRow[]): ChannelSummary[] {
     .sort((a, b) => b.products - a.products || b.maxStreak - a.maxStreak);
 }
 
+/** 원인 + 조치 안내 — 마우스가 없는 휴대폰·키보드에서도 눌러 펼쳐 볼 수 있게(title만으로는 못 본다) */
+function CauseHint({ label, hint, title }: { label: string; hint: string; title?: string }) {
+  return (
+    <details className="group" title={title ?? hint}>
+      <summary className="cursor-pointer list-none underline decoration-dotted decoration-gray-400 underline-offset-2">{label}</summary>
+      <p className="mt-1 max-w-xs whitespace-normal text-xs text-gray-500">{hint}</p>
+    </details>
+  );
+}
+
 export default function ErrorsPage() {
   const { rows: allRows, loading, error: fetchError, refetch } = useScrapeErrors();
   const { channels: registry } = useChannels();
@@ -93,6 +104,7 @@ export default function ErrorsPage() {
   const [channelFilter, setChannelFilter] = useUrlState<Channel | 'all'>('channel', 'all', CHANNEL_FILTER_CODEC);
   const [causeFilter, setCauseFilter] = useUrlState<ErrorCause | 'all'>('cause', 'all', CAUSE_FILTER_CODEC);
   const [showResolved, setShowResolved] = useUrlState('resolved', false, RESOLVED_CODEC);
+  const [q, setQ] = useUrlState('q', '', stringCodec);
   // 렌더마다 Date.now()를 부르면 순수성 규칙 위반 — 화면을 연 시점 기준이면 충분하다
   const [openedAt] = useState(() => Date.now());
   const noRecentAttempt =
@@ -105,10 +117,16 @@ export default function ErrorsPage() {
   const summary = summarizeByChannel(failing);
   const pool = showResolved ? rows : failing;
   const channelRows = pool.filter((r) => channelFilter === 'all' || r.channel === channelFilter);
-  const filtered = channelRows.filter(
+  // 같은 채널에서 여러 상품이 실패할 때 고칠 상품을 바로 찾게 — 상품명·브랜드, 띄어 쓴 말은 모두 포함해야 맞음
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // 원인별 건수는 검색 결과 기준 — 고른 원인의 건수와 목록이 어긋나지 않게
+  const searchRows = channelRows.filter((r) =>
+    terms.every((t) => `${r.brand_name ?? ''} ${r.product_name}`.toLowerCase().includes(t))
+  );
+  const filtered = searchRows.filter(
     (r) => causeFilter === 'all' || classifyCause(r.last_failure_message) === causeFilter
   );
-  const causeCounts = channelRows.reduce<Partial<Record<ErrorCause, number>>>((acc, r) => {
+  const causeCounts = searchRows.reduce<Partial<Record<ErrorCause, number>>>((acc, r) => {
     const c = classifyCause(r.last_failure_message);
     acc[c] = (acc[c] ?? 0) + 1;
     return acc;
@@ -154,8 +172,11 @@ export default function ErrorsPage() {
                 return (
                   <tr key={s.channel} className={`border-t border-gray-100 ${active ? 'bg-blue-50' : ''}`}>
                     <td className="px-3 py-1.5 font-medium text-gray-900">{channelName(channels, s.channel)}</td>
-                    <td className="px-3 py-1.5 text-gray-700" title={failureHint(failing.find((r) => r.channel === s.channel)?.last_failure_message)}>
-                      {CAUSE_LABELS[s.cause]}
+                    <td className="px-3 py-1.5 text-gray-700">
+                      <CauseHint
+                        label={CAUSE_LABELS[s.cause]}
+                        hint={failureHint(failing.find((r) => r.channel === s.channel && classifyCause(r.last_failure_message) === s.cause)?.last_failure_message)}
+                      />
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-gray-700">{s.products}개</td>
                     <td className={`px-3 py-1.5 text-right tabular-nums ${s.maxStreak >= SEVERE_STREAK ? 'font-semibold text-red-600' : 'text-gray-700'}`}>
@@ -181,13 +202,14 @@ export default function ErrorsPage() {
 
       {!loading && !fetchError && (rows.length > 0 || causeFilter !== 'all') && (
         <div className="mb-2 flex flex-wrap items-center gap-3 text-xs">
+          <SearchInput value={q} onChange={setQ} placeholder="상품명·브랜드 검색…" />
           <select
             value={causeFilter}
             onChange={(e) => setCauseFilter(e.target.value as ErrorCause | 'all')}
             aria-label="원인"
             className="rounded border border-gray-300 bg-white px-2 py-1 text-gray-700"
           >
-            <option value="all">전체 원인 ({channelRows.length})</option>
+            <option value="all">전체 원인 ({searchRows.length})</option>
             {(Object.keys(CAUSE_LABELS) as ErrorCause[])
               // 선택된 원인은 0건이어도 남긴다 — 숨으면 필터가 걸린 줄 모르고 "실패 없음"으로 읽힌다
               .filter((c) => (causeCounts[c] ?? 0) > 0 || causeFilter === c)
@@ -225,11 +247,18 @@ export default function ErrorsPage() {
               {health?.last_attempt_at && ` 마지막 시도: ${formatKstDateTime(health.last_attempt_at)}.`}
             </p>
           </div>
-        ) : causeFilter !== 'all' && channelRows.length > 0 ? (
+        ) : causeFilter !== 'all' && searchRows.length > 0 ? (
           <div className="text-center py-12 text-gray-500">
             선택한 원인({CAUSE_LABELS[causeFilter]})으로 실패한 곳이 없어요.
             <button type="button" onClick={() => setCauseFilter('all')} className="ml-2 text-blue-600 hover:underline">
               원인 필터 해제
+            </button>
+          </div>
+        ) : terms.length > 0 && channelRows.length > 0 ? (
+          <div className="text-center py-12 text-gray-500">
+            ‘{q.trim()}’에 맞는 실패 기록이 없어요.
+            <button type="button" onClick={() => setQ('')} className="ml-2 text-blue-600 hover:underline">
+              검색어 지우기
             </button>
           </div>
         ) : (
@@ -263,6 +292,7 @@ export default function ErrorsPage() {
               {filtered.map((r) => {
                 const resolved = r.consecutive_failures === 0;
                 const cause = classifyCause(r.last_failure_message);
+                const editHref = `/products/manage?id=${r.product_id}&panel=${r.product_id}&focus=${encodeURIComponent(r.channel)}&back=${encodeURIComponent(here)}`;
                 return (
                   <tr
                     key={`${r.product_id}:${r.channel}`}
@@ -278,18 +308,23 @@ export default function ErrorsPage() {
                         {r.brand_name && <span className="mr-1 text-purple-700">{r.brand_name}</span>}
                         {r.product_name}
                       </Link>
+                      {/* 휴대폰은 작업 열이 표 오른쪽 끝이라 밀어야 보인다 — 상품명 아래에도 둔다 */}
+                      <Link href={editHref} className="sm:hidden text-xs text-blue-600 hover:underline">
+                        URL 수정
+                      </Link>
                     </td>
                     <td className="px-3 py-1.5 whitespace-nowrap">{channelName(channels, r.channel)}</td>
-                    {/* 사용자 말 설명과 수집기 원문은 마우스를 올렸을 때 — 줄을 한 줄로 유지 */}
-                    <td
-                      className="px-3 py-1.5 whitespace-nowrap"
-                      title={
-                        isDeveloper
-                          ? `${failureHint(r.last_failure_message)}\n수집 기록: ${r.last_failure_message}`
-                          : failureHint(r.last_failure_message)
-                      }
-                    >
-                      {resolved ? `해결됨 (${CAUSE_LABELS[cause]})` : CAUSE_LABELS[cause]}
+                    {/* 사용자 말 설명은 눌러 펼치고, 수집기 원문은 개발자에게만 마우스를 올렸을 때 */}
+                    <td className="px-3 py-1.5 whitespace-nowrap">
+                      <CauseHint
+                        label={resolved ? `해결됨 (${CAUSE_LABELS[cause]})` : CAUSE_LABELS[cause]}
+                        hint={failureHint(r.last_failure_message)}
+                        title={
+                          isDeveloper
+                            ? `${failureHint(r.last_failure_message)}\n수집 기록: ${r.last_failure_message}`
+                            : undefined
+                        }
+                      />
                     </td>
                     <td
                       className={`px-3 py-1.5 text-right tabular-nums ${
@@ -308,10 +343,7 @@ export default function ErrorsPage() {
                       {r.last_success_at ? <time dateTime={r.last_success_at}>{formatRelative(r.last_success_at)}</time> : '없음'}
                     </td>
                     <td className="px-3 py-1.5 whitespace-nowrap text-right">
-                      <Link
-                        href={`/products/manage?id=${r.product_id}&panel=${r.product_id}`}
-                        className="text-blue-600 hover:underline"
-                      >
+                      <Link href={editHref} className="text-blue-600 hover:underline">
                         URL 수정
                       </Link>
                       <span className="mx-1.5 text-gray-300" aria-hidden="true">

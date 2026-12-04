@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
       let query = supabase
         .from('products')
         .select(
-          'id, name, sabangnet_code, brand_id, brand:brands(id, name), channel_urls',
+          'id, name, sabangnet_code, material_code, brand_id, brand:brands(id, name), channel_urls',
           withCount ? { count: 'exact' } : undefined
         )
         .eq('is_active', true)
@@ -109,7 +109,7 @@ export async function GET(request: NextRequest) {
       if (q) {
         const term = escapeIlikeTerm(q);
         if (term) {
-          const orParts = [`name.ilike.*${term}*`, `sabangnet_code.ilike.*${term}*`];
+          const orParts = [`name.ilike.*${term}*`, `sabangnet_code.ilike.*${term}*`, `material_code.ilike.*${term}*`];
           if (searchBrandIds.length > 0) {
             orParts.push(`brand_id.in.(${searchBrandIds.join(',')})`);
           }

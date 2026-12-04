@@ -1,3 +1,4 @@
+import { dateKeyKST } from '@/lib/date-utils';
 import {
   DASHBOARD_FILTER_KEYS,
   type Channel,
@@ -37,6 +38,10 @@ export function channelPrice(item: PriceWithChange, channel: Channel | null): Ch
  */
 export function shownPrice(cp: ChannelPrice | null): { price: number; stale: boolean; date?: string } | null {
   if (!cp) return null;
+  // 최근 수집이 실패했는데 남아 있는 가격(어제 값 등)은 현재가처럼 비교하지 않는다 — 날짜를 붙여 흐리게
+  if (cp.price > 0 && cp.status === 'failed') {
+    return { price: cp.price, stale: true, date: cp.collected_at ? dateKeyKST(cp.collected_at) : undefined };
+  }
   if (cp.price > 0) return { price: cp.price, stale: false };
   if (cp.last_known) return { price: cp.last_known.price, stale: true, date: cp.last_known.date };
   return null;
@@ -166,4 +171,13 @@ export function sortItems(
     const diff = (va as number) - (vb as number);
     return desc ? -diff : diff;
   });
+}
+
+/**
+ * 실패·품절 칸의 짧은 상태 — 최근 수집이 실패했는데 남은 가격이 있으면 그 날짜를 붙인다('접속 막힘 · 12/3 가격').
+ * 대시보드 표·카드·상세·현재가 엑셀이 같은 문구를 쓰도록 한 곳에.
+ */
+export function failedPriceNote(failureLabel: string, cp: ChannelPrice | null): string {
+  const shown = shownPrice(cp);
+  return shown?.stale && shown.date ? `${failureLabel} · ${shortDate(shown.date)} 가격` : failureLabel;
 }

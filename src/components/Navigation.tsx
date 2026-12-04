@@ -21,7 +21,8 @@ const NAV_ITEMS: { href: string; label: string; developerOnly?: boolean; company
 ];
 
 const HEALTH_BADGE: Record<CollectionHealthStatus, { label: string; cls: string }> = {
-  ok: { label: '수집 정상', cls: 'bg-green-50 text-green-700 border-green-200' },
+  // 최근 수집 기록이 있다는 뜻 — 채널마다 실패가 있어도 정상이라 보이지 않게
+  ok: { label: '최근 수집 있음', cls: 'bg-green-50 text-green-700 border-green-200' },
   delayed: { label: '수집 지연', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   stopped: { label: '수집 중단', cls: 'bg-red-50 text-red-700 border-red-200' },
   unknown: { label: '수집 이력 없음', cls: 'bg-gray-50 text-gray-600 border-gray-200' },
@@ -105,11 +106,12 @@ export default function Navigation({ company }: { company: Company }) {
             </div>
             {badge && (
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${badge.cls}`}
-                title={lastCollected ? `마지막 수집: ${lastCollected}` : undefined}
+                className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 sm:py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${badge.cls}`}
+                title={`JKM·투윙스 전체 수집 기준${lastCollected ? ` · 마지막 수집 ${lastCollected}` : ''}`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden />
-                {badge.label}
+                {/* 두 회사 전체 기준. 휴대폰 폭에서는 메뉴 버튼과 겹치지 않게 색 점만 — 글은 화면 읽기용으로 남긴다 */}
+                <span className="sr-only sm:not-sr-only">전체 {badge.label}</span>
                 {/* title은 키보드·터치로 볼 수 없어 스크린리더에는 본문으로 준다 */}
                 {lastCollected && <span className="sr-only"> (마지막 수집 {lastCollected})</span>}
               </span>
@@ -168,6 +170,13 @@ export default function Navigation({ company }: { company: Company }) {
       {open && (
         <div id={MOBILE_MENU_ID} className="md:hidden border-t border-gray-200 bg-white shadow-md">
           <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col gap-1">
+            {/* 휴대폰 헤더는 배지가 색 점뿐이라 상태와 마지막 수집 시각은 여기서 글로 */}
+            {badge && (
+              <p className="px-3 py-2 text-xs text-gray-600">
+                전체 {badge.label}
+                {lastCollected ? ` · 마지막 수집 ${lastCollected}` : ''}
+              </p>
+            )}
             {navItems.map((item) => (
               <Link
                 key={item.href}

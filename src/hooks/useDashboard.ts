@@ -64,5 +64,7 @@ export function useDashboard(query: DashboardQuery) {
     loading,
     error,
     refetch,
+    /** 검색어 입력을 아직 조회에 반영하지 않은 동안(디바운스) true — 화면 데이터는 이전 검색어 것이다 */
+    searchPending: debouncedQ !== (query.q ?? ''),
   };
 }

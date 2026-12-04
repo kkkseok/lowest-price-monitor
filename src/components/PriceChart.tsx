@@ -15,6 +15,22 @@ import type { PriceLog, Channel, ChannelInfo } from '@/types/database';
 import { dateKeyKST } from '@/lib/date-utils';
 import { channelName } from '@/lib/channel-utils';
 
+/**
+ * 첫날~마지막 날 사이 수집이 하루도 없던 날도 X축에 넣는다 — 빠지면 앞뒤 가격이 이어진 것처럼 보여 공백을 알 수 없다.
+ * 키는 KST 날짜 문자열(YYYY-MM-DD)이라 날짜만 더하면 된다.
+ */
+export function fillDateGaps<T extends Record<string, number | string>>(byDate: Map<string, T>): (T | { date: string })[] {
+  const keys = [...byDate.keys()].sort();
+  if (keys.length < 2) return keys.map((k) => byDate.get(k)!);
+  const out: (T | { date: string })[] = [];
+  const last = Date.parse(`${keys[keys.length - 1]}T00:00:00Z`);
+  for (let t = Date.parse(`${keys[0]}T00:00:00Z`); t <= last; t += 86_400_000) {
+    const key = new Date(t).toISOString().slice(0, 10);
+    out.push(byDate.get(key) ?? { date: key });
+  }
+  return out;
+}
+
 interface PriceChartProps {
   data: PriceLog[];
   /** 노출 채널(정렬됨) — 선 순서·이름의 기준 */
@@ -41,7 +57,7 @@ export default function PriceChart({ data, channels, visibleChannels, colorOf, h
       const prev = entry[log.channel];
       if (typeof prev !== 'number' || log.price < prev) entry[log.channel] = log.price;
     }
-    return Array.from(map.values());
+    return fillDateGaps(map);
   }, [data]);
 
   const lines = useMemo(() => {

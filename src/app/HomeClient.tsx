@@ -1,5 +1,8 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useDashboard } from '@/hooks/useDashboard';
 import { useBrands } from '@/hooks/useBrands';
@@ -16,7 +19,7 @@ import DashboardFilterCards from '@/components/DashboardFilterCards';
 import ActiveFilterChips from '@/components/ActiveFilterChips';
 import SearchInput from '@/components/SearchInput';
 import BrandFilter, { UNCATEGORIZED_BRAND_ID } from '@/components/BrandFilter';
-import SortSelect, { sortLabels } from '@/components/SortSelect';
+import SortSelect, { BASE_SORTS, sortLabels } from '@/components/SortSelect';
 import Pagination from '@/components/Pagination';
 import { saveDashboardContext } from '@/lib/dashboard-nav';
 import { exportSnapshotToExcel } from '@/lib/export';
@@ -30,6 +33,7 @@ import {
   type DashboardSortKey,
 } from '@/types/database';
 import { buildDashboardParams } from '@/hooks/useDashboard';
+import { useCompany } from '@/components/RoleProvider';
 
 // useUrlState용 안정 codec 참조 — 모듈 레벨로 빼두면 useEffect deps가 흔들리지 않음
 const FILTER_CODEC = enumCodec<DashboardFilterKey>(DASHBOARD_FILTER_KEYS, 'all');
@@ -38,6 +42,8 @@ const SORT_CODEC = enumCodec<DashboardSortKey>(
   'default'
 );
 const COMPARE_CODEC = enumCodec<CompareMode>(['diff', 'pct'], 'diff');
+/** JKM 데스크톱 보기 — 상품마다 등록 채널이 한두 곳이라 넓은 표 대신 상품 목록(카드)이 기본 */
+const LAYOUT_CODEC = enumCodec<'list' | 'table'>(['list', 'table'], 'list');
 const TOL_OPTIONS = ['5', '10', '20'] as const;
 const TOL_CODEC = enumCodec<(typeof TOL_OPTIONS)[number]>(TOL_OPTIONS, '10');
 const PAGE_CODEC = {
@@ -90,7 +96,15 @@ export default function Home() {
   const pageSize = Number(sizeRaw);
   // 표시 방식은 URL에 두어 같은 보기를 링크로 공유할 수 있게
   const [compareMode, setCompareMode] = useUrlState<CompareMode>('cmp', 'diff', COMPARE_CODEC);
-  const [tol, setTol] = useUrlState('tol', '10', TOL_CODEC);
+  const [tol, setTolRaw] = useUrlState('tol', '10', TOL_CODEC);
+  // 기준이 바뀌면 '비싼 곳 있음' 결과 수가 달라져 지금 쪽이 범위를 벗어날 수 있다
+  const setTol = useCallback(
+    (next: typeof tol) => {
+      setTolRaw(next);
+      setPage(1);
+    },
+    [setTolRaw, setPage]
+  );
   const [sort, setSortRaw] = useUrlState<DashboardSortKey>('sort', 'default', SORT_CODEC);
   const setSort = useCallback(
     (next: DashboardSortKey) => {
@@ -135,6 +149,7 @@ export default function Home() {
     loading,
     error,
     refetch,
+    searchPending,
   } = useDashboard({
     page,
     pageSize,
@@ -146,17 +161,22 @@ export default function Home() {
   });
 
   const brands = useBrands();
+  const isJkm = useCompany() === 'jkm';
+  const [layout, setLayout] = useUrlState<'list' | 'table'>('view', 'list', LAYOUT_CODEC);
+  const jkmList = isJkm && layout === 'list';
 
   const toast = useToast();
 
   // 상세에서 같은 조건의 목록으로 돌아오고, 이 페이지 순서대로 이전/다음 상품을 열 수 있게 남긴다
+  // 목록이 그대로여도 주소(차액·%·기준 등)가 바뀌면 다시 남긴다 — 상세는 주소가 맞을 때만 이전/다음을 보인다
+  const urlSearch = useSearchParams().toString();
   useEffect(() => {
     if (typeof window === 'undefined' || items.length === 0) return;
     saveDashboardContext(
       `${window.location.pathname}${window.location.search}`,
       items.map((i) => ({ id: i.product_id, name: i.product_name }))
     );
-  }, [items]);
+  }, [items, urlSearch]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const listTopRef = useRef<HTMLDivElement>(null);
@@ -175,6 +195,13 @@ export default function Home() {
     failed: 0,
     noBaseline: 0,
   };
+  // JKM은 쿠팡 주소가 일부 상품에만 있다 — 쿠팡 가격이 있는 상품이 하나도 없으면 비교 화면 요소를 걷어 낸다
+  // 첫 응답 전(건수 0/0)에는 판단하지 않는다 — 쿠팡 정렬 링크가 응답도 오기 전에 초기화되지 않게
+  const comparable = !isJkm || !filterCounts || counts.noBaseline < counts.all;
+  // 쿠팡 정렬이 주소에 남아 있어도 비교할 가격이 없으면 최근 등록순으로 — 정렬 메뉴와 실제 순서를 맞춘다
+  useEffect(() => {
+    if (!loading && !error && filterCounts && !comparable && BASE_SORTS.includes(sort)) setSort('default');
+  }, [loading, error, filterCounts, comparable, sort, setSort]);
 
   // 엑셀 스냅샷 — 필터 결과 전체를 별도 요청 (페이지 슬라이스가 아닌 전량)
   const [exporting, setExporting] = useState(false);
@@ -199,13 +226,13 @@ export default function Home() {
       const body = (await res.json()) as DashboardResponse;
       // toISOString()은 UTC 날짜라 KST 00~09시에 내려받으면 파일명이 전날로 찍힌다
       const today = dateKeyKST();
-      await exportSnapshotToExcel(body.items, body.channels, body.baseline, `가격비교_${today}`);
+      await exportSnapshotToExcel(body.items, body.channels, body.baseline, `가격비교_${today}`, isJkm ? 'jkm' : 'twowings');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '내려받지 못했어요.');
     } finally {
       setExporting(false);
     }
-  }, [total, search, brandIdsArr, filter, sort, tol, toast]);
+  }, [total, search, brandIdsArr, filter, sort, tol, toast, isJkm]);
 
   // 적용된 필터 칩 — 사용자가 무엇이 활성인지 즉시 인지하도록
   const activeChips = useMemo(() => {
@@ -224,7 +251,7 @@ export default function Home() {
       const labels: Record<DashboardFilterKey, string> = {
         all: '전체',
         cheaper: `${baseName}보다 싼 곳 있음`,
-        outOfRange: `허용 범위 밖 있음 (±${tol}%)`,
+        outOfRange: `${baseName}보다 ${tol}% 넘게 비싼 곳 있음`,
         soldOut: '품절 있음',
         failed: '수집 안 된 곳 있음',
         noBaseline: `${baseName} 가격 없음`,
@@ -286,7 +313,13 @@ export default function Home() {
       <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
-            가격 비교 <span className="text-base font-medium text-gray-500">· {baseName} 기준</span>
+            {comparable ? (
+              <>
+                가격 비교 <span className="text-base font-medium text-gray-500">· {baseName} 기준</span>
+              </>
+            ) : (
+              '상품별 판매 상태'
+            )}
           </h1>
           {(() => {
             const fmt = formatRelative(lastCollectedAt);
@@ -295,15 +328,25 @@ export default function Home() {
                 className="text-xs text-gray-500"
                 title={`마지막 수집: ${fmt.absolute}`}
               >
-                마지막 수집: {fmt.relative} · {fmt.absolute}
+                두 회사 전체 마지막 수집: {fmt.relative} · {fmt.absolute}
               </span>
             ) : null;
           })()}
         </div>
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          {/* JKM은 품절 확인이 주 목적 — 대시보드에서도 품절 목록으로 바로 */}
+          {isJkm && (
+            <Link
+              href="/soldout"
+              className="flex-1 sm:flex-none min-h-9 inline-flex items-center justify-center px-3 py-2 border border-gray-300 rounded-md bg-white text-sm text-gray-700 hover:bg-gray-50 whitespace-nowrap"
+            >
+              품절 목록 보기
+            </Link>
+          )}
           <button
             onClick={handleExportSnapshot}
-            disabled={exporting || total === 0}
+            // 조건을 바꿔 다시 불러오는 동안에는 잠근다 — 화면(이전 결과)과 파일(새 조건)이 달라지지 않게
+            disabled={exporting || total === 0 || loading || searchPending || !!error}
             title="지금 화면의 검색·필터·정렬 결과를 현재가로 내려받아요. 기간별 이력은 '이력 내보내기' 메뉴에서 받을 수 있어요."
             className="flex-1 sm:flex-none min-h-9 px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 text-sm"
           >
@@ -312,7 +355,8 @@ export default function Home() {
         </div>
       </div>
 
-      {loading && <DashboardSkeleton />}
+      {/* 처음 불러올 때만 뼈대 — 검색·필터를 바꿔 다시 불러올 때는 검색창을 그대로 두고 목록만 흐리게(입력이 끊기지 않게) */}
+      {loading && !filterCounts && <DashboardSkeleton />}
 
       {error && (
         <div role="alert" className="mx-auto max-w-md py-12 text-center">
@@ -327,13 +371,14 @@ export default function Home() {
         </div>
       )}
 
-      {!loading && !error && !isFiltered && total === 0 && (
+      {!loading && !searchPending && !error && !isFiltered && total === 0 && (
         <div className="text-center py-12 text-gray-400">
           등록된 상품이 없어요. 상품 관리에서 상품을 추가해 주세요.
         </div>
       )}
 
-      {!loading && !error && filterCounts && (isFiltered || total > 0) && (
+      {/* 다시 불러오는 중·검색어 입력 대기 중에는 직전 0건으로 '상품 없음'을 판단하지 않는다 — 검색어를 지울 때 검색창이 사라지지 않게 */}
+      {!error && filterCounts && (isFiltered || total > 0 || loading || searchPending) && (
         <>
           {!baseline && (
             <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -349,20 +394,43 @@ export default function Home() {
             baseName={baseName}
             tolPct={Number(tol)}
             isScoped={search.trim() !== '' || brandSelection.size > 0}
+            compare={comparable}
           />
 
           <div className="mb-4 flex flex-wrap items-center gap-3 justify-between">
             <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-              <SearchInput value={search} onChange={setSearch} />
-              <BrandFilter
-                brands={brands}
-                selected={brandSelection}
-                onChange={setBrandSelection}
-                counts={brandCounts.byId}
-                uncategorizedCount={brandCounts.uncategorized}
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder={isJkm ? '상품명·자재코드 검색…' : undefined}
               />
+              {/* JKM 상품은 브랜드가 없다 */}
+              {!isJkm && (
+                <BrandFilter
+                  brands={brands}
+                  selected={brandSelection}
+                  onChange={setBrandSelection}
+                  counts={brandCounts.byId}
+                  uncategorizedCount={brandCounts.uncategorized}
+                />
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-3">
+              {isJkm && (
+                <span className="hidden md:inline-flex">
+                  <Segmented
+                    label="보기"
+                    value={layout}
+                    onChange={setLayout}
+                    options={[
+                      { value: 'list', label: '상품 목록' },
+                      { value: 'table', label: '채널별 표' },
+                    ]}
+                  />
+                </span>
+              )}
+              {comparable && (
+              <>
               <Segmented
                 label={`${baseName} 대비`}
                 value={compareMode}
@@ -373,13 +441,15 @@ export default function Home() {
                 ]}
               />
               <Segmented
-                label="허용 범위"
+                label="비쌈 기준"
                 title={`${baseName}보다 이 비율을 넘게 비싸면 빨갛게 표시해요`}
                 value={tol}
                 onChange={setTol}
-                options={TOL_OPTIONS.map((v) => ({ value: v, label: `±${v}%` }))}
+                options={TOL_OPTIONS.map((v) => ({ value: v, label: `${v}%` }))}
               />
-              <SortSelect value={sort} onChange={setSort} baseName={baseName} />
+              </>
+              )}
+              <SortSelect value={sort} onChange={setSort} baseName={baseName} compare={comparable} />
             </div>
           </div>
 
@@ -391,13 +461,14 @@ export default function Home() {
           />
 
           <div ref={listTopRef} className="scroll-mt-4" />
+          <div aria-busy={loading} className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
           {items.length === 0 ? (
             <div className="bg-white rounded-lg shadow-sm border p-12 text-center text-gray-400">
               조건에 맞는 상품이 없어요.
             </div>
           ) : (
             <>
-              {/* 모바일은 카드, 데스크톱은 표 — 비교는 표가 가장 빨리 읽혀 토글을 두지 않는다 */}
+              {/* 모바일은 카드, 데스크톱은 표(JKM은 상품 목록이 기본, 채널별 표로 바꿀 수 있다) */}
               <div className="md:hidden">
                 {totalPages > 1 && (
                   <div className="mb-3">
@@ -412,8 +483,10 @@ export default function Home() {
                   tolPct={Number(tol)}
                 />
               </div>
-              <div className="hidden md:block bg-white rounded-lg shadow-sm border border-gray-200">
-                {/* 개수·쪽 이동은 표 위 막대에 — 표 안에서 스크롤하므로 아래 막대는 두지 않는다 */}
+              <div className={`hidden md:block ${jkmList ? '' : 'bg-white rounded-lg shadow-sm border border-gray-200'}`}>
+                {jkmList ? (
+                  <>
+                    <div className="mb-3 bg-white rounded-lg shadow-sm border border-gray-200">
                 <Pagination
                   page={page}
                   totalPages={totalPages}
@@ -442,20 +515,63 @@ export default function Home() {
                     ),
                   }}
                 />
+                    </div>
+                    <ComparisonCardList
+                      data={items}
+                      channels={channels}
+                      baseline={baseline}
+                      compareMode={compareMode}
+                      tolPct={Number(tol)}
+                      wide
+                    />
+                  </>
+                ) : (
+                  <>
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  totalItems={total}
+                  onChange={setPage}
+                  bar={{
+                    pageSize,
+                    extra: (
+                      <label className="inline-flex items-center gap-1.5 text-gray-600">
+                        <span className="sr-only">한 쪽에 보일 상품 수</span>
+                        <select
+                          value={sizeRaw}
+                          onChange={(e) => {
+                            setSizeRaw(e.target.value as (typeof PAGE_SIZES)[number]);
+                            setPage(1);
+                          }}
+                          className="min-h-8 px-2 py-1 border border-gray-300 rounded bg-white text-sm"
+                        >
+                          {PAGE_SIZES.map((s) => (
+                            <option key={s} value={s}>
+                              {s}개씩
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ),
+                  }}
+                />
+                {/* 쪽을 넘겨도 다시 만들지 않는다 — 세로는 표가 첫 행으로 올리고, 보던 채널 열(가로 위치)은 유지 */}
                 <ComparisonTable
-                  key={`${page}:${pageSize}`}
                   data={items}
                   channels={channels}
                   baseline={baseline}
                   sort={sort}
                   onSortChange={setSort}
+                  baseSortable={comparable}
                   compareMode={compareMode}
                   tolPct={Number(tol)}
                 />
+                  </>
+                )}
               </div>
 
-              {/* 모바일(카드) 아래쪽 페이지 이동 — 데스크톱은 표 위 막대 */}
-              <div className="mt-4 md:hidden">
+              {/* 카드 아래쪽 페이지 이동(모바일, JKM 상품 목록) — 표는 표 위 막대만 */}
+              <div className={`mt-4 ${jkmList ? '' : 'md:hidden'}`}>
                 <Pagination
                   page={page}
                   totalPages={totalPages}
@@ -469,6 +585,7 @@ export default function Home() {
               </div>
             </>
           )}
+          </div>
         </>
       )}
     </div>

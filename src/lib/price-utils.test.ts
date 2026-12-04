@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChannelPrice, PriceWithChange } from '@/types/database';
-import { computeFilterCounts, matchesFilter } from './price-utils';
+import { computeFilterCounts, matchesFilter, shownPrice, vsBaseline } from './price-utils';
 
 const cp = (channel: string, price: number, status: ChannelPrice['status'] = 'on_sale', extra: Partial<ChannelPrice> = {}): ChannelPrice => ({
   channel,
@@ -40,4 +40,12 @@ test('개수는 필터마다 따로 센다', () => {
     10
   );
   assert.deepEqual(counts, { all: 2, cheaper: 1, outOfRange: 1, soldOut: 0, failed: 1, noBaseline: 0 });
+});
+
+test('최근 수집이 실패했는데 남은 가격은 지난 가격 — 날짜를 붙이고 쿠팡 대비 차액도 흐리게', () => {
+  const failedBase = cp('coupang', 6390, 'failed', { collected_at: '2026-12-02T22:15:00Z' });
+  assert.deepEqual(shownPrice(failedBase), { price: 6390, stale: true, date: '2026-12-03' });
+  assert.deepEqual(shownPrice(cp('coupang', 6390)), { price: 6390, stale: false });
+  const cmp = vsBaseline(cp('w', 15210), shownPrice(failedBase));
+  assert.equal(cmp?.stale, true);
 });

@@ -10,6 +10,8 @@ interface DashboardFilterCardsProps {
   /** 검색·브랜드가 걸려 있으면 "전체"가 아니라 결과 수임을 밝힌다 */
   isScoped: boolean;
   tolPct: number;
+  /** false면 쿠팡 비교 카드(쌈·비쌈·가격 없음)를 뺀다 — 쿠팡 가격이 있는 상품이 하나도 없을 때(JKM) */
+  compare?: boolean;
 }
 
 /**
@@ -23,8 +25,9 @@ export default function DashboardFilterCards({
   baseName,
   isScoped,
   tolPct,
+  compare = true,
 }: DashboardFilterCardsProps) {
-  const cards: Array<{ key: DashboardFilterKey; label: string; hint: string; tone: string }> = [
+  const allCards: Array<{ key: DashboardFilterKey; label: string; hint: string; tone: string; note?: string }> = [
     {
       key: 'all',
       label: isScoped ? '검색 결과' : '전체 상품',
@@ -39,8 +42,8 @@ export default function DashboardFilterCards({
     },
     {
       key: 'outOfRange',
-      label: '허용 범위 밖 있음',
-      hint: `${baseName}보다 허용 범위(±${tolPct}%)를 넘게 비싸게 파는 채널이 있는 상품이에요`,
+      label: `${baseName}보다 ${tolPct}% 넘게 비싼 곳 있음`,
+      hint: `${baseName}보다 ${tolPct}%를 넘게 비싸게 파는 채널이 있는 상품이에요`,
       tone: 'text-red-700',
     },
     {
@@ -54,6 +57,8 @@ export default function DashboardFilterCards({
       label: '수집 안 된 곳 있음',
       hint: '최근 수집에서 가격을 받지 못한 채널이 있는 상품이에요 (접속 막힘·가격 못 읽음·건너뜀 등)',
       tone: 'text-amber-700',
+      // 상품 상세의 '수집 실패'는 건너뜀을 빼고 센다 — 이 숫자는 포함이라 기준을 밝혀 둔다
+      note: '건너뜀 포함',
     },
     {
       key: 'noBaseline',
@@ -63,11 +68,13 @@ export default function DashboardFilterCards({
     },
   ];
 
+  const COMPARE_KEYS: DashboardFilterKey[] = ['cheaper', 'outOfRange', 'noBaseline'];
+  const cards = compare ? allCards : allCards.filter((c) => !COMPARE_KEYS.includes(c.key));
   const activeCard = cards.find((c) => c.key === value && c.key !== 'all');
 
   return (
     <div className="mb-4">
-    <div className="grid grid-cols-3 gap-2 lg:grid-cols-6" role="group" aria-label="상품 필터">
+    <div className={`grid grid-cols-3 gap-2 ${compare ? 'lg:grid-cols-6' : ''}`} role="group" aria-label="상품 필터">
       {cards.map((c) => {
         const active = value === c.key;
         const count = counts[c.key] ?? 0;
@@ -88,6 +95,7 @@ export default function DashboardFilterCards({
             <div className={`mt-0.5 text-xl font-bold tabular-nums ${c.tone}`}>
               {count.toLocaleString('ko-KR')}
             </div>
+            {c.note && <div className="text-[10px] leading-tight text-gray-400">{c.note}</div>}
             <span className="sr-only">: {c.hint}</span>
           </button>
         );
