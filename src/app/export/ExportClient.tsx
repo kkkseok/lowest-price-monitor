@@ -592,9 +592,10 @@ export default function ExportPage() {
           <button
             onClick={selectActiveOnly}
             disabled={bulkSelecting}
+            title="검색·브랜드 조건과 관계없이, 지금 선택을 활성 상품 전체로 바꿔요"
             className="px-2 py-1 text-blue-600 hover:underline disabled:opacity-50"
           >
-            활성 상품만 선택
+            전체 활성 상품으로 바꾸기
           </button>
           <button
             onClick={clearSelection}
