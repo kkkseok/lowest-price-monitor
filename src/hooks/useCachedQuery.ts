@@ -61,6 +61,11 @@ function startFetch<T>(cache: QueryCache<T>, key: string): Promise<T> {
  * 마지막으로 시작한 조회의 응답만 화면에 반영한다. 키가 바뀐 뒤 도착한 이전 키의 응답
  * (느린 검색 결과가 검색어를 지운 뒤 도착하는 경우 등)은 버린다.
  */
+/** 다른 화면에서 데이터를 바꾼 뒤 — 이 캐시의 모든 키를 오래된 것으로 표시해 다음 진입 때 새로 받게 한다 */
+export function invalidateQueryCache<T>(cache: QueryCache<T>) {
+  for (const entry of cache.entries.values()) entry.cachedAt = 0;
+}
+
 export function useCachedQuery<T>(cache: QueryCache<T>, key: string) {
   const initialEntry = getEntry(cache, key);
   const [data, setData] = useState<T | null>(initialEntry.data);

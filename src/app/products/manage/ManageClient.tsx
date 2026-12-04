@@ -1,5 +1,6 @@
 'use client';
 
+import { invalidateDashboard } from '@/hooks/useDashboard';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -203,6 +204,7 @@ export default function ManageProductsPage() {
   // 뮤테이션 후 목록 + (포커스 모드면) 단건도 함께 갱신
   const refetchAll = () => {
     refetch();
+    invalidateDashboard();
     if (focusId) setFocusVersion((v) => v + 1);
   };
 
