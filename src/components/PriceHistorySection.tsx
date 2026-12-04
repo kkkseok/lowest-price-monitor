@@ -84,7 +84,11 @@ function HistoryBody({ productId, channels, baseline }: Props) {
   }, [raw, channels]);
 
   const name = (code: Channel) => channels.find((c) => c.code === code)?.name ?? code;
-  const withData = useMemo(() => new Set(data.map((l) => l.channel)), [data]);
+  // 가격이 있는 기록만 — 가격 없는 품절 기록뿐인 채널은 선을 그릴 수 없어 범례·자동 선택에서 뺀다
+  const withData = useMemo(
+    () => new Set(data.filter((l) => l.price !== null && l.price > 0).map((l) => l.channel)),
+    [data]
+  );
   // 기준 채널(쿠팡) 기록이 없으면 기록이 있는 첫 채널을 바로 그린다 — 등록 채널이 한 곳뿐인 상품(JKM)은
   // 펼치자마자 빈 그래프만 보이던 것
   const autoPick =

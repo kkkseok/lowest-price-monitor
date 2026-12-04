@@ -27,7 +27,7 @@ export default function DashboardFilterCards({
   tolPct,
   compare = true,
 }: DashboardFilterCardsProps) {
-  const allCards: Array<{ key: DashboardFilterKey; label: string; hint: string; tone: string }> = [
+  const allCards: Array<{ key: DashboardFilterKey; label: string; hint: string; tone: string; note?: string }> = [
     {
       key: 'all',
       label: isScoped ? '검색 결과' : '전체 상품',
@@ -57,6 +57,8 @@ export default function DashboardFilterCards({
       label: '수집 안 된 곳 있음',
       hint: '최근 수집에서 가격을 받지 못한 채널이 있는 상품이에요 (접속 막힘·가격 못 읽음·건너뜀 등)',
       tone: 'text-amber-700',
+      // 상품 상세의 '수집 실패'는 건너뜀을 빼고 센다 — 이 숫자는 포함이라 기준을 밝혀 둔다
+      note: '건너뜀 포함',
     },
     {
       key: 'noBaseline',
@@ -93,6 +95,7 @@ export default function DashboardFilterCards({
             <div className={`mt-0.5 text-xl font-bold tabular-nums ${c.tone}`}>
               {count.toLocaleString('ko-KR')}
             </div>
+            {c.note && <div className="text-[10px] leading-tight text-gray-400">{c.note}</div>}
             <span className="sr-only">: {c.hint}</span>
           </button>
         );

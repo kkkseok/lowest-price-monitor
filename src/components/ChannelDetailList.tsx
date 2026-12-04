@@ -11,6 +11,8 @@ interface ChannelDetailListProps {
   item: PriceWithChange;
   channels: ChannelInfo[];
   baseline: Channel | null;
+  /** 이 상태의 채널만 (위 요약의 품절·수집 실패를 눌렀을 때). 실패는 건너뜀 제외 */
+  only?: 'sold_out' | 'failed' | null;
 }
 
 function formatCollectedAt(iso: string | null | undefined): string {
@@ -24,7 +26,7 @@ function formatCollectedAt(iso: string | null | undefined): string {
  * 한 상품의 전체 채널 — 가격 상세의 중심 표.
  * 순서: 기준 채널 → 현재가 있는 채널(싼 순 = 쿠팡 대비 차액 작은 순) → 가격 없는 채널 → URL 미등록.
  */
-export default function ChannelDetailList({ item, channels, baseline }: ChannelDetailListProps) {
+export default function ChannelDetailList({ item, channels, baseline, only }: ChannelDetailListProps) {
   const base = baselineShown(item, baseline);
   const isDeveloper = useIsDeveloper();
   const baseName = channels.find((c) => c.code === baseline)?.name ?? '기준';
@@ -48,7 +50,17 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
     return !cp || cp.status === 'no_url';
   };
   const noUrl = sorted.filter((ch) => isNoUrl(ch.code));
-  const ordered = showNoUrl ? sorted : sorted.filter((ch) => !noUrl.includes(ch));
+  const matchesOnly = (code: Channel) => {
+    const cp = channelPrice(item, code);
+    if (only === 'sold_out') return cp?.status === 'sold_out';
+    if (only === 'failed') return cp?.status === 'failed' && classifyFailure(cp.failure_message ?? '') !== 'skipped';
+    return true;
+  };
+  const ordered = only
+    ? sorted.filter((ch) => matchesOnly(ch.code))
+    : showNoUrl
+      ? sorted
+      : sorted.filter((ch) => !noUrl.includes(ch));
   // 기준가가 없으면 차액 열은 전부 빈칸 — 열째로 뺀다
   const showDiff = !!base;
 
@@ -130,7 +142,7 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
           })}
         </tbody>
       </table>
-      {noUrl.length > 0 && (
+      {noUrl.length > 0 && !only && (
         <button
           type="button"
           onClick={() => setShowNoUrl((v) => !v)}

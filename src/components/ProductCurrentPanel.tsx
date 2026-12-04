@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import type { ProductCurrentResponse } from '@/types/database';
 import { useCompany } from '@/components/RoleProvider';
 import ChannelDetailList from './ChannelDetailList';
@@ -23,6 +24,7 @@ export default function ProductCurrentPanel({
   onRetry,
 }: ProductCurrentPanelProps) {
   const company = useCompany();
+  const [only, setOnly] = useState<'sold_out' | 'failed' | null>(null);
   if (error) {
     return (
       <div
@@ -96,19 +98,34 @@ export default function ProductCurrentPanel({
               {base?.name ?? '기준'}보다 쌈 {cheaper}
             </span>
           )}
+          {/* 누르면 그 채널만 표에 — 가격 순 정렬 속에서 품절·실패 줄을 찾지 않게 */}
           {soldOut > 0 && (
-            <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-orange-700">
+            <button
+              type="button"
+              aria-pressed={only === 'sold_out'}
+              onClick={() => setOnly(only === 'sold_out' ? null : 'sold_out')}
+              className={`rounded-full border px-2 py-0.5 ${
+                only === 'sold_out' ? 'border-orange-500 bg-orange-100 text-orange-800' : 'border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100'
+              }`}
+            >
               품절 {soldOut}
-            </span>
+            </button>
           )}
           {failed > 0 && (
-            <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-purple-700">
+            <button
+              type="button"
+              aria-pressed={only === 'failed'}
+              onClick={() => setOnly(only === 'failed' ? null : 'failed')}
+              className={`rounded-full border px-2 py-0.5 ${
+                only === 'failed' ? 'border-purple-500 bg-purple-100 text-purple-800' : 'border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100'
+              }`}
+            >
               수집 실패 {failed}
-            </span>
+            </button>
           )}
         </div>
       </div>
-      <ChannelDetailList item={item} channels={channels} baseline={baseline} />
+      <ChannelDetailList item={item} channels={channels} baseline={baseline} only={only} />
     </div>
   );
 }

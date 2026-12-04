@@ -18,7 +18,7 @@ import DashboardFilterCards from '@/components/DashboardFilterCards';
 import ActiveFilterChips from '@/components/ActiveFilterChips';
 import SearchInput from '@/components/SearchInput';
 import BrandFilter, { UNCATEGORIZED_BRAND_ID } from '@/components/BrandFilter';
-import SortSelect, { sortLabels } from '@/components/SortSelect';
+import SortSelect, { BASE_SORTS, sortLabels } from '@/components/SortSelect';
 import Pagination from '@/components/Pagination';
 import { saveDashboardContext } from '@/lib/dashboard-nav';
 import { exportSnapshotToExcel } from '@/lib/export';
@@ -185,6 +185,10 @@ export default function Home() {
   };
   // JKM은 쿠팡 주소가 일부 상품에만 있다 — 쿠팡 가격이 있는 상품이 하나도 없으면 비교 화면 요소를 걷어 낸다
   const comparable = !isJkm || counts.noBaseline < counts.all;
+  // 쿠팡 정렬이 주소에 남아 있어도 비교할 가격이 없으면 최근 등록순으로 — 정렬 메뉴와 실제 순서를 맞춘다
+  useEffect(() => {
+    if (!comparable && BASE_SORTS.includes(sort)) setSort('default');
+  }, [comparable, sort, setSort]);
 
   // 엑셀 스냅샷 — 필터 결과 전체를 별도 요청 (페이지 슬라이스가 아닌 전량)
   const [exporting, setExporting] = useState(false);
@@ -311,7 +315,7 @@ export default function Home() {
                 className="text-xs text-gray-500"
                 title={`마지막 수집: ${fmt.absolute}`}
               >
-                마지막 수집: {fmt.relative} · {fmt.absolute}
+                두 회사 전체 마지막 수집: {fmt.relative} · {fmt.absolute}
               </span>
             ) : null;
           })()}
@@ -429,7 +433,7 @@ export default function Home() {
               />
               </>
               )}
-              <SortSelect value={sort} onChange={setSort} baseName={baseName} />
+              <SortSelect value={sort} onChange={setSort} baseName={baseName} compare={comparable} />
             </div>
           </div>
 
@@ -541,6 +545,7 @@ export default function Home() {
                   baseline={baseline}
                   sort={sort}
                   onSortChange={setSort}
+                  baseSortable={comparable}
                   compareMode={compareMode}
                   tolPct={Number(tol)}
                 />

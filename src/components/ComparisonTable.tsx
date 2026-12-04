@@ -20,6 +20,8 @@ interface ComparisonTableProps {
   compareMode: CompareMode;
   /** 이 %를 넘게 쿠팡보다 비싸면 강조 */
   tolPct: number;
+  /** false면 쿠팡 열 머리글을 정렬 버튼 없이 이름만 (비교할 쿠팡 가격이 없을 때) */
+  baseSortable?: boolean;
 }
 
 /**
@@ -67,6 +69,7 @@ export default function ComparisonTable({
   onSortChange,
   compareMode,
   tolPct,
+  baseSortable,
 }: ComparisonTableProps) {
   const here = useHereHref();
   const company = useCompany();
@@ -96,7 +99,9 @@ export default function ComparisonTable({
               />
             </th>
             <th scope="col" className={`${STICKY_BASE.replace('z-10', 'top-0 z-30')} bg-gray-50 px-2 py-2.5 text-right font-semibold text-gray-900 border-b border-gray-200`}>
-              {base ? (
+              {base && baseSortable === false ? (
+                baseName
+              ) : base ? (
                 <SortButton
                   label={baseName}
                   active={priceSortActive}
