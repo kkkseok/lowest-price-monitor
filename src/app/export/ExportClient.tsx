@@ -164,6 +164,8 @@ export default function ExportPage() {
     total: productTotal,
     facets,
     loading: productsLoading,
+    error: productsError,
+    refetch: refetchProducts,
   } = useProductList({
     page: listPage,
     pageSize: LIST_PAGE_SIZE,
@@ -633,7 +635,15 @@ export default function ExportPage() {
 
         {/* 상품 리스트 (서버 페이지) */}
         <div className="border border-gray-200 rounded-md max-h-72 overflow-y-auto divide-y divide-gray-100">
-          {productsLoading ? (
+          {productsError ? (
+            // 실패 시 이전 목록을 남겨 두면 지금 검색과 다른 상품을 고를 수 있다
+            <div role="alert" className="p-4 text-sm text-center text-red-600">
+              상품 목록을 불러오지 못했어요.{' '}
+              <button type="button" onClick={() => refetchProducts()} className="underline hover:text-red-700">
+                다시 시도
+              </button>
+            </div>
+          ) : productsLoading ? (
             <div className="p-4 text-sm text-gray-500 text-center">불러오는 중…</div>
           ) : products.length === 0 ? (
             <div className="p-4 text-sm text-gray-500 text-center">검색 결과가 없어요.</div>
