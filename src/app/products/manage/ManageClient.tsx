@@ -81,7 +81,8 @@ export default function ManageProductsPage() {
   const searchParams = useSearchParams();
   const focusId = searchParams.get('id');
   // 상세의 '상품 수정'으로 한 상품만 연 경우, 다시 상세로 갈 때 처음 목록(대시보드 등)으로 돌아가게 넘겨받은 주소
-  const passBack = focusId ? parseBack(searchParams.get('back'))?.href ?? null : null;
+  const backLink = focusId ? parseBack(searchParams.get('back')) : null;
+  const passBack = backLink?.href ?? null;
 
   const [search, setSearchRaw] = useUrlState('q', '', stringCodec);
   const [statusFilter, setStatusFilterRaw] = useUrlState<StatusFilter>(
@@ -562,12 +563,23 @@ export default function ManageProductsPage() {
             </span>
             <span className="ml-1 text-blue-600">관리 모드</span>
           </span>
-          <Link
-            href="/products/manage"
-            className="shrink-0 px-2.5 py-1 text-xs border border-blue-300 bg-white text-blue-700 rounded hover:bg-blue-100"
-          >
-            전체 상품 보기
-          </Link>
+          <span className="shrink-0 flex items-center gap-2">
+            {/* 수집 실패·대시보드 등에서 왔으면 보던 목록(검색·필터 그대로)으로 바로 돌아가게 */}
+            {backLink && backLink.pathname !== '/products/manage' && (
+              <Link
+                href={backLink.href}
+                className="px-2.5 py-1 text-xs border border-blue-300 bg-white text-blue-700 rounded hover:bg-blue-100"
+              >
+                ← {backLink.label}
+              </Link>
+            )}
+            <Link
+              href="/products/manage"
+              className="px-2.5 py-1 text-xs border border-blue-300 bg-white text-blue-700 rounded hover:bg-blue-100"
+            >
+              전체 상품 보기
+            </Link>
+          </span>
         </div>
       )}
 
