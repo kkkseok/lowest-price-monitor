@@ -477,17 +477,15 @@ export default function ManageProductsPage() {
   };
   // 쪽·검색·필터·정렬이 바뀌면 열린 상품이 목록에서 빠져 패널이 닫힐 수 있다 — 입력 중이면 먼저 묻는다
   function guardList(apply: () => void) {
-    const go = () => {
-      setPanelDirty(false);
-      apply();
-    };
-    // 버리기로 했으면 패널도 닫는다 — 같은 상품이 새 목록에 남아도 입력값이 그대로 남지 않게
+    // 입력 중인 상품이 목록에서 빠질 수 있을 때만 묻는다. 새 상품 등록 패널은 목록과 무관해 그대로 두고
+    // 미저장 상태도 유지한다. 버리기로 했으면 패널도 닫는다(같은 상품이 새 목록에 남아도 입력값이 남지 않게)
     if (panelDirty && panelProduct !== null)
       setConfirmDiscard(() => () => {
+        setPanelDirty(false);
         setPanelId(null);
-        go();
+        apply();
       });
-    else go();
+    else apply();
   }
   const goPage = (next: number) => guardList(() => setPage(next));
 
