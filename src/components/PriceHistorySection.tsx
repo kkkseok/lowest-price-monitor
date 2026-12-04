@@ -98,7 +98,10 @@ function HistoryBody({ productId, channels, baseline }: Props) {
       : undefined;
   // 기간을 줄여 가격이 없어진 선택은 범례·선·3개 한도에서 뺀다(고른 상태는 남겨 기간을 늘리면 다시 보인다)
   const picked = autoPick ? [autoPick] : pickedRaw.filter((c) => withData.has(c)).slice(0, MAX_PICKED);
-  const pickable = channels.filter((c) => c.code !== baseline && !pickedRaw.includes(c.code) && withData.has(c.code));
+  // 자동으로 보이는 채널(기준가가 없을 때)도 이미 그래프에 있으니 추가 목록에서 뺀다
+  const pickable = channels.filter(
+    (c) => c.code !== baseline && c.code !== autoPick && !pickedRaw.includes(c.code) && withData.has(c.code)
+  );
   // 기록 없는 기준 채널은 범례·선에서 뺀다 — 빈 범례가 그 채널도 그려진 것처럼 보이게 한다
   const lines = [...(baseline && withData.has(baseline) ? [baseline] : []), ...picked];
   const colorOf = (code: Channel) =>

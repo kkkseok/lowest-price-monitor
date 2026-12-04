@@ -46,7 +46,7 @@ export default function BrandFilter({
     const margin = 8;
     const shift = r.left < margin ? margin - r.left : r.right > window.innerWidth - margin ? window.innerWidth - margin - r.right : 0;
     if (shift) el.style.transform = `translateX(${shift}px)`;
-  }, [open]);
+  }, [open, selected]); // 고르면 버튼 글자가 바뀌어 줄이 넘어갈 수 있어 다시 맞춘다
 
   useEffect(() => {
     if (brandsProp) return;
