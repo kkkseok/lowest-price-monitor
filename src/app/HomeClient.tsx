@@ -95,7 +95,15 @@ export default function Home() {
   const pageSize = Number(sizeRaw);
   // 표시 방식은 URL에 두어 같은 보기를 링크로 공유할 수 있게
   const [compareMode, setCompareMode] = useUrlState<CompareMode>('cmp', 'diff', COMPARE_CODEC);
-  const [tol, setTol] = useUrlState('tol', '10', TOL_CODEC);
+  const [tol, setTolRaw] = useUrlState('tol', '10', TOL_CODEC);
+  // 기준이 바뀌면 '비싼 곳 있음' 결과 수가 달라져 지금 쪽이 범위를 벗어날 수 있다
+  const setTol = useCallback(
+    (next: typeof tol) => {
+      setTolRaw(next);
+      setPage(1);
+    },
+    [setTolRaw, setPage]
+  );
   const [sort, setSortRaw] = useUrlState<DashboardSortKey>('sort', 'default', SORT_CODEC);
   const setSort = useCallback(
     (next: DashboardSortKey) => {

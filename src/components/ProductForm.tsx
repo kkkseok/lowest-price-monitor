@@ -249,6 +249,7 @@ export default function ProductForm({
       if (!initialData && ok !== false) {
         setName('');
         setSabangnetCode('');
+        setMaterialCode('');
         setBrandName('');
         setUrls({});
       }
