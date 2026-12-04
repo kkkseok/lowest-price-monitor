@@ -1,5 +1,6 @@
 'use client';
 
+import { useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useHereHref } from '@/hooks/useHereHref';
 import { useCompany } from '@/components/RoleProvider';
@@ -25,13 +26,39 @@ interface ComparisonTableProps {
  * 고정 셀은 배경이 투명하면 뒤로 지나가는 셀이 비치므로 배경을 직접 칠한다.
  * 상품명(240px, 두 줄까지 — 용량·수량이 이름 끝에 있어 한 줄로 자르면 상품이 구분되지 않는다)과 쿠팡(88px) 두 열을 왼쪽에 고정 — 채널이 31개라 가로 스크롤해도 무엇과 비교 중인지 보이게.
  */
-const STICKY_NAME = 'sticky left-0 z-10 w-[240px] min-w-[240px] max-w-[240px] bg-white';
-const STICKY_BASE = 'sticky left-[240px] z-10 w-[88px] min-w-[88px] bg-white shadow-[1px_0_0_0_#e5e7eb]';
+const STICKY_NAME = 'sticky left-0 z-10 w-[300px] min-w-[300px] max-w-[300px] bg-white';
+const STICKY_BASE = 'sticky left-[300px] z-10 w-[88px] min-w-[88px] bg-white shadow-[1px_0_0_0_#e5e7eb]';
+/** 머리글은 표 상자 안에서 위에 붙는다. 왼쪽 고정 열의 머리글은 위·왼쪽 모두 고정이라 가장 위 층 */
+const HEAD = 'sticky top-0 z-20';
+
 
 /**
  * 채널 위치는 모든 상품에서 고정(레지스트리 sort_order), 채널당 한 열.
  * 칸 = 가격 + (쿠팡 대비 차액|%), 누르면 그 채널 판매 페이지. 상품명은 상세(가격 추이)로.
  */
+/**
+ * 표 상자 높이 = 페이지 맨 위에서 볼 때 상자 위치부터 화면 아래까지. 그래야 처음 열었을 때 가로 스크롤바가
+ * 화면 안에 있다. 위쪽 필터가 길어 공간이 모자라면 최소 높이를 지키고 페이지를 조금 내리게 둔다.
+ */
+const BOX_MIN_PX = 420;
+const BOX_GAP_PX = 16;
+function useFitToViewport() {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [boxMax, setBoxMax] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const update = () => {
+      const el = boxRef.current;
+      if (!el) return;
+      const docTop = el.getBoundingClientRect().top + window.scrollY;
+      setBoxMax(Math.max(BOX_MIN_PX, window.innerHeight - docTop - BOX_GAP_PX));
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  return { boxRef, boxMax };
+}
+
 export default function ComparisonTable({
   data,
   channels,
@@ -43,6 +70,7 @@ export default function ComparisonTable({
 }: ComparisonTableProps) {
   const here = useHereHref();
   const company = useCompany();
+  const { boxRef, boxMax } = useFitToViewport();
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
   const baseName = base?.name ?? '기준';
@@ -53,11 +81,13 @@ export default function ComparisonTable({
   }
 
   return (
-    <div className="overflow-x-auto">
+    // 표 상자가 화면 안에서 위아래·좌우로 스크롤한다 — 가로 스크롤바가 늘 화면 안에 보이고
+    // 머리글(채널명)·상품명 열이 고정돼 50행 맨 아래까지 내려가지 않아도 옆 채널로 넘길 수 있다
+    <div ref={boxRef} className="overflow-auto" style={{ maxHeight: boxMax }}>
       <table className="border-separate border-spacing-0 text-sm">
         <thead className="text-xs text-gray-600">
           <tr className="bg-gray-50">
-            <th scope="col" className={`${STICKY_NAME} bg-gray-50 px-3 py-2.5 text-left font-semibold border-b border-gray-200`}>
+            <th scope="col" className={`${STICKY_NAME.replace('z-10', 'top-0 z-30')} bg-gray-50 px-3 py-2.5 text-left font-semibold border-b border-gray-200`}>
               <SortButton
                 label="상품"
                 active={sort === 'name'}
@@ -65,7 +95,7 @@ export default function ComparisonTable({
                 onClick={() => onSortChange(sort === 'name' ? 'default' : 'name')}
               />
             </th>
-            <th scope="col" className={`${STICKY_BASE} bg-gray-50 px-2 py-2.5 text-right font-semibold text-gray-900 border-b border-gray-200`}>
+            <th scope="col" className={`${STICKY_BASE.replace('z-10', 'top-0 z-30')} bg-gray-50 px-2 py-2.5 text-right font-semibold text-gray-900 border-b border-gray-200`}>
               {base ? (
                 <SortButton
                   label={baseName}
@@ -79,7 +109,7 @@ export default function ComparisonTable({
               )}
             </th>
             {others.map((ch) => (
-              <th key={ch.code} scope="col" className={`${CHANNEL_COL} px-1 py-2.5 text-center font-medium border-b border-gray-200`}>
+              <th key={ch.code} scope="col" className={`${CHANNEL_COL} ${HEAD} bg-gray-50 px-1 py-2.5 text-center font-medium border-b border-gray-200`}>
                 <FitText text={ch.name} />
               </th>
             ))}
@@ -96,7 +126,7 @@ export default function ComparisonTable({
                   <Link
                     href={detailHref(item.product_id, here)}
                     title={`${title} — 누르면 가격 상세로 가요`}
-                    className="line-clamp-2 text-[13px] leading-4 text-gray-900 hover:text-blue-700 hover:underline"
+                    className="block truncate text-[13px] leading-5 text-gray-900 hover:text-blue-700 hover:underline"
                   >
                     {item.brand_name && (
                       <span className="text-gray-500" translate="no">
