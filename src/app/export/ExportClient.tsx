@@ -107,7 +107,7 @@ function loadSavedSelection(company: string): SelectionMap {
 export default function ExportPage() {
   const company = useCompany();
   const toast = useToast();
-  const [startDate, setStartDate] = useState(() => daysAgoISO(30));
+  const [startDate, setStartDate] = useState(() => daysAgoISO(29));
   const [endDate, setEndDate] = useState(todayISO);
   const [selected, setSelected] = useState<SelectionMap>(new Map());
   const [hydrated, setHydrated] = useState(false);
