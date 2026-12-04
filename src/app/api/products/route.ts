@@ -116,6 +116,7 @@ export async function POST(request: NextRequest) {
       .insert({
         name: body.name.trim(),
         sabangnet_code: body.sabangnet_code?.trim() || null,
+        material_code: body.material_code?.trim() || null,
         brand_id: brandId,
         channel_urls: cleanChannelUrls(body.channel_urls),
         company: requestCompany(request),

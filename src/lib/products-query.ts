@@ -101,6 +101,7 @@ export function applyProductFilters<T extends { or: any; eq: any; is: any; in: a
       const orParts = [
         `name.ilike.*${term}*`,
         `sabangnet_code.ilike.*${term}*`,
+        `material_code.ilike.*${term}*`,
       ];
       if (searchBrandIds.length > 0) {
         orParts.push(`brand_id.in.(${searchBrandIds.join(',')})`);

@@ -7,6 +7,7 @@ import Modal from './Modal';
 import { useToast } from './Toast';
 import { useChannels } from '@/hooks/useChannels';
 import { channelName, visibleChannels } from '@/lib/channel-utils';
+import { useCompany } from '@/components/RoleProvider';
 import { normalizeUrl, urlPlaceholder, validateUrl, type UrlValidation } from '@/lib/url-rules';
 
 interface ProductFormProps {
@@ -44,6 +45,9 @@ export default function ProductForm({
   const channels = visibleChannels(registry ?? []);
   const [name, setName] = useState(initialData?.name || '');
   const [sabangnetCode, setSabangnetCode] = useState(initialData?.sabangnet_code || '');
+  const [materialCode, setMaterialCode] = useState(initialData?.material_code || '');
+  // JKM은 자재코드로 상품을 구분하고 브랜드를 쓰지 않는다 — 사방넷코드·브랜드 칸 대신 자재코드 칸
+  const isJkm = useCompany() === 'jkm';
   const [brandName, setBrandName] = useState(initialData?.brand_name || '');
   // 채널코드 → 입력값. 숨긴 채널 URL은 폼에 보이지 않고, 수정 시 보내지 않아 서버가 보존한다
   const [urls, setUrls] = useState<Record<string, string>>(() => ({ ...(initialData?.channel_urls ?? {}) }));
@@ -98,6 +102,7 @@ export default function ProductForm({
   const dirty =
     name !== (initialData?.name || '') ||
     sabangnetCode !== (initialData?.sabangnet_code || '') ||
+    materialCode !== (initialData?.material_code || '') ||
     brandName !== (initialData?.brand_name || '') ||
     channels.some((c) => (urls[c.code] ?? '') !== (initialUrls[c.code] ?? ''));
   useEffect(() => {
@@ -124,6 +129,7 @@ export default function ProductForm({
       const payload: CreateProductInput = {
         name: name.trim(),
         sabangnet_code: sabangnetCode.trim() || null,
+        material_code: materialCode.trim() || null,
         brand_name: brandName.trim() || null,
         channel_urls: channelUrls,
       };
@@ -256,6 +262,26 @@ export default function ProductForm({
           required
         />
       </div>
+      {isJkm ? (
+        <div>
+          <label htmlFor={`${fieldId}-material`} className="block text-sm font-medium text-gray-700 mb-1">
+            자재코드
+            <span className="ml-1 text-xs text-gray-400 font-normal">(선택)</span>
+          </label>
+          <input
+            id={`${fieldId}-material`}
+            name="material_code"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            value={materialCode}
+            onChange={(e) => setMaterialCode(e.target.value)}
+            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+            placeholder="예: 214643…"
+          />
+        </div>
+      ) : (
+      <>
       <div>
         <label htmlFor={`${fieldId}-brand`} className="block text-sm font-medium text-gray-700 mb-1">
           브랜드
@@ -280,14 +306,20 @@ export default function ProductForm({
           placeholder="예: SB-12345…"
         />
       </div>
+      </>
+      )}
       {channelsError && (
         <p className="text-sm text-red-600">채널 목록을 불러오지 못했어요: {channelsError}</p>
       )}
       {!registry && !channelsError && <p className="text-sm text-gray-400">채널 불러오는 중…</p>}
       <p className="text-sm font-medium text-gray-700">채널 URL</p>
-      {/* 고칠 때는 빈 칸이 먼저 — 대부분 빠진 URL을 채우러 온다. 처음 값 기준이라 입력 중엔 순서가 안 바뀐다 */}
+      {/* 고칠 때는 빈 칸이 먼저 — 대부분 빠진 URL을 채우러 온다. JKM은 반대로 등록된 칸이 먼저(채널 한두 곳만 쓰므로).
+          처음 값 기준이라 입력 중엔 순서가 안 바뀐다 */}
       {(initialData
-        ? [...channels].sort((a, b) => Number(!!initialData.channel_urls[a.code]) - Number(!!initialData.channel_urls[b.code]))
+        ? [...channels].sort(
+            (a, b) =>
+              (Number(!!initialData.channel_urls[a.code]) - Number(!!initialData.channel_urls[b.code])) * (isJkm ? -1 : 1)
+          )
         : channels
       ).map((c) => (
         <UrlField

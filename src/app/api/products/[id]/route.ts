@@ -48,6 +48,8 @@ export async function PUT(
     if (body.name !== undefined) updateData.name = body.name;
     if (body.sabangnet_code !== undefined)
       updateData.sabangnet_code = body.sabangnet_code?.trim() || null;
+    if (body.material_code !== undefined)
+      updateData.material_code = body.material_code?.trim() || null;
     if (body.is_active !== undefined) updateData.is_active = body.is_active;
 
     // 채널 URL은 부분 패치 — 보낸 채널만 바꾸고 나머지는 보존 (인라인 편집이 한 채널만 보낸다)

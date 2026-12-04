@@ -27,6 +27,7 @@ import type {
 } from '@/types/database';
 import { isProductOpsFilter } from '@/types/database';
 import UrlCoverage from '@/components/UrlCoverage';
+import { useCompany } from '@/components/RoleProvider';
 import ProductSidePanel from '@/components/ProductSidePanel';
 import { useChannels } from '@/hooks/useChannels';
 import { visibleChannels } from '@/lib/channel-utils';
@@ -141,6 +142,8 @@ export default function ManageProductsPage() {
   const brands = useBrands();
 
   const [csvOpen, setCsvOpen] = useState(false);
+  // JKM은 품절 목록에서 온 상품 — 자재코드로 구분하고 브랜드·채널 누락은 정리할 일이 아니다
+  const isJkm = useCompany() === 'jkm';
   const [soldoutOpen, setSoldoutOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{
     ids: string[];
@@ -463,21 +466,24 @@ export default function ManageProductsPage() {
       <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-3">
         <h1 className="text-xl sm:text-2xl font-bold text-gray-900">상품 관리</h1>
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button
-            onClick={() => setCsvOpen(true)}
-            className="flex-1 sm:flex-none min-h-9 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 text-gray-700"
-          >
-            엑셀 일괄 등록
-          </button>
-          <button
-            onClick={() => setSoldoutOpen(true)}
-            className="flex-1 sm:flex-none min-h-9 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 text-gray-700"
-          >
-            JKM 품절 목록 업로드
-          </button>
+          {isJkm ? (
+            <button
+              onClick={() => setSoldoutOpen(true)}
+              className="flex-1 sm:flex-none min-h-9 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 text-gray-700 whitespace-nowrap"
+            >
+              품절 목록 업로드
+            </button>
+          ) : (
+            <button
+              onClick={() => setCsvOpen(true)}
+              className="flex-1 sm:flex-none min-h-9 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 text-gray-700 whitespace-nowrap"
+            >
+              엑셀 일괄 등록
+            </button>
+          )}
           <button
             onClick={() => goPanel(NEW_PRODUCT)}
-            className="flex-1 sm:flex-none min-h-9 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm"
+            className="flex-1 sm:flex-none min-h-9 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm whitespace-nowrap"
           >
             + 새 상품 등록
           </button>
@@ -505,7 +511,7 @@ export default function ManageProductsPage() {
       {/* 검색 + 필터 + 카운트 (포커스 모드에서는 의미 없으므로 숨김) */}
       {!focusId && (
       <div className="bg-white rounded-lg border border-gray-200 p-3 mb-4 flex flex-wrap items-center gap-3">
-        <SearchInput value={search} onChange={setSearch} />
+        <SearchInput value={search} onChange={setSearch} placeholder={isJkm ? '상품명·자재코드 검색…' : undefined} />
         <div className="flex gap-2">
           <FilterChip
             label="전체"
@@ -526,6 +532,7 @@ export default function ManageProductsPage() {
             onClick={() => setStatusFilter('inactive')}
           />
         </div>
+        {!isJkm && (
         <BrandFilter
           brands={brands}
           selected={brandSelection}
@@ -533,6 +540,7 @@ export default function ManageProductsPage() {
           counts={brandCounts.byId}
           uncategorizedCount={brandCounts.uncategorized}
         />
+        )}
         {/* 운영 프리셋 — 정리 작업이 필요한 상품을 한 번에 찾기 위한 빠른 칩 */}
         <div className="flex flex-wrap gap-2 ml-auto">
           <OpsChip
@@ -541,6 +549,8 @@ export default function ManageProductsPage() {
             active={opsPreset === 'noUrl'}
             onClick={() => setOpsPreset(opsPreset === 'noUrl' ? 'none' : 'noUrl')}
           />
+          {!isJkm && (
+          <>
           <OpsChip
             label="URL 일부 누락"
             count={opsCounts.partialUrl}
@@ -557,6 +567,8 @@ export default function ManageProductsPage() {
               setOpsPreset(opsPreset === 'noBrand' ? 'none' : 'noBrand')
             }
           />
+          </>
+          )}
         </div>
       </div>
       )}
@@ -708,7 +720,7 @@ export default function ManageProductsPage() {
                   onClick={() => handleSort('name')}
                 />
                 <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 whitespace-nowrap">
-                  사방넷코드
+                  {isJkm ? '자재코드' : '사방넷코드'}
                 </th>
                 <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 w-72">
                   채널 URL
@@ -1042,6 +1054,7 @@ function ProductRow({
   onToggleActive,
   onDelete,
 }: ProductRowProps) {
+  const code = useCompany() === 'jkm' ? product.material_code : product.sabangnet_code;
   return (
     <tr
       onClick={onOpen}
@@ -1083,7 +1096,7 @@ function ProductRow({
         </div>
       </td>
       <td className="px-3 py-2 text-xs text-gray-600 font-mono tabular-nums whitespace-nowrap">
-        {product.sabangnet_code ?? <span className="text-gray-300">—</span>}
+        {code ?? <span className="text-gray-300">—</span>}
       </td>
       <td className="px-3 py-2 max-w-72">
         <UrlCoverage urls={product.channel_urls} channels={channels} />
@@ -1160,6 +1173,7 @@ function ProductCardMobile({
   onToggleSelect,
   onOpen,
 }: ProductCardMobileProps) {
+  const code = useCompany() === 'jkm' ? product.material_code : product.sabangnet_code;
   return (
     <div
       className={`bg-white border rounded-lg shadow-sm transition-colors ${
@@ -1195,9 +1209,7 @@ function ProductCardMobile({
             >
               {product.is_active ? '활성' : '비활성'}
             </span>
-            {product.sabangnet_code && (
-              <span className="shrink-0 text-[11px] font-mono">{product.sabangnet_code}</span>
-            )}
+            {code && <span className="shrink-0 text-[11px] font-mono">{code}</span>}
           </div>
         </button>
       </div>
