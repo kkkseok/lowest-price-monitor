@@ -7,7 +7,7 @@ import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { CompactPriceCell, type CompareMode } from './CompactPriceCell';
 import { shortFailureLabel } from '@/lib/failure-cause';
-import { baselineShown, channelPrice, shortDate } from '@/lib/price-utils';
+import { baselineShown, channelPrice, failedPriceNote, shortDate } from '@/lib/price-utils';
 
 interface ComparisonCardListProps {
   data: PriceWithChange[];
@@ -15,13 +15,15 @@ interface ComparisonCardListProps {
   baseline: Channel | null;
   compareMode: CompareMode;
   tolPct: number;
+  /** 넓은 화면(데스크톱 JKM 상품 목록)에서 3열 */
+  wide?: boolean;
 }
 
 /**
  * 모바일 카드 — 표와 같은 칸 규칙(가격 + 쿠팡 대비, 누르면 판매 페이지).
  * 채널은 레지스트리 순서 그대로 3열 격자. URL이 없는 채널은 칸 대신 개수만 적는다(작은 화면이라).
  */
-export default function ComparisonCardList({ data, channels, baseline, compareMode, tolPct }: ComparisonCardListProps) {
+export default function ComparisonCardList({ data, channels, baseline, compareMode, tolPct, wide }: ComparisonCardListProps) {
   const here = useHereHref();
   const company = useCompany();
   const base = channels.find((c) => c.code === baseline) ?? null;
@@ -32,7 +34,7 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
   }
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div className={`grid grid-cols-1 items-start gap-3 sm:grid-cols-2 ${wide ? 'lg:grid-cols-3' : ''}`}>
       {data.map((item) => {
         const baseCp = channelPrice(item, baseline);
         const baseShown = baselineShown(item, baseline);
@@ -44,7 +46,7 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
         const noUrlCount = others.length - listed.length;
         const baseSub =
           baseCp?.status === 'failed'
-            ? shortFailureLabel(baseCp.failure_message)
+            ? failedPriceNote(shortFailureLabel(baseCp.failure_message), baseCp)
             : baseCp?.status === 'sold_out'
               ? '품절'
               : baseShown?.stale && baseShown.date
@@ -61,11 +63,11 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
               {item.product_name}
             </Link>
 
+            {/* JKM은 쿠팡 주소가 없는 상품이 대부분 — 줄째로 빼서 등록 채널이 바로 보이게 */}
+            {!((!baseCp || baseCp.status === 'no_url') && company === 'jkm') && (
             <div className="mt-2 flex items-baseline justify-between gap-2 border-b border-gray-100 pb-2">
               <span className="text-xs text-gray-500">{base?.name ?? '기준'}</span>
-              {(!baseCp || baseCp.status === 'no_url') && company === 'jkm' ? (
-                <span className="text-sm text-gray-400">없음</span>
-              ) : !baseCp || baseCp.status === 'no_url' ? (
+              {!baseCp || baseCp.status === 'no_url' ? (
                 <span className="text-sm font-medium text-red-700">URL 없음 — 비교 불가</span>
               ) : (
                 <a
@@ -81,6 +83,7 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
                 </a>
               )}
             </div>
+            )}
 
             <ul className="mt-2 grid grid-cols-3 gap-1">
               {listed.map((ch) => (

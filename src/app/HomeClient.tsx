@@ -39,6 +39,8 @@ const SORT_CODEC = enumCodec<DashboardSortKey>(
   'default'
 );
 const COMPARE_CODEC = enumCodec<CompareMode>(['diff', 'pct'], 'diff');
+/** JKM 데스크톱 보기 — 상품마다 등록 채널이 한두 곳이라 넓은 표 대신 상품 목록(카드)이 기본 */
+const LAYOUT_CODEC = enumCodec<'list' | 'table'>(['list', 'table'], 'list');
 const TOL_OPTIONS = ['5', '10', '20'] as const;
 const TOL_CODEC = enumCodec<(typeof TOL_OPTIONS)[number]>(TOL_OPTIONS, '10');
 const PAGE_CODEC = {
@@ -148,6 +150,8 @@ export default function Home() {
 
   const brands = useBrands();
   const isJkm = useCompany() === 'jkm';
+  const [layout, setLayout] = useUrlState<'list' | 'table'>('view', 'list', LAYOUT_CODEC);
+  const jkmList = isJkm && layout === 'list';
 
   const toast = useToast();
 
@@ -226,7 +230,7 @@ export default function Home() {
       const labels: Record<DashboardFilterKey, string> = {
         all: '전체',
         cheaper: `${baseName}보다 싼 곳 있음`,
-        outOfRange: `허용 범위 밖 있음 (±${tol}%)`,
+        outOfRange: `${baseName}보다 ${tol}% 넘게 비싼 곳 있음`,
         soldOut: '품절 있음',
         failed: '수집 안 된 곳 있음',
         noBaseline: `${baseName} 가격 없음`,
@@ -372,6 +376,19 @@ export default function Home() {
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3">
+              {isJkm && (
+                <span className="hidden md:inline-flex">
+                  <Segmented
+                    label="보기"
+                    value={layout}
+                    onChange={setLayout}
+                    options={[
+                      { value: 'list', label: '상품 목록' },
+                      { value: 'table', label: '채널별 표' },
+                    ]}
+                  />
+                </span>
+              )}
               <Segmented
                 label={`${baseName} 대비`}
                 value={compareMode}
@@ -382,11 +399,11 @@ export default function Home() {
                 ]}
               />
               <Segmented
-                label="허용 범위"
+                label="비쌈 기준"
                 title={`${baseName}보다 이 비율을 넘게 비싸면 빨갛게 표시해요`}
                 value={tol}
                 onChange={setTol}
-                options={TOL_OPTIONS.map((v) => ({ value: v, label: `±${v}%` }))}
+                options={TOL_OPTIONS.map((v) => ({ value: v, label: `${v}%` }))}
               />
               <SortSelect value={sort} onChange={setSort} baseName={baseName} />
             </div>
@@ -406,7 +423,7 @@ export default function Home() {
             </div>
           ) : (
             <>
-              {/* 모바일은 카드, 데스크톱은 표 — 비교는 표가 가장 빨리 읽혀 토글을 두지 않는다 */}
+              {/* 모바일은 카드, 데스크톱은 표(JKM은 상품 목록이 기본, 채널별 표로 바꿀 수 있다) */}
               <div className="md:hidden">
                 {totalPages > 1 && (
                   <div className="mb-3">
@@ -421,8 +438,50 @@ export default function Home() {
                   tolPct={Number(tol)}
                 />
               </div>
-              <div className="hidden md:block bg-white rounded-lg shadow-sm border border-gray-200">
-                {/* 개수·쪽 이동은 표 위 막대에 — 표 안에서 스크롤하므로 아래 막대는 두지 않는다 */}
+              <div className={`hidden md:block ${jkmList ? '' : 'bg-white rounded-lg shadow-sm border border-gray-200'}`}>
+                {jkmList ? (
+                  <>
+                    <div className="mb-3 bg-white rounded-lg shadow-sm border border-gray-200">
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  totalItems={total}
+                  onChange={setPage}
+                  bar={{
+                    pageSize,
+                    extra: (
+                      <label className="inline-flex items-center gap-1.5 text-gray-600">
+                        <span className="sr-only">한 쪽에 보일 상품 수</span>
+                        <select
+                          value={sizeRaw}
+                          onChange={(e) => {
+                            setSizeRaw(e.target.value as (typeof PAGE_SIZES)[number]);
+                            setPage(1);
+                          }}
+                          className="min-h-8 px-2 py-1 border border-gray-300 rounded bg-white text-sm"
+                        >
+                          {PAGE_SIZES.map((s) => (
+                            <option key={s} value={s}>
+                              {s}개씩
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ),
+                  }}
+                />
+                    </div>
+                    <ComparisonCardList
+                      data={items}
+                      channels={channels}
+                      baseline={baseline}
+                      compareMode={compareMode}
+                      tolPct={Number(tol)}
+                      wide
+                    />
+                  </>
+                ) : (
+                  <>
                 <Pagination
                   page={page}
                   totalPages={totalPages}
@@ -461,10 +520,12 @@ export default function Home() {
                   compareMode={compareMode}
                   tolPct={Number(tol)}
                 />
+                  </>
+                )}
               </div>
 
-              {/* 모바일(카드) 아래쪽 페이지 이동 — 데스크톱은 표 위 막대 */}
-              <div className="mt-4 md:hidden">
+              {/* 카드 아래쪽 페이지 이동(모바일, JKM 상품 목록) — 표는 표 위 막대만 */}
+              <div className={`mt-4 ${jkmList ? '' : 'md:hidden'}`}>
                 <Pagination
                   page={page}
                   totalPages={totalPages}

@@ -8,7 +8,7 @@ import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo, DashboardSortKey, PriceWithChange } from '@/types/database';
 import { CHANNEL_COL, CompactPriceCell, FitText, type CompareMode } from './CompactPriceCell';
 import { failureHint, shortFailureLabel } from '@/lib/failure-cause';
-import { baselineShown, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
+import { baselineShown, channelPrice, failedPriceNote, shortDate, shownPrice } from '@/lib/price-utils';
 
 interface ComparisonTableProps {
   data: PriceWithChange[];
@@ -184,7 +184,7 @@ function BaseCell({
   }
   const sub =
     cp.status === 'failed'
-      ? shortFailureLabel(cp.failure_message)
+      ? failedPriceNote(shortFailureLabel(cp.failure_message), cp)
       : cp.status === 'sold_out'
         ? '품절'
         : shown?.stale && shown.date

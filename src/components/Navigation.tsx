@@ -105,11 +105,12 @@ export default function Navigation({ company }: { company: Company }) {
             </div>
             {badge && (
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${badge.cls}`}
+                className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 sm:py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${badge.cls}`}
                 title={`JKM·투윙스 전체 수집 기준${lastCollected ? ` · 마지막 수집 ${lastCollected}` : ''}`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden />
-                {badge.label}
+                {/* 두 회사 전체 기준. 휴대폰 폭에서는 메뉴 버튼과 겹치지 않게 색 점만 — 글은 화면 읽기용으로 남긴다 */}
+                <span className="sr-only sm:not-sr-only">전체 {badge.label}</span>
                 {/* title은 키보드·터치로 볼 수 없어 스크린리더에는 본문으로 준다 */}
                 {lastCollected && <span className="sr-only"> (마지막 수집 {lastCollected})</span>}
               </span>

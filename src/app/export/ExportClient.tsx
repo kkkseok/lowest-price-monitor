@@ -37,6 +37,10 @@ import {
   type ProductIdsResponse,
 } from '@/types/database';
 
+/** 미리보기에서 오른쪽 채널을 볼 때도 어느 상품 줄인지 보이게 상품명 열만 고정 */
+const STICKY_NAME_HEAD = 'sticky left-0 z-10 bg-gray-50 shadow-[1px_0_0_0_#e5e7eb]';
+const STICKY_NAME_CELL = 'sticky left-0 bg-white shadow-[1px_0_0_0_#e5e7eb]';
+
 /** 회사마다 상품이 달라 마지막 선택도 회사별로 — 다른 회사 상품이 선택 목록에 남지 않게 */
 const storageKey = (company: string) => `export:lastSelectedIds:${company}`;
 const LIST_PAGE_SIZE = 50;
@@ -306,7 +310,7 @@ export default function ExportPage() {
   const previewPage = estEnabled ? (estCurrent?.preview ?? null) : null;
   const previewFailed = estEnabled && !!estCurrent && !estCurrent.preview;
   const preview = previewPage
-    ? previewSheet(previewPage.rows, mode, channelNames, previewPage.full, PREVIEW_LINES)
+    ? previewSheet(previewPage.rows, mode, channelNames, previewPage.full, PREVIEW_LINES, company)
     : null;
 
   useEffect(() => {
@@ -411,8 +415,8 @@ export default function ExportPage() {
       const name = `최저가_${startDate}_${endDate}`;
       const lines =
         mode === 'daily'
-          ? await exportWideToExcel(data, channelNames, name)
-          : (await exportToExcel(data, `${name}_원본기록`), data.length);
+          ? await exportWideToExcel(data, channelNames, name, company)
+          : (await exportToExcel(data, `${name}_원본기록`, company), data.length);
       toast.success(`${lines.toLocaleString('ko-KR')}줄을 내려받았어요`);
     } catch (err) {
       toast.error(
@@ -745,7 +749,7 @@ export default function ExportPage() {
         <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
           <h2 className="text-lg font-semibold text-gray-800">미리보기</h2>
           <span className="text-xs text-gray-500">
-            받을 파일의 앞부분 최대 {PREVIEW_LINES}줄이에요. 줄 순서는 실제 파일과 다를 수 있어요.
+            선택한 조건의 예시 최대 {PREVIEW_LINES}줄이에요. 줄 순서는 실제 파일과 다를 수 있어요.
           </span>
         </div>
         {rawTooOld || noSelection ? (
@@ -762,7 +766,11 @@ export default function ExportPage() {
               <thead className="bg-gray-50 text-gray-600">
                 <tr>
                   {preview.header.map((h, i) => (
-                    <th key={i} scope="col" className="px-2 py-1.5 text-left font-medium whitespace-nowrap">
+                    <th
+                      key={i}
+                      scope="col"
+                      className={`px-2 py-1.5 text-left font-medium whitespace-nowrap ${h === '상품명' ? STICKY_NAME_HEAD : ''}`}
+                    >
                       {h}
                     </th>
                   ))}
@@ -776,7 +784,7 @@ export default function ExportPage() {
                         key={ci}
                         className={`px-2 py-1 whitespace-nowrap ${
                           typeof c === 'string' ? '' : 'text-right tabular-nums'
-                        } ${preview.header[ci] === '상품명' ? 'max-w-[20rem] truncate' : ''}`}
+                        } ${preview.header[ci] === '상품명' ? `max-w-[20rem] truncate ${STICKY_NAME_CELL}` : ''}`}
                         title={preview.header[ci] === '상품명' && typeof c === 'string' ? c : undefined}
                       >
                         {previewCell(c)}
@@ -803,7 +811,7 @@ export default function ExportPage() {
             <SummaryItem label="형식" value={MODE_LABELS[mode]} />
             <div className="flex items-baseline gap-1.5" aria-live="polite">
               {/* 채널별 가격표는 가격 여러 건이 한 줄로 합쳐져, 줄 수 대신 담길 가격 수를 보여 준다 */}
-              <dt className="text-xs text-gray-500">{mode === 'daily' ? '담길 가격' : '예상'}</dt>
+              <dt className="text-xs text-gray-500">{mode === 'daily' ? '담길 기록(품절 포함)' : '예상'}</dt>
               <dd>
                 {rawTooOld ? (
                   <span className="text-amber-700">보관 기간이 지났어요. 채널별 가격표를 골라 주세요</span>

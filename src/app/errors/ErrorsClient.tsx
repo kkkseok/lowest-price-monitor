@@ -309,7 +309,7 @@ export default function ErrorsPage() {
                     </td>
                     <td className="px-3 py-1.5 whitespace-nowrap text-right">
                       <Link
-                        href={`/products/manage?id=${r.product_id}&panel=${r.product_id}`}
+                        href={`/products/manage?id=${r.product_id}&panel=${r.product_id}&focus=${encodeURIComponent(r.channel)}`}
                         className="text-blue-600 hover:underline"
                       >
                         URL 수정

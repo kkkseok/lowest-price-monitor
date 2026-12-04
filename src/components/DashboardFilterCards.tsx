@@ -39,8 +39,8 @@ export default function DashboardFilterCards({
     },
     {
       key: 'outOfRange',
-      label: '허용 범위 밖 있음',
-      hint: `${baseName}보다 허용 범위(±${tolPct}%)를 넘게 비싸게 파는 채널이 있는 상품이에요`,
+      label: `${baseName}보다 ${tolPct}% 넘게 비싼 곳 있음`,
+      hint: `${baseName}보다 ${tolPct}%를 넘게 비싸게 파는 채널이 있는 상품이에요`,
       tone: 'text-red-700',
     },
     {

@@ -72,7 +72,7 @@ export default function SoldoutClient() {
         <div role="tablist" aria-label="보기" className="mb-3 inline-flex rounded-md border border-gray-300 bg-white p-0.5 text-sm">
           {(
             [
-              ['issues', `전체 ${(data.counts.sold_out + data.counts.failed).toLocaleString('ko-KR')}`],
+              ['issues', `조치 대상 ${(data.counts.sold_out + data.counts.failed).toLocaleString('ko-KR')}`],
               ['sold_out', `품절 ${data.counts.sold_out.toLocaleString('ko-KR')}`],
               ['failed', `확인 실패 ${data.counts.failed.toLocaleString('ko-KR')}`],
             ] as [View, string][]
@@ -105,11 +105,13 @@ export default function SoldoutClient() {
         <p className="text-sm text-gray-600">
           {data.counts.on_sale + data.counts.pending + data.counts.sold_out + data.counts.failed === 0
             ? '품절을 확인할 상품이 없어요. 상품 관리에서 품절 목록을 올려 주세요.'
-            : view === 'failed'
-              ? '확인 실패인 판매 페이지가 없어요. 모든 판매 페이지의 판매 상태를 읽었어요.'
-              : view === 'sold_out'
-                ? '품절인 판매 페이지가 없어요.'
-                : '품절이나 확인 실패인 건이 없어요.'}
+            : `${
+                view === 'failed'
+                  ? '확인 실패로 분류된 판매 페이지가 없어요.'
+                  : view === 'sold_out'
+                    ? '품절인 판매 페이지가 없어요.'
+                    : '품절이나 확인 실패인 판매 페이지가 없어요.'
+              }${data.counts.pending > 0 ? ` 아직 확인 전인 판매 페이지가 ${data.counts.pending.toLocaleString('ko-KR')}건 있어요.` : ''}`}
         </p>
       )}
 

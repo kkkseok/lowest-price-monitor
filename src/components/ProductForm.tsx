@@ -17,6 +17,8 @@ interface ProductFormProps {
   onCancel?: () => void;
   /** 입력이 처음 값과 달라졌는지 — 모달을 닫을 때 저장 안 한 내용을 버릴지 묻는 데 쓴다 */
   onDirtyChange?: (dirty: boolean) => void;
+  /** 채널 목록이 준비되면 이 채널 주소 칸으로 한 번 스크롤하고 초점을 둔다 */
+  focusChannel?: string;
 }
 
 interface DupResponse {
@@ -38,11 +40,22 @@ export default function ProductForm({
   onSubmit,
   onCancel,
   onDirtyChange,
+  focusChannel,
 }: ProductFormProps) {
   const toast = useToast();
+  const formRef = useRef<HTMLFormElement>(null);
   const fieldId = useId();
   const { channels: registry, error: channelsError } = useChannels();
   const channels = visibleChannels(registry ?? []);
+  const focusedOnce = useRef(false);
+  useEffect(() => {
+    if (!focusChannel || !registry || focusedOnce.current) return;
+    const input = formRef.current?.querySelector<HTMLInputElement>(`[name="url_${CSS.escape(focusChannel)}"]`);
+    if (!input) return;
+    focusedOnce.current = true;
+    input.scrollIntoView({ block: 'center' });
+    input.focus();
+  }, [focusChannel, registry]);
   const [name, setName] = useState(initialData?.name || '');
   const [sabangnetCode, setSabangnetCode] = useState(initialData?.sabangnet_code || '');
   const [materialCode, setMaterialCode] = useState(initialData?.material_code || '');
@@ -245,7 +258,7 @@ export default function ProductForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
       <div>
         <label htmlFor={`${fieldId}-name`} className="block text-sm font-medium text-gray-700 mb-1">
           상품명 *

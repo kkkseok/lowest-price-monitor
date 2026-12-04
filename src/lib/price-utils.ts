@@ -172,3 +172,12 @@ export function sortItems(
     return desc ? -diff : diff;
   });
 }
+
+/**
+ * 실패·품절 칸의 짧은 상태 — 최근 수집이 실패했는데 남은 가격이 있으면 그 날짜를 붙인다('접속 막힘 · 12/3 가격').
+ * 대시보드 표·카드·상세·현재가 엑셀이 같은 문구를 쓰도록 한 곳에.
+ */
+export function failedPriceNote(failureLabel: string, cp: ChannelPrice | null): string {
+  const shown = shownPrice(cp);
+  return shown?.stale && shown.date ? `${failureLabel} · ${shortDate(shown.date)} 가격` : failureLabel;
+}

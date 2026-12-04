@@ -30,6 +30,7 @@ function isNonNegativeInt(v: unknown): v is number {
 type ProductJoin = {
   name: string;
   sabangnet_code: string | null;
+  material_code: string | null;
   brand: { name: string } | null;
 } | null;
 
@@ -170,7 +171,7 @@ export async function POST(request: NextRequest) {
         let q = supabase
           .from('price_logs')
           .select(
-            'product_id, channel, price, store_name, stock_status, collected_at, product:products!inner(name, sabangnet_code, company, brand:brands(name))'
+            'product_id, channel, price, store_name, stock_status, collected_at, product:products!inner(name, sabangnet_code, material_code, company, brand:brands(name))'
           )
           .eq('product.company', company)
           .in('channel', codes)
@@ -192,6 +193,7 @@ export async function POST(request: NextRequest) {
       productId: row.product_id,
       productName: row.product?.name || '',
       sabangnetCode: row.product?.sabangnet_code ?? null,
+      materialCode: row.product?.material_code ?? null,
       brandName: row.product?.brand?.name ?? null,
       channel: nameOf(row.channel),
       price: row.price,
@@ -248,7 +250,7 @@ async function handleDaily(
     dailyRows = await selectRangeWindow<DailyRow>(offset, limit, (from, to) => {
       let q = supabase
         .from('price_daily')
-        .select('product_id, date, channel, min_price, min_store_name, latest_stock_status, product:products!inner(name, sabangnet_code, company, brand:brands(name))')
+        .select('product_id, date, channel, min_price, min_store_name, latest_stock_status, product:products!inner(name, sabangnet_code, material_code, company, brand:brands(name))')
         .eq('product.company', company)
         .in('channel', codes)
         .gte('date', startDate)
@@ -270,6 +272,7 @@ async function handleDaily(
     productId: r.product_id,
     productName: r.product?.name || '',
     sabangnetCode: r.product?.sabangnet_code ?? null,
+    materialCode: r.product?.material_code ?? null,
     brandName: r.product?.brand?.name ?? null,
     channel: nameOf(r.channel),
     price: r.min_price,

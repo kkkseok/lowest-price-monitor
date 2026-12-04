@@ -65,7 +65,7 @@ export default function PriceHistorySection({ productId, channels, baseline }: P
 
 function HistoryBody({ productId, channels, baseline }: Props) {
   const [period, setPeriod] = useState<Period>('30d');
-  const [picked, setPicked] = useState<Channel[]>([]);
+  const [pickedRaw, setPicked] = useState<Channel[]>([]);
   const [logChannel, setLogChannel] = useState<Channel | 'all'>('all');
   const [page, setPage] = useState(1);
 
@@ -79,6 +79,13 @@ function HistoryBody({ productId, channels, baseline }: Props) {
 
   const name = (code: Channel) => channels.find((c) => c.code === code)?.name ?? code;
   const withData = useMemo(() => new Set(data.map((l) => l.channel)), [data]);
+  // 기준 채널(쿠팡) 기록이 없으면 기록이 있는 첫 채널을 바로 그린다 — 등록 채널이 한 곳뿐인 상품(JKM)은
+  // 펼치자마자 빈 그래프만 보이던 것
+  const autoPick =
+    pickedRaw.length === 0 && !(baseline && withData.has(baseline))
+      ? channels.find((c) => c.code !== baseline && withData.has(c.code))?.code
+      : undefined;
+  const picked = autoPick ? [autoPick] : pickedRaw;
   const pickable = channels.filter((c) => c.code !== baseline && !picked.includes(c.code) && withData.has(c.code));
   const lines = [...(baseline ? [baseline] : []), ...picked];
   const colorOf = (code: Channel) =>

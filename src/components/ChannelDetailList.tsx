@@ -59,7 +59,11 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
           <tr>
             <th className="px-3 py-1.5 text-left font-medium">채널</th>
             <th className="px-3 py-1.5 text-right font-medium">가격</th>
-            {showDiff && <th className="px-3 py-1.5 text-right font-medium">{baseName} 대비</th>}
+            {showDiff && (
+              <th className="px-3 py-1.5 text-right font-medium">
+                {baseName} 대비{base?.stale ? ' (지난 가격)' : ''}
+              </th>
+            )}
             <th className="px-3 py-1.5 text-left font-medium">상태</th>
             <th className="px-3 py-1.5 text-left font-medium hidden sm:table-cell">수집</th>
           </tr>

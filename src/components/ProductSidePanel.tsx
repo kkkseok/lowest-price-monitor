@@ -19,6 +19,8 @@ interface ProductSidePanelProps {
   detailHref?: string;
   /** 저장 안 한 입력이 있으면 이동을 막고 확인을 띄우는 쪽은 부모 */
   onOpenDetail?: (e: React.MouseEvent) => void;
+  /** 열자마자 이 채널 주소 칸으로 — 수집 실패 화면의 'URL 수정'에서 온 경우 */
+  focusChannel?: string;
 }
 
 /**
@@ -35,6 +37,7 @@ export default function ProductSidePanel({
   onDelete,
   detailHref,
   onOpenDetail,
+  focusChannel,
 }: ProductSidePanelProps) {
   // 패널 위에 뜬 확인창의 Esc는 확인창만 닫아야 한다
   useEffect(() => {
@@ -107,6 +110,7 @@ export default function ProductSidePanel({
           onSubmit={onSave}
           onCancel={onClose}
           onDirtyChange={onDirtyChange}
+          focusChannel={focusChannel}
         />
       </div>
     </aside>

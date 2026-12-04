@@ -722,7 +722,7 @@ export default function ManageProductsPage() {
                 <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 whitespace-nowrap">
                   {isJkm ? '자재코드' : '사방넷코드'}
                 </th>
-                <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 w-72">
+                <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 w-72 whitespace-nowrap">
                   {isJkm ? '등록 채널' : '채널 URL'}
                 </th>
                 <SortableHeader
@@ -784,6 +784,7 @@ export default function ManageProductsPage() {
         <ProductSidePanel
           product={panelProduct}
           channels={channels}
+          focusChannel={searchParams.get('focus') ?? undefined}
           onClose={() => goPanel(null)}
           onSave={(data) => handleUpdate(panelProduct.id, data)}
           onDirtyChange={setPanelDirty}
