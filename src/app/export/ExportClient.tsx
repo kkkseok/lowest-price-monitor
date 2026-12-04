@@ -295,7 +295,9 @@ export default function ExportPage() {
   // 예상 행 수 — 필터 변경 후 디바운스로 count_only 호출.
   // 결과를 요청 객체와 함께 저장해 "지금 조건의 결과인지"로 로딩·표시를 파생한다 —
   // 조건이 바뀌면 옛 결과는 자동으로 무효가 되고, effect 안에서 상태를 초기화할 필요가 없다
-  const estEnabled = hydrated && !rawTooOld && !(scope === 'pick' && selected.size === 0);
+  // 날짜 칸을 비우면 서버가 요청을 거절한다 — 미리보기·내려받기를 막고 날짜 칸에서 바로 알린다
+  const noDates = !startDate || !endDate;
+  const estEnabled = hydrated && !noDates && !rawTooOld && !(scope === 'pick' && selected.size === 0);
   const estRequest = useMemo<ExportRequest>(
     () => ({
       start_date: startDate,
@@ -492,6 +494,11 @@ export default function ExportPage() {
           onStartDateChange={setStartDate}
           onEndDateChange={setEndDate}
         />
+        {noDates && (
+          <p role="alert" className="mt-2 text-sm text-amber-700">
+            시작일과 종료일을 모두 골라 주세요.
+          </p>
+        )}
         {rawTooOld && (
           <div className="mt-3 flex items-center gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
             <span>
@@ -871,7 +878,7 @@ export default function ExportPage() {
             type="button"
             onClick={runDownload}
             // 일괄 선택이 끝나기 전에는 잠근다 — 이전 선택 범위로 파일이 만들어지지 않게
-            disabled={downloading || bulkSelecting || noSelection || rawTooOld || estCount === 0}
+            disabled={downloading || bulkSelecting || noDates || noSelection || rawTooOld || estCount === 0}
             className="shrink-0 px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
           >
             {downloading
