@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useHereHref } from '@/hooks/useHereHref';
+import { useCompany } from '@/components/RoleProvider';
 import { detailHref } from '@/lib/back-link';
 import type { Channel, ChannelInfo, DashboardSortKey, PriceWithChange } from '@/types/database';
 import { CHANNEL_COL, CompactPriceCell, FitText, type CompareMode } from './CompactPriceCell';
@@ -41,6 +42,7 @@ export default function ComparisonTable({
   tolPct,
 }: ComparisonTableProps) {
   const here = useHereHref();
+  const company = useCompany();
   const base = channels.find((c) => c.code === baseline) ?? null;
   const others = channels.filter((c) => c.code !== baseline);
   const baseName = base?.name ?? '기준';
@@ -105,7 +107,7 @@ export default function ComparisonTable({
                   </Link>
                 </td>
                 <td className={`${STICKY_BASE} px-2 py-1 text-right border-b border-gray-100 group-hover:bg-gray-50`}>
-                  <BaseCell cp={baseCp} shown={baseShown} url={base ? item.urls?.[base.code] : undefined} />
+                  <BaseCell cp={baseCp} shown={baseShown} url={base ? item.urls?.[base.code] : undefined} noUrlIsNormal={company === 'jkm'} />
                 </td>
                 {others.map((ch) => (
                   <td key={ch.code} className={`${CHANNEL_COL} p-0.5 border-b border-gray-100`}>
@@ -134,12 +136,16 @@ function BaseCell({
   cp,
   shown,
   url,
+  noUrlIsNormal,
 }: {
   cp: ReturnType<typeof channelPrice>;
   shown: ReturnType<typeof shownPrice>;
   url: string | undefined;
+  noUrlIsNormal?: boolean;
 }) {
   if (!cp || cp.status === 'no_url') {
+    // JKM 품절 목록 상품은 쿠팡 주소가 없는 게 보통이다 — 경고 대신 다른 빈 칸처럼
+    if (noUrlIsNormal) return <span className="block text-center text-gray-300" title="쿠팡 URL이 없는 상품이에요">·</span>;
     return (
       <span className="text-xs font-medium text-red-700" title="쿠팡 URL이 없어 다른 채널과 비교할 수 없어요. 상품 관리에서 URL을 등록해 주세요">
         URL 없음

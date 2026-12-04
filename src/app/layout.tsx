@@ -5,7 +5,7 @@ import Navigation from "@/components/Navigation";
 import { ToastProvider } from "@/components/Toast";
 import CollectionHealthBanner from "@/components/CollectionHealthBanner";
 import HideOnLogin from "@/components/HideOnLogin";
-import { RoleProvider } from "@/components/RoleProvider";
+import { CompanyProvider, RoleProvider } from "@/components/RoleProvider";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, sessionRole } from "@/lib/auth";
 import { COMPANY_COOKIE, parseCompany } from "@/lib/company";
@@ -56,6 +56,7 @@ export default async function RootLayout({
           본문으로 건너뛰기
         </a>
         <RoleProvider role={role}>
+        <CompanyProvider company={company}>
         <ToastProvider>
           <HideOnLogin>
             <Navigation company={company} />
@@ -71,6 +72,7 @@ export default async function RootLayout({
             {children}
           </main>
         </ToastProvider>
+        </CompanyProvider>
         </RoleProvider>
       </body>
     </html>
