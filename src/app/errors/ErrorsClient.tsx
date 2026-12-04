@@ -162,7 +162,7 @@ export default function ErrorsPage() {
                 return (
                   <tr key={s.channel} className={`border-t border-gray-100 ${active ? 'bg-blue-50' : ''}`}>
                     <td className="px-3 py-1.5 font-medium text-gray-900">{channelName(channels, s.channel)}</td>
-                    <td className="px-3 py-1.5 text-gray-700" title={failureHint(failing.find((r) => r.channel === s.channel)?.last_failure_message)}>
+                    <td className="px-3 py-1.5 text-gray-700" title={failureHint(failing.find((r) => r.channel === s.channel && classifyCause(r.last_failure_message) === s.cause)?.last_failure_message)}>
                       {CAUSE_LABELS[s.cause]}
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-gray-700">{s.products}개</td>
