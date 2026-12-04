@@ -552,8 +552,8 @@ export default function Home() {
                     ),
                   }}
                 />
+                {/* 쪽을 넘겨도 다시 만들지 않는다 — 세로는 표가 첫 행으로 올리고, 보던 채널 열(가로 위치)은 유지 */}
                 <ComparisonTable
-                  key={`${page}:${pageSize}`}
                   data={items}
                   channels={channels}
                   baseline={baseline}
