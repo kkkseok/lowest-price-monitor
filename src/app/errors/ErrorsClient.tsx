@@ -109,12 +109,14 @@ export default function ErrorsPage() {
   const channelRows = pool.filter((r) => channelFilter === 'all' || r.channel === channelFilter);
   // 같은 채널에서 여러 상품이 실패할 때 고칠 상품을 바로 찾게 — 상품명·브랜드, 띄어 쓴 말은 모두 포함해야 맞음
   const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const filtered = channelRows.filter(
-    (r) =>
-      (causeFilter === 'all' || classifyCause(r.last_failure_message) === causeFilter) &&
-      terms.every((t) => `${r.brand_name ?? ''} ${r.product_name}`.toLowerCase().includes(t))
+  // 원인별 건수는 검색 결과 기준 — 고른 원인의 건수와 목록이 어긋나지 않게
+  const searchRows = channelRows.filter((r) =>
+    terms.every((t) => `${r.brand_name ?? ''} ${r.product_name}`.toLowerCase().includes(t))
   );
-  const causeCounts = channelRows.reduce<Partial<Record<ErrorCause, number>>>((acc, r) => {
+  const filtered = searchRows.filter(
+    (r) => causeFilter === 'all' || classifyCause(r.last_failure_message) === causeFilter
+  );
+  const causeCounts = searchRows.reduce<Partial<Record<ErrorCause, number>>>((acc, r) => {
     const c = classifyCause(r.last_failure_message);
     acc[c] = (acc[c] ?? 0) + 1;
     return acc;
@@ -194,7 +196,7 @@ export default function ErrorsPage() {
             aria-label="원인"
             className="rounded border border-gray-300 bg-white px-2 py-1 text-gray-700"
           >
-            <option value="all">전체 원인 ({channelRows.length})</option>
+            <option value="all">전체 원인 ({searchRows.length})</option>
             {(Object.keys(CAUSE_LABELS) as ErrorCause[])
               // 선택된 원인은 0건이어도 남긴다 — 숨으면 필터가 걸린 줄 모르고 "실패 없음"으로 읽힌다
               .filter((c) => (causeCounts[c] ?? 0) > 0 || causeFilter === c)
@@ -232,18 +234,18 @@ export default function ErrorsPage() {
               {health?.last_attempt_at && ` 마지막 시도: ${formatKstDateTime(health.last_attempt_at)}.`}
             </p>
           </div>
+        ) : causeFilter !== 'all' && searchRows.length > 0 ? (
+          <div className="text-center py-12 text-gray-500">
+            선택한 원인({CAUSE_LABELS[causeFilter]})으로 실패한 곳이 없어요.
+            <button type="button" onClick={() => setCauseFilter('all')} className="ml-2 text-blue-600 hover:underline">
+              원인 필터 해제
+            </button>
+          </div>
         ) : terms.length > 0 && channelRows.length > 0 ? (
           <div className="text-center py-12 text-gray-500">
             ‘{q.trim()}’에 맞는 실패 기록이 없어요.
             <button type="button" onClick={() => setQ('')} className="ml-2 text-blue-600 hover:underline">
               검색어 지우기
-            </button>
-          </div>
-        ) : causeFilter !== 'all' && channelRows.length > 0 ? (
-          <div className="text-center py-12 text-gray-500">
-            선택한 원인({CAUSE_LABELS[causeFilter]})으로 실패한 곳이 없어요.
-            <button type="button" onClick={() => setCauseFilter('all')} className="ml-2 text-blue-600 hover:underline">
-              원인 필터 해제
             </button>
           </div>
         ) : (
