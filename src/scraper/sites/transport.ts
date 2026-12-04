@@ -40,10 +40,19 @@ async function httpGet(url: string): Promise<SiteResponse> {
   }
 }
 
+const NETWORK_RETRY_MS = 2_000;
+
 export async function fetchVia(transport: Transport, url: string, waitFor?: string): Promise<SiteResponse> {
   if (transport === 'scrapling' || transport === 'browser') {
     const r = await (transport === 'browser' ? browserFetch(url, waitFor) : scraplingFetch(url));
     return { status: r.status, finalUrl: r.finalUrl || url, body: r.html };
   }
-  return httpGet(url);
+  try {
+    return await httpGet(url);
+  } catch (e) {
+    // 연결 끊김 같은 일시 오류("fetch failed")만 한 번 더 — 504건 실측 중 1건, 재요청하면 정상이었다(2026-12-04)
+    if (!(e instanceof TypeError)) throw e;
+    await new Promise((r) => setTimeout(r, NETWORK_RETRY_MS));
+    return httpGet(url);
+  }
 }

@@ -14,6 +14,9 @@ import {
   parseLotteimall,
   parseSkstoa,
   parseWshopping,
+  parseWapleshop,
+  parseWstore,
+  parseNonghyupmall,
 } from './parsers';
 
 /**
@@ -59,7 +62,12 @@ export const SITE_RULES: SiteRule[] = [
   { id: 'shoppingnt', hosts: ['shoppingntmall.com'], transport: 'http', parse: parseEnliple },
   { id: 'dongwonmall', hosts: ['dongwonmall.com'], transport: 'http', parse: parseEnliple },
   { id: 'skstoa', hosts: ['skstoa.com'], transport: 'http', parse: parseSkstoa },
-  { id: 'lotteimall', hosts: ['lotteimall.com'], transport: 'http', parse: parseLotteimall },
+  // 롯데아이몰은 연속 요청을 막는다(2초 간격 15건 뒤 403, jkm 실측) → 6초 간격
+  { id: 'lotteimall', hosts: ['lotteimall.com'], transport: 'http', parse: parseLotteimall, budget: { gapMs: 6_000 } },
+  // 품절 목록(JKM)에서 온 사이트 — 2026-12-04 화면 대조
+  { id: 'wapleshop', hosts: ['wapleshop.com'], transport: 'http', parse: parseWapleshop },
+  { id: 'wstore', hosts: ['wstore.co.kr'], transport: 'http', parse: parseWstore },
+  { id: 'nonghyupmall', hosts: ['nonghyupmall.com'], transport: 'http', parse: parseNonghyupmall },
   // 일반 fetch는 403, Scrapling은 정상
   { id: 'auction', hosts: ['auction.co.kr'], transport: 'scrapling', parse: parseAuction },
 

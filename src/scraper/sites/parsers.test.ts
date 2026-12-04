@@ -14,6 +14,9 @@ import {
   parseLotteimall,
   parseSkstoa,
   parseWshopping,
+  parseWapleshop,
+  parseWstore,
+  parseNonghyupmall,
 } from './parsers';
 import { parseStructured } from './structured';
 
@@ -105,4 +108,14 @@ test('API 응답: 판매가 필드·판매 상태', () => {
     { price: 13900, storeName: null, stockStatus: 'in_stock' });
   assert.throws(() => cjonstyle.parse(res('<html>점검중</html>')), /JSON이 아닌 응답/);
   assert.equal(kshop.parse(res(JSON.stringify({ data: {} }))), null);
+});
+
+test('한미양행·코오롱·농협몰: 화면 판매가 (2026-12-04 실제 페이지에서 옮김)', () => {
+  const waple = `"salePrice":23900,"supplyPrice":21510 <del>45,900</del> <ins class="textContent">23,900</ins>원 <ins class="textContent">{=formattedSalePrice}</ins>`;
+  assert.equal(parseWapleshop(res(waple))?.price, 23900);
+  assert.equal(parseWapleshop(res(`"salePrice":24900`))?.price, 24900);
+  assert.equal(parseWstore(res(`goodsPriceSum: 24900.00,
+ regularPrice: 24900,`))?.price, 24900);
+  assert.equal(parseNonghyupmall(res(`<p class="product-top-info-price is-rel" data-price = "24900">`))?.price, 24900);
+  assert.equal(parseNonghyupmall(res('<html></html>')), null);
 });
