@@ -43,6 +43,8 @@ const STICKY_NAME_CELL = 'sticky left-0 bg-white shadow-[1px_0_0_0_#e5e7eb]';
 
 /** 회사마다 상품이 달라 마지막 선택도 회사별로 — 다른 회사 상품이 선택 목록에 남지 않게 */
 const storageKey = (company: string) => `export:lastSelectedIds:${company}`;
+// 마지막 범위(전체/직접 선택) — 선택 목록만 저장하면 '전체'로 받은 뒤에도 다시 열 때 직접 선택으로 돌아간다
+const scopeKey = (company: string) => `export:lastScope:${company}`;
 const LIST_PAGE_SIZE = 50;
 /** 이 수를 넘는 선택은 칩 대신 개수 요약만 표시 (이름을 모두 들고 있지 않음) */
 const CHIP_DISPLAY_LIMIT = 50;
@@ -181,7 +183,11 @@ export default function ExportPage() {
     const saved = loadSavedSelection(company);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected(saved);
-    if (saved.size > 0) setScope('pick');
+    let savedScope: string | null = null;
+    try {
+      savedScope = localStorage.getItem(scopeKey(company));
+    } catch {}
+    if (savedScope === 'pick' || (savedScope === null && saved.size > 0)) setScope('pick');
     setHydrated(true);
   }, [company]);
 
@@ -191,8 +197,9 @@ export default function ExportPage() {
     try {
       const entries = Array.from(selected.entries()).map(([id, name]) => ({ id, name }));
       localStorage.setItem(storageKey(company), JSON.stringify(entries));
+      localStorage.setItem(scopeKey(company), scope);
     } catch {}
-  }, [selected, hydrated, company]);
+  }, [selected, hydrated, company, scope]);
 
   const selectAll = scope === 'all';
   const rawTooOld = mode === 'raw' && startDate < rawCutoffISO();
