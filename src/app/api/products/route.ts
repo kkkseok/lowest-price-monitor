@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
+import { requestCompany } from '@/lib/company';
 import { resolveBrandId } from '@/lib/brands';
 import {
   applyProductFilters,
@@ -47,7 +48,8 @@ export async function GET(request: NextRequest) {
     ]);
 
     let query = supabase.from('products').select(PRODUCT_SELECT, { count: 'exact' });
-    query = applyProductFilters(query, filters, searchBrandIds, channels);
+    const company = requestCompany(request);
+    query = applyProductFilters(query, filters, searchBrandIds, channels).eq('company', company);
     query = applyProductSort(query, filters);
 
     const from = (page - 1) * pageSize;
@@ -59,7 +61,7 @@ export async function GET(request: NextRequest) {
 
     let facets: ProductFacets | undefined;
     if (includeFacets) {
-      const facetsRes = await supabase.rpc('products_facets');
+      const facetsRes = await supabase.rpc('products_facets', { p_company: company });
       if (facetsRes.error) {
         console.warn(`[api/products GET] facets 조회 실패 (생략): ${facetsRes.error.message}`);
       } else if (facetsRes.data) {
@@ -116,6 +118,7 @@ export async function POST(request: NextRequest) {
         sabangnet_code: body.sabangnet_code?.trim() || null,
         brand_id: brandId,
         channel_urls: cleanChannelUrls(body.channel_urls),
+        company: requestCompany(request),
       })
       .select(PRODUCT_SELECT)
       .single();

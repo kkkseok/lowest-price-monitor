@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
+import { requestCompany } from '@/lib/company';
 import { selectAllRange } from '@/lib/query-chunk';
 import {
   applyProductFilters,
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
 
     const rows = await selectAllRange<{ id: string }>((from, to) => {
       let query = supabase.from('products').select('id');
-      query = applyProductFilters(query, filters, searchBrandIds, channels);
+      query = applyProductFilters(query, filters, searchBrandIds, channels).eq('company', requestCompany(request));
       query = applyProductSort(query, filters);
       return query.range(from, to);
     });

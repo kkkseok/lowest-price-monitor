@@ -85,6 +85,7 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
                   <CompactPriceCell
                     cp={channelPrice(item, ch.code)}
                     base={baseShown}
+                    noBaseline={!!baseline && !item.urls?.[baseline]}
                     url={item.urls?.[ch.code]}
                     channelName={ch.name}
                     mode={compareMode}

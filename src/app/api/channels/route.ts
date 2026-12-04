@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
-import { ensureChannels, getChannels } from '@/lib/channels';
+import { ensureChannels, getCompanyChannels } from '@/lib/channels';
+import { requestCompany } from '@/lib/company';
 import type { ChannelsResponse, CreateChannelsInput } from '@/types/database';
 
-/** 채널 레지스트리 (숨김 채널 포함 — 호출측이 is_visible로 거른다) */
-export async function GET() {
+/** 채널 레지스트리 중 지금 회사 화면에 보일 것 (숨김 채널 포함 — 호출측이 is_visible로 거른다) */
+export async function GET(request: NextRequest) {
   try {
-    const channels = await getChannels(createServiceClient());
+    const channels = await getCompanyChannels(createServiceClient(), requestCompany(request));
     const body: ChannelsResponse = { channels };
     return NextResponse.json(body);
   } catch (err) {

@@ -6,10 +6,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCollectionHealth } from '@/hooks/useCollectionHealth';
 import { formatKstDateTime } from '@/lib/date-utils';
 import { useIsDeveloper } from '@/components/RoleProvider';
-import type { CollectionHealthStatus } from '@/types/database';
+import type { CollectionHealthStatus, Company } from '@/types/database';
+import { COMPANY_COOKIE, COMPANY_LABELS } from '@/lib/company';
 
-const NAV_ITEMS = [
+const NAV_ITEMS: { href: string; label: string; developerOnly?: boolean; company?: Company }[] = [
   { href: '/', label: '대시보드' },
+  // JKM은 품절 확인이 주 목적 — 품절·확인 실패 건을 바로 보는 화면
+  { href: '/soldout', label: '품절', company: 'jkm' },
   { href: '/products/manage', label: '상품 관리' },
   { href: '/export', label: '이력 내보내기' },
   { href: '/errors', label: '수집 실패' },
@@ -26,11 +29,23 @@ const HEALTH_BADGE: Record<CollectionHealthStatus, { label: string; cls: string 
 
 const MOBILE_MENU_ID = 'mobile-nav-menu';
 
-export default function Navigation() {
+const COMPANIES: Company[] = ['jkm', 'twowings'];
+
+/** 회사를 바꾸면 쿠키를 저장하고 화면을 새로 읽는다 — 이전 회사의 목록이 캐시에서 섞이지 않게 */
+function switchCompany(next: Company, pathname: string) {
+  document.cookie = `${COMPANY_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
+  // 상세·품절 화면은 다른 회사에서 의미가 없어 대시보드로, 나머지는 같은 화면을 조건 없이 다시 연다
+  const stay = ['/products/manage', '/export', '/errors', '/brightdata'].includes(pathname);
+  window.location.assign(stay ? pathname : '/');
+}
+
+export default function Navigation({ company }: { company: Company }) {
   const pathname = usePathname();
   const router = useRouter();
   const isDeveloper = useIsDeveloper();
-  const navItems = NAV_ITEMS.filter((item) => isDeveloper || !item.developerOnly);
+  const navItems = NAV_ITEMS.filter(
+    (item) => (isDeveloper || !item.developerOnly) && (!item.company || item.company === company)
+  );
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   // 어느 화면에 있든 수집 상태를 한눈에 — 배너는 스크롤하면 사라지지만 내비는 늘 보인다
@@ -73,6 +88,21 @@ export default function Navigation() {
             >
               최저가 모니터
             </Link>
+            <div role="group" aria-label="회사" className="inline-flex rounded-md border border-gray-300 p-0.5 text-xs">
+              {COMPANIES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={company === c}
+                  onClick={() => company !== c && switchCompany(c, pathname)}
+                  className={`min-h-7 px-2.5 rounded font-medium ${
+                    company === c ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'
+                  }`}
+                >
+                  {COMPANY_LABELS[c]}
+                </button>
+              ))}
+            </div>
             {badge && (
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${badge.cls}`}

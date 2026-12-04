@@ -8,6 +8,7 @@ import HideOnLogin from "@/components/HideOnLogin";
 import { RoleProvider } from "@/components/RoleProvider";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, sessionRole } from "@/lib/auth";
+import { COMPANY_COOKIE, parseCompany } from "@/lib/company";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -38,7 +39,9 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const role = sessionRole((await cookies()).get(SESSION_COOKIE)?.value) ?? "operator";
+  const jar = await cookies();
+  const role = sessionRole(jar.get(SESSION_COOKIE)?.value) ?? "operator";
+  const company = parseCompany(jar.get(COMPANY_COOKIE)?.value);
   return (
     <html
       lang="ko"
@@ -55,7 +58,7 @@ export default async function RootLayout({
         <RoleProvider role={role}>
         <ToastProvider>
           <HideOnLogin>
-            <Navigation />
+            <Navigation company={company} />
           </HideOnLogin>
           <main
             id="main"

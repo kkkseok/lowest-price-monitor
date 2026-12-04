@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
+import { requestCompany } from '@/lib/company';
 import type { Channel } from '@/types/database';
 import { selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
 
@@ -35,6 +36,7 @@ interface RawSuccessRow {
 export async function GET(request: NextRequest) {
   try {
     const supabase = createServiceClient();
+    const company = requestCompany(request);
     const { searchParams } = new URL(request.url);
 
     const limit = parseInt(searchParams.get('limit') || '50', 10);
@@ -44,7 +46,8 @@ export async function GET(request: NextRequest) {
     if (groupBy === 'flat') {
       let query = supabase
         .from('scrape_errors')
-        .select('*, products(name, brand:brands(name))')
+        .select('*, products!inner(name, company, brand:brands(name))')
+        .eq('products.company', company)
         // 건너뜀은 상품 문제가 아니라 판매처 접속 차단의 결과 — 실패 목록에 섞지 않는다
         .eq('skipped', false)
         .order('created_at', { ascending: false })
@@ -86,7 +89,8 @@ export async function GET(request: NextRequest) {
       errs = await selectAllRange<RawErrorRow>((from, to) => {
         let q = supabase
           .from('scrape_errors')
-          .select('id, product_id, channel, error_message, created_at, products(name, brand:brands(name))')
+          .select('id, product_id, channel, error_message, created_at, products!inner(name, company, brand:brands(name))')
+          .eq('products.company', company)
           .gte('created_at', since)
           .eq('skipped', false)
           .order('created_at', { ascending: false })

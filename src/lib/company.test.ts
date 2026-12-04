@@ -1,0 +1,27 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ChannelInfo, Company } from '@/types/database';
+import { parseCompany, requestCompany } from './company';
+import { scopeChannels } from './channels';
+
+test('회사 쿠키: jkm·twowings만 받고, 없거나 이상한 값이면 투윙스', () => {
+  assert.equal(parseCompany('jkm'), 'jkm');
+  assert.equal(parseCompany('twowings'), 'twowings');
+  assert.equal(parseCompany(undefined), 'twowings');
+  assert.equal(parseCompany('admin'), 'twowings');
+  const req = (cookie: string) => ({ headers: new Headers({ cookie }) });
+  assert.equal(requestCompany(req('lpm_session=x; company=jkm')), 'jkm');
+  assert.equal(requestCompany(req('mycompany=jkm')), 'twowings');
+  assert.equal(requestCompany(req('')), 'twowings');
+});
+
+test('회사 채널: 그 회사가 쓰는 채널 + 쿠팡 + 아무도 안 쓰는 채널, 다른 회사만 쓰는 채널은 뺀다', () => {
+  const ch = (code: string, is_baseline = false) => ({ code, is_baseline }) as ChannelInfo;
+  const channels = [ch('coupang', true), ch('cj'), ch('ntk_jehyu'), ch('unused')];
+  const usage = new Map<Company, Set<string>>([
+    ['twowings', new Set(['cj'])],
+    ['jkm', new Set(['cj', 'ntk_jehyu'])],
+  ]);
+  assert.deepEqual(scopeChannels(channels, 'twowings', usage).map((c) => c.code), ['coupang', 'cj', 'unused']);
+  assert.deepEqual(scopeChannels(channels, 'jkm', usage).map((c) => c.code), ['coupang', 'cj', 'ntk_jehyu', 'unused']);
+});
