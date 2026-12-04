@@ -1,5 +1,7 @@
 'use client';
 
+import { useCompany } from '@/components/RoleProvider';
+
 import { useState, useEffect, useMemo } from 'react';
 import { useProductList } from '@/hooks/useProductList';
 import {
@@ -35,7 +37,8 @@ import {
   type ProductIdsResponse,
 } from '@/types/database';
 
-const STORAGE_KEY = 'export:lastSelectedIds';
+/** 회사마다 상품이 달라 마지막 선택도 회사별로 — 다른 회사 상품이 선택 목록에 남지 않게 */
+const storageKey = (company: string) => `export:lastSelectedIds:${company}`;
 const LIST_PAGE_SIZE = 50;
 /** 이 수를 넘는 선택은 칩 대신 개수 요약만 표시 (이름을 모두 들고 있지 않음) */
 const CHIP_DISPLAY_LIMIT = 50;
@@ -80,9 +83,9 @@ function rawCutoffISO() {
 /** 선택 상태 — id → 상품명(모르면 null). 이름은 칩 표시용으로만 쓴다 */
 type SelectionMap = Map<string, string | null>;
 
-function loadSavedSelection(): SelectionMap {
+function loadSavedSelection(company: string): SelectionMap {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(storageKey(company));
     if (!saved) return new Map();
     const parsed = JSON.parse(saved) as Array<string | { id: string; name?: string | null }>;
     const map: SelectionMap = new Map();
@@ -98,6 +101,7 @@ function loadSavedSelection(): SelectionMap {
 }
 
 export default function ExportPage() {
+  const company = useCompany();
   const toast = useToast();
   const [startDate, setStartDate] = useState(() => daysAgoISO(30));
   const [endDate, setEndDate] = useState(todayISO);
@@ -168,21 +172,21 @@ export default function ExportPage() {
   // localStorage에서 마지막 선택 복원 — 서버 렌더에는 localStorage가 없어 초기값으로 읽으면
   // hydration이 어긋난다. 마운트 후 1회 외부 저장소와 맞추는 것이라 effect 안 setState가 맞다
   useEffect(() => {
-    const saved = loadSavedSelection();
+    const saved = loadSavedSelection(company);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected(saved);
     if (saved.size > 0) setScope('pick');
     setHydrated(true);
-  }, []);
+  }, [company]);
 
   // 선택이 바뀔 때마다 저장 ({id, name} 쌍 — 전체 목록 없이도 칩 이름 복원)
   useEffect(() => {
     if (!hydrated) return;
     try {
       const entries = Array.from(selected.entries()).map(([id, name]) => ({ id, name }));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+      localStorage.setItem(storageKey(company), JSON.stringify(entries));
     } catch {}
-  }, [selected, hydrated]);
+  }, [selected, hydrated, company]);
 
   const selectAll = scope === 'all';
   const rawTooOld = mode === 'raw' && startDate < rawCutoffISO();
@@ -535,7 +539,7 @@ export default function ExportPage() {
             spellCheck={false}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="상품명·사방넷코드·브랜드 검색…"
+            placeholder={company === 'jkm' ? '상품명·자재코드 검색…' : '상품명·사방넷코드·브랜드 검색…'}
             className="flex-1 min-w-[200px] px-3 py-2 border border-gray-300 rounded-md text-sm"
           />
           <div className="flex gap-1" role="group" aria-label="활성 상태">

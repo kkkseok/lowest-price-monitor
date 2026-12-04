@@ -1,6 +1,7 @@
 'use client';
 
 import type { ProductCurrentResponse } from '@/types/database';
+import { useCompany } from '@/components/RoleProvider';
 import ChannelDetailList from './ChannelDetailList';
 import { StatusBadge } from './ChannelPriceCell';
 import { baselineShown, channelPrice, freshGaps } from '@/lib/price-utils';
@@ -20,6 +21,7 @@ export default function ProductCurrentPanel({
   error,
   onRetry,
 }: ProductCurrentPanelProps) {
+  const company = useCompany();
   if (error) {
     return (
       <div
@@ -74,7 +76,9 @@ export default function ProductCurrentPanel({
             </div>
           ) : (
             <div className="text-sm text-gray-400 mt-1">
-              {base?.name ?? '기준'} URL이 없어 비교할 수 없어요. 상품 관리에서 URL을 등록해 주세요.
+              {company === 'jkm'
+                ? `${base?.name ?? '기준'} 판매 페이지가 등록되지 않은 상품이에요`
+                : `${base?.name ?? '기준'} URL이 없어 비교할 수 없어요. 상품 관리에서 URL을 등록해 주세요.`}
             </div>
           )}
         </div>

@@ -1,8 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import type { Channel, ChannelInfo, PriceWithChange } from '@/types/database';
 import { StatusBadge, BaselineDiff } from './ChannelPriceCell';
-import { failureHint } from '@/lib/failure-cause';
+import { classifyFailure, failureHint } from '@/lib/failure-cause';
 import { useIsDeveloper } from '@/components/RoleProvider';
 import { baselineShown, channelPrice, shortDate, shownPrice } from '@/lib/price-utils';
 
@@ -34,11 +35,22 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
     if (cp.price > 0) return [1, cp.price];
     return [2, 0];
   };
-  const ordered = [...channels].sort((a, b) => {
+  const sorted = [...channels].sort((a, b) => {
     const [ra, pa] = rank(a.code);
     const [rb, pb] = rank(b.code);
     return ra - rb || pa - pb || a.sort_order - b.sort_order;
   });
+  // 주소 없는 채널은 접어 둔다 — 상품마다 등록 채널이 몇 곳뿐이면(JKM) 빈 줄이 표를 덮는다
+  const [showNoUrl, setShowNoUrl] = useState(false);
+  // 기준 채널(쿠팡)도 주소가 없으면 같이 접는다 — 위 요약에 이미 '등록되지 않은 상품'이라고 나온다
+  const isNoUrl = (code: Channel) => {
+    const cp = channelPrice(item, code);
+    return !cp || cp.status === 'no_url';
+  };
+  const noUrl = sorted.filter((ch) => isNoUrl(ch.code));
+  const ordered = showNoUrl ? sorted : sorted.filter((ch) => !noUrl.includes(ch));
+  // 기준가가 없으면 차액 열은 전부 빈칸 — 열째로 뺀다
+  const showDiff = !!base;
 
   return (
     <div className="rounded-md border border-gray-200 bg-white overflow-hidden">
@@ -47,7 +59,7 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
           <tr>
             <th className="px-3 py-1.5 text-left font-medium">채널</th>
             <th className="px-3 py-1.5 text-right font-medium">가격</th>
-            <th className="px-3 py-1.5 text-right font-medium">{baseName} 대비</th>
+            {showDiff && <th className="px-3 py-1.5 text-right font-medium">{baseName} 대비</th>}
             <th className="px-3 py-1.5 text-left font-medium">상태</th>
             <th className="px-3 py-1.5 text-left font-medium hidden sm:table-cell">수집</th>
           </tr>
@@ -59,9 +71,7 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
             const shown = shownPrice(cp);
             const isBase = ch.code === baseline;
             // 지난 가격이면 그 가격의 날짜
-            const when = shown?.stale
-              ? cp?.last_known && shortDate(cp.last_known.date)
-              : formatCollectedAt(cp?.collected_at);
+            const when = shown?.stale ? shown.date && shortDate(shown.date) : formatCollectedAt(cp?.collected_at);
             return (
               <tr key={ch.code} className="border-t border-gray-100">
                 <td className="px-3 py-1.5 whitespace-nowrap">
@@ -88,13 +98,18 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
                 >
                   {shown ? `${shown.price.toLocaleString('ko-KR')}원` : '—'}
                 </td>
-                <td className="px-3 py-1.5 text-right">
-                  {!isBase && cp ? <BaselineDiff cp={cp} base={base} baseName={baseName} /> : null}
-                </td>
+                {showDiff && (
+                  <td className="px-3 py-1.5 text-right">
+                    {!isBase && cp ? <BaselineDiff cp={cp} base={base} baseName={baseName} /> : null}
+                  </td>
+                )}
                 <td className="px-3 py-1.5">
                   {cp ? <StatusBadge cp={cp} /> : null}
                   {/* 사용자 말로 된 이유를 글로 — 수집기 원문은 개발용이라 마우스를 올렸을 때만 */}
-                  {(cp?.status === 'failed' || cp?.status === 'sold_out') && cp.failure_message && (
+                  {/* 건너뜀은 배지와 마우스 설명으로 충분하다 — 같은 긴 설명이 줄마다 반복되지 않게 */}
+                  {(cp?.status === 'failed' || cp?.status === 'sold_out') &&
+                    cp.failure_message &&
+                    classifyFailure(cp.failure_message) !== 'skipped' && (
                     <p
                       className="mt-0.5 max-w-[280px] text-[11px] leading-snug text-gray-600 break-words"
                       title={isDeveloper ? `수집 기록: ${cp.failure_message}` : undefined}
@@ -111,6 +126,16 @@ export default function ChannelDetailList({ item, channels, baseline }: ChannelD
           })}
         </tbody>
       </table>
+      {noUrl.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowNoUrl((v) => !v)}
+          aria-expanded={showNoUrl}
+          className="w-full border-t border-gray-100 px-3 py-2 text-left text-xs text-gray-600 hover:bg-gray-50"
+        >
+          {showNoUrl ? '주소 없는 채널 접기' : `주소 없는 채널 ${noUrl.length}곳 보기`}
+        </button>
+      )}
     </div>
   );
 }

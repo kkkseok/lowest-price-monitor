@@ -30,6 +30,7 @@ import {
   type DashboardSortKey,
 } from '@/types/database';
 import { buildDashboardParams } from '@/hooks/useDashboard';
+import { useCompany } from '@/components/RoleProvider';
 
 // useUrlState용 안정 codec 참조 — 모듈 레벨로 빼두면 useEffect deps가 흔들리지 않음
 const FILTER_CODEC = enumCodec<DashboardFilterKey>(DASHBOARD_FILTER_KEYS, 'all');
@@ -146,6 +147,7 @@ export default function Home() {
   });
 
   const brands = useBrands();
+  const isJkm = useCompany() === 'jkm';
 
   const toast = useToast();
 
@@ -353,14 +355,21 @@ export default function Home() {
 
           <div className="mb-4 flex flex-wrap items-center gap-3 justify-between">
             <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-              <SearchInput value={search} onChange={setSearch} />
-              <BrandFilter
-                brands={brands}
-                selected={brandSelection}
-                onChange={setBrandSelection}
-                counts={brandCounts.byId}
-                uncategorizedCount={brandCounts.uncategorized}
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder={isJkm ? '상품명·자재코드 검색…' : undefined}
               />
+              {/* JKM 상품은 브랜드가 없다 */}
+              {!isJkm && (
+                <BrandFilter
+                  brands={brands}
+                  selected={brandSelection}
+                  onChange={setBrandSelection}
+                  counts={brandCounts.byId}
+                  uncategorizedCount={brandCounts.uncategorized}
+                />
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <Segmented

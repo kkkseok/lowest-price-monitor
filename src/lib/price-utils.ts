@@ -1,3 +1,4 @@
+import { dateKeyKST } from '@/lib/date-utils';
 import {
   DASHBOARD_FILTER_KEYS,
   type Channel,
@@ -37,6 +38,10 @@ export function channelPrice(item: PriceWithChange, channel: Channel | null): Ch
  */
 export function shownPrice(cp: ChannelPrice | null): { price: number; stale: boolean; date?: string } | null {
   if (!cp) return null;
+  // 최근 수집이 실패했는데 남아 있는 가격(어제 값 등)은 현재가처럼 비교하지 않는다 — 날짜를 붙여 흐리게
+  if (cp.price > 0 && cp.status === 'failed') {
+    return { price: cp.price, stale: true, date: cp.collected_at ? dateKeyKST(cp.collected_at) : undefined };
+  }
   if (cp.price > 0) return { price: cp.price, stale: false };
   if (cp.last_known) return { price: cp.last_known.price, stale: true, date: cp.last_known.date };
   return null;

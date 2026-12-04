@@ -106,7 +106,7 @@ export default function Navigation({ company }: { company: Company }) {
             {badge && (
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${badge.cls}`}
-                title={lastCollected ? `마지막 수집: ${lastCollected}` : undefined}
+                title={`JKM·투윙스 전체 수집 기준${lastCollected ? ` · 마지막 수집 ${lastCollected}` : ''}`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden />
                 {badge.label}

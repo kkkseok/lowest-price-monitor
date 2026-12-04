@@ -203,7 +203,7 @@ export async function exportSnapshotToExcel(
         row.push(cmp ? cmp.diff : '');
       }
       // 지난 가격이면 그 가격의 판매처 — 가격과 판매처가 엇갈리지 않게
-      row.push((shown?.stale ? cp?.last_known?.store_name : cp?.store_name) ?? '');
+      row.push((shown?.stale && cp?.last_known ? cp.last_known.store_name : cp?.store_name) ?? '');
       row.push(item.urls[ch.code] ?? '');
     }
     return row;

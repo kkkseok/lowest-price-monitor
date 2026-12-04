@@ -723,7 +723,7 @@ export default function ManageProductsPage() {
                   {isJkm ? '자재코드' : '사방넷코드'}
                 </th>
                 <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700 w-72">
-                  채널 URL
+                  {isJkm ? '등록 채널' : '채널 URL'}
                 </th>
                 <SortableHeader
                   label="상태"
