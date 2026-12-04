@@ -188,8 +188,8 @@ export default function Home() {
   const comparable = !isJkm || !filterCounts || counts.noBaseline < counts.all;
   // 쿠팡 정렬이 주소에 남아 있어도 비교할 가격이 없으면 최근 등록순으로 — 정렬 메뉴와 실제 순서를 맞춘다
   useEffect(() => {
-    if (!loading && filterCounts && !comparable && BASE_SORTS.includes(sort)) setSort('default');
-  }, [loading, filterCounts, comparable, sort, setSort]);
+    if (!loading && !error && filterCounts && !comparable && BASE_SORTS.includes(sort)) setSort('default');
+  }, [loading, error, filterCounts, comparable, sort, setSort]);
 
   // 엑셀 스냅샷 — 필터 결과 전체를 별도 요청 (페이지 슬라이스가 아닌 전량)
   const [exporting, setExporting] = useState(false);
