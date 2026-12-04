@@ -56,7 +56,13 @@ function useFitToViewport() {
     };
     update();
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    // 필터 칩 등 위쪽 영역이 커져 상자가 밀려도 다시 맞춘다 — 같은 값이면 React가 다시 그리지 않아 반복되지 않는다
+    const ro = new ResizeObserver(update);
+    ro.observe(document.body);
+    return () => {
+      window.removeEventListener('resize', update);
+      ro.disconnect();
+    };
   }, []);
   return { boxRef, boxMax };
 }
