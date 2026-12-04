@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useUrlState, enumCodec } from '@/hooks/useUrlState';
+import { useUrlState, enumCodec, stringCodec } from '@/hooks/useUrlState';
+import SearchInput from '@/components/SearchInput';
 import { useHereHref } from '@/hooks/useHereHref';
 import { detailHref } from '@/lib/back-link';
 import type { SoldoutResponse, SoldoutRow } from '@/types/database';
@@ -24,6 +25,7 @@ export default function SoldoutClient() {
   const [data, setData] = useState<SoldoutResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useUrlState<View>('view', 'issues', VIEW_CODEC);
+  const [q, setQ] = useUrlState('q', '', stringCodec);
   const here = useHereHref();
 
   useEffect(() => {
@@ -41,7 +43,13 @@ export default function SoldoutClient() {
     };
   }, []);
 
-  const rows = (data?.rows ?? []).filter((r) => view === 'issues' || r.state === view);
+  // 문의받은 상품을 바로 찾게 — 상품명·자재코드·채널명, 띄어 쓴 말은 모두 포함해야 맞음
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = (data?.rows ?? []).filter(
+    (r) =>
+      (view === 'issues' || r.state === view) &&
+      terms.every((t) => `${r.product_name} ${r.material_code ?? ''} ${r.channel_name}`.toLowerCase().includes(t))
+  );
   const cards: { label: string; value: number | undefined; tone: string }[] = [
     { label: '품절', value: data?.counts.sold_out, tone: 'text-red-700' },
     { label: '확인 실패', value: data?.counts.failed, tone: 'text-amber-700' },
@@ -69,7 +77,8 @@ export default function SoldoutClient() {
       </dl>
 
       {data && (
-        <div role="tablist" aria-label="보기" className="mb-3 inline-flex rounded-md border border-gray-300 bg-white p-0.5 text-sm">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="보기" className="inline-flex rounded-md border border-gray-300 bg-white p-0.5 text-sm">
           {(
             [
               ['issues', `조치 대상 ${(data.counts.sold_out + data.counts.failed).toLocaleString('ko-KR')}`],
@@ -89,6 +98,8 @@ export default function SoldoutClient() {
             </button>
           ))}
         </div>
+        <SearchInput value={q} onChange={setQ} placeholder="상품명·자재코드·채널 검색…" />
+        </div>
       )}
 
       {error && (
@@ -103,7 +114,9 @@ export default function SoldoutClient() {
       )}
       {data && rows.length === 0 && (
         <p className="text-sm text-gray-600">
-          {data.counts.on_sale + data.counts.pending + data.counts.sold_out + data.counts.failed === 0
+          {terms.length > 0
+            ? `‘${q.trim()}’에 맞는 판매 페이지가 없어요.`
+            : data.counts.on_sale + data.counts.pending + data.counts.sold_out + data.counts.failed === 0
             ? '품절을 확인할 상품이 없어요. 상품 관리에서 품절 목록을 올려 주세요.'
             : `${
                 view === 'failed'
