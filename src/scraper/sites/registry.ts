@@ -39,6 +39,11 @@ export interface SiteRule {
   budget?: Partial<BudgetConfig>;
   /** 수집하지 않는 사이트의 사유 — 요청하지 않고 '건너뜀'으로 남긴다 (주소는 상품에 그대로 둔다) */
   paused?: string;
+  /**
+   * GitHub Actions(06:00 KST)에서 수집하는 사이트 — PC가 꺼져 있어도 돈다. 'relay'는 해외 IP를 막아
+   * 서울 중계(/api/relay)를 거친다(jkm 품절 배치 실측 허용 목록). 없으면 로컬 PC가 수집한다.
+   */
+  remote?: 'direct' | 'relay';
 }
 
 /**
@@ -46,13 +51,13 @@ export interface SiteRule {
  * 구조화 데이터 가격이 화면 판매가와 같은 것을 확인한 사이트만 parse 없이 둔다.
  */
 export const SITE_RULES: SiteRule[] = [
-  { id: 'lotteon', hosts: ['lotteon.com'], transport: 'http' }, // 화면 "판매가"와 JSON-LD 일치 (쿠폰가 제외)
+  { id: 'lotteon', hosts: ['lotteon.com'], transport: 'http', remote: 'relay' }, // 화면 "판매가"와 JSON-LD 일치 (쿠폰가 제외)
   { id: 'st11', hosts: ['11st.co.kr'], transport: 'http' },
   { id: 'fashionplus', hosts: ['fashionplus.co.kr'], transport: 'http' },
-  { id: 'wshopping', hosts: ['w-shopping.co.kr'], transport: 'http', parse: parseWshopping },
+  { id: 'wshopping', hosts: ['w-shopping.co.kr'], transport: 'http', parse: parseWshopping, remote: 'direct' },
   { id: 'ohouse', hosts: ['ohou.se'], transport: 'http' },
-  { id: 'gsshop', hosts: ['gsshop.com'], transport: 'http' },
-  { id: 'cashdeal', hosts: ['cashwalk.com'], transport: 'http' },
+  { id: 'gsshop', hosts: ['gsshop.com'], transport: 'http', remote: 'relay' },
+  { id: 'cashdeal', hosts: ['cashwalk.com'], transport: 'http', remote: 'direct' },
   { id: 'kakaostore', hosts: ['store.kakao.com'], transport: 'http' },
   // 일반 fetch는 빈 응답(0B), Scrapling은 JSON-LD가 든 정상 HTML
   { id: 'zigzag', hosts: ['zigzag.kr'], transport: 'scrapling' },
@@ -60,23 +65,23 @@ export const SITE_RULES: SiteRule[] = [
   { id: 'sstvshop', hosts: ['shinsegaetvshopping.com'], transport: 'http' },
 
   // HTML 전용 파서
-  { id: 'hmall', hosts: ['hmall.com'], transport: 'http', parse: parseHmall },
-  { id: 'shoppingnt', hosts: ['shoppingntmall.com'], transport: 'http', parse: parseEnliple },
-  { id: 'dongwonmall', hosts: ['dongwonmall.com'], transport: 'http', parse: parseEnliple },
-  { id: 'skstoa', hosts: ['skstoa.com'], transport: 'http', parse: parseSkstoa },
+  { id: 'hmall', hosts: ['hmall.com'], transport: 'http', parse: parseHmall, remote: 'direct' },
+  { id: 'shoppingnt', hosts: ['shoppingntmall.com'], transport: 'http', parse: parseEnliple, remote: 'relay' },
+  { id: 'dongwonmall', hosts: ['dongwonmall.com'], transport: 'http', parse: parseEnliple, remote: 'direct' },
+  { id: 'skstoa', hosts: ['skstoa.com'], transport: 'http', parse: parseSkstoa, remote: 'relay' },
   // 롯데아이몰은 연속 요청을 막는다(2초 간격 15건 뒤 403, jkm 실측) → 6초 간격
-  { id: 'lotteimall', hosts: ['lotteimall.com'], transport: 'http', parse: parseLotteimall, budget: { gapMs: 6_000 } },
+  { id: 'lotteimall', hosts: ['lotteimall.com'], transport: 'http', parse: parseLotteimall, budget: { gapMs: 6_000 }, remote: 'direct' },
   // 품절 목록(JKM)에서 온 사이트 — 2026-12-04 화면 대조
-  { id: 'wapleshop', hosts: ['wapleshop.com'], transport: 'http', parse: parseWapleshop },
-  { id: 'wstore', hosts: ['wstore.co.kr'], transport: 'http', parse: parseWstore },
-  { id: 'nonghyupmall', hosts: ['nonghyupmall.com'], transport: 'http', parse: parseNonghyupmall },
+  { id: 'wapleshop', hosts: ['wapleshop.com'], transport: 'http', parse: parseWapleshop, remote: 'relay' },
+  { id: 'wstore', hosts: ['wstore.co.kr'], transport: 'http', parse: parseWstore, remote: 'direct' },
+  { id: 'nonghyupmall', hosts: ['nonghyupmall.com'], transport: 'http', parse: parseNonghyupmall, remote: 'direct' },
   // 일반 fetch는 403, Scrapling은 정상
   { id: 'auction', hosts: ['auction.co.kr'], transport: 'scrapling', parse: parseAuction },
 
   // 화면이 부르는 내부 API — 쿠키 없이 직접 호출 가능 (2026-12-01 실측)
-  { id: 'cjonstyle', hosts: ['cjonstyle.com'], transport: 'http', ...cjonstyle },
+  { id: 'cjonstyle', hosts: ['cjonstyle.com'], transport: 'http', ...cjonstyle, remote: 'direct' },
   { id: 'nsmall', hosts: ['nsmall.com'], transport: 'http', ...nsmall },
-  { id: 'kshop', hosts: ['kshop.co.kr'], transport: 'http', ...kshop },
+  { id: 'kshop', hosts: ['kshop.co.kr'], transport: 'http', ...kshop, remote: 'relay' },
   { id: 'alwayz', hosts: ['ilevit.com'], transport: 'http', ...alwayz },
 
   // 브라우저 수집 — 요청이 무거워 간격을 넉넉히 둔다
@@ -101,7 +106,7 @@ export const SITE_RULES: SiteRule[] = [
 /** 규칙이 없는 사이트도 일반 요청 + 구조화 데이터로 시도한다 (업로드로 새로 생긴 판매처) */
 export const DEFAULT_SITE: Omit<SiteRule, 'id' | 'hosts'> = { transport: 'http' };
 
-function isDomainOrSub(host: string, domain: string): boolean {
+export function isDomainOrSub(host: string, domain: string): boolean {
   return host === domain || host.endsWith(`.${domain}`);
 }
 
@@ -111,4 +116,10 @@ export function siteFor(url: string): SiteRule {
   if (rule) return rule;
   // 규칙 없는 사이트는 호스트마다 예산을 따로 둔다 — 서로 다른 판매처가 한 줄로 서지 않게
   return { ...DEFAULT_SITE, id: host.replace(/^www\./, '').replace(/[^a-z0-9]/g, '_'), hosts: [host] };
+}
+
+/** 서울 중계가 받아 줄 호스트 — remote: 'relay' 사이트만 (중계가 아무 주소나 대신 받는 통로가 되지 않게) */
+export function isRelayHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return SITE_RULES.some((r) => r.remote === 'relay' && r.hosts.some((d) => isDomainOrSub(h, d)));
 }

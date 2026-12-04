@@ -50,3 +50,24 @@ test('수집 멈춤 사이트: 요청하지 않고 SitePausedError — 하위 �
     await assert.rejects(scrapeSite(url), (e) => e instanceof SitePausedError, url);
   }
 });
+
+test('수집 위치: 사이트 규칙 remote는 Actions, 전용 스크래퍼 채널(네이버)·그 외 사이트·수집 멈춤은 로컬', async () => {
+  const { inSiteScope } = await import('../index');
+  const remote = (ch: string, url: string) => inSiteScope(ch, url, 'remote');
+  assert.equal(remote('cj', 'https://display.cjonstyle.com/p/item/1'), true);
+  assert.equal(remote('ch_x', 'https://with.gsshop.com/prd/prd.gs?prdid=1'), true); // relay 사이트
+  assert.equal(remote('naver', 'https://search.shopping.naver.com/catalog/1'), false);
+  assert.equal(remote('ohouse', 'https://store.ohou.se/goods/1'), false);
+  assert.equal(remote('ch_y', 'https://smartstore.naver.com/x/products/1'), false);
+  assert.equal(inSiteScope('ohouse', 'https://store.ohou.se/goods/1', 'local'), true);
+  assert.equal(inSiteScope('cj', 'https://display.cjonstyle.com/p/item/1', 'local'), false);
+});
+
+test('서울 중계 허용 목록: relay 사이트만', async () => {
+  const { isRelayHost } = await import('./registry');
+  assert.equal(isRelayHost('with.gsshop.com'), true);
+  assert.equal(isRelayHost('www.kshop.co.kr'), true);
+  assert.equal(isRelayHost('display.cjonstyle.com'), false); // 직접 받는 사이트
+  assert.equal(isRelayHost('evil.com'), false);
+  assert.equal(isRelayHost('gsshop.com.evil.com'), false);
+});

@@ -22,6 +22,7 @@ import { scrapeCoupang } from './channels/coupang';
 import { scrapeNaver } from './channels/naver';
 import { scrapeDanawa } from './channels/danawa';
 import { scrapeSite, SitePausedError } from './sites';
+import { siteFor } from './sites/registry';
 import { SKIPPED_PREFIX } from '@/lib/failure-cause';
 import {
   CrawlerHaltedError,
@@ -54,6 +55,17 @@ const CHANNEL_SCRAPERS: Record<string, Scraper> = {
     return r ? { ...r, stockStatus: null } : null;
   },
 };
+
+/**
+ * 수집 위치로 나눈 범위 — remote: GitHub Actions가 받는 사이트(사이트 규칙 remote), local: 그 외(로컬 PC).
+ * 전용 스크래퍼 채널(네이버 등)은 국내 IP가 필요해 로컬. 쿠팡은 collector=brightdata로 따로 나뉜다.
+ */
+export type SiteScope = 'remote' | 'local';
+
+export function inSiteScope(channel: Channel, url: string, scope: SiteScope): boolean {
+  const remote = !CHANNEL_SCRAPERS[channel] && !!siteFor(url).remote;
+  return scope === 'remote' ? remote : !remote;
+}
 
 function scraperFor(channel: Channel): Scraper {
   return CHANNEL_SCRAPERS[channel] ?? ((url) => scrapeSite(url));
@@ -377,6 +389,7 @@ export async function collectAll(
      * 미지정이면 수집 대상 채널 전부.
      */
     collector?: CollectorKind;
+    siteScope?: SiteScope;
   }
 ): Promise<CollectSummary> {
   const isManual = options?.isManual ?? false;
@@ -385,6 +398,7 @@ export async function collectAll(
   const shard = options?.shard;
   const deadlineMs = options?.deadlineMs;
   const collector = options?.collector;
+  const siteScope = options?.siteScope;
   // 저빈도 차등은 크론 전역 수집에만 적용 — 즉시 수집(버튼)·상품 지정 수집은 신선도 우선으로 항상 매일 수집
   const applyLowFreqGate = !isManual && !(productIds && productIds.length > 0);
   // zone 장애 서킷브레이커는 실행 단위 상태 — 이전 실행의 트립이 새지 않도록 시작 시 리셋.
@@ -644,6 +658,7 @@ export async function collectAll(
     const productErrorRows: ErrorRow[] = [];
     // URL이 존재하는 채널만 수집 task를 만든다. URL 없는 채널은 Bright Data 호출 대상이 아니다.
     let activeChannels = channels.filter((channel) => !!getChannelUrl(product, channel));
+    if (siteScope) activeChannels = activeChannels.filter((ch) => inSiteScope(ch, getChannelUrl(product, ch)!, siteScope));
     // 크론 전역 수집에서만: 오래 무변동인 (상품×채널)을 저빈도 주기로 낮춰 Bright Data 호출 자체를 아낀다.
     // 3단계 등급제 (HOT 매일 / WARM 2일 / COLD 주 1회)
     if (applyLowFreqGate && tierStatsMap) {

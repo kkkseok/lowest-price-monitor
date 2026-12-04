@@ -2,7 +2,9 @@ name: Collect Prices
 
 on:
   schedule:
-    - cron: '0 23 * * *'  # 매일 23:00 UTC = 익일 08:00 KST
+    # 매일 21:00 UTC = 06:00 KST (품절 확인과 가격 수집을 06:00 한 번으로 합침, 2026-12-04).
+    # GitHub 예약 실행은 1~2시간 늦게 시작한 기록이 있다
+    - cron: '0 21 * * *'
   workflow_dispatch:
     inputs:
       request_id:
@@ -13,6 +15,12 @@ on:
         description: '단일 상품 수동 수집용 product UUID (지정 시 그 상품만 수집)'
         required: false
         type: string
+      target:
+        description: '수동 실행 범위 — all: 둘 다 / coupang: 쿠팡(Bright Data)만 / sites: 품절 확인 사이트만(과금 없음)'
+        required: false
+        type: choice
+        options: [all, coupang, sites]
+        default: all
 
 # 모든 수집을 한 줄로 세운다 — 수동 실행(request_id·product_id 지정)이 크론과 동시에 돌면
 # 같은 상품을 중복 수집·과금한다. cancel-in-progress: false — 진행 중 수집을 죽이지 않고 큐잉
@@ -23,6 +31,8 @@ concurrency:
 jobs:
   # 샤드 수 산정 + collect_requests row 확보 + 월 예산 가드 (scripts/prepare-collect.ts)
   prepare:
+    # 예약 실행은 inputs가 비어 있어 둘 다 돈다
+    if: github.event.inputs.target != 'sites'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -60,7 +70,7 @@ jobs:
 
   collect:
     needs: prepare
-    if: needs.prepare.outputs.skip != 'true'
+    if: github.event.inputs.target != 'sites' && needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     # soft deadline(COLLECT_DEADLINE_MINUTES, 기본 315분)이 먼저 걸려 정상 마무리하고,
     # 그래도 안 끝나면 여기서 강제 종료 (6h 기본 한도보다 명시적으로 짧게)
@@ -96,8 +106,7 @@ jobs:
           COLLECT_PRODUCT_ID: ${{ github.event.inputs.product_id }}
           COLLECT_TRIGGER_SOURCE: ${{ needs.prepare.outputs.trigger_source }}
           COLLECT_BUDGET_MODE: ${{ needs.prepare.outputs.budget_mode }}
-          # Actions 러너는 해외 IP라 자체 크롤러 채널(collector=crawler)은 막힌다 — Bright Data 채널만.
-          # 크롤러 채널은 로컬에서 COLLECT_COLLECTOR=crawler npm run collect 로 수집한다.
+          # Bright Data 채널(쿠팡)만. 크롤러 채널 중 품절 확인 사이트는 아래 collect-sites가, 나머지는 로컬 PC가 받는다.
           COLLECT_COLLECTOR: brightdata
           # 상품 단위 동시 처리 수 — repo variable로 재배포 없이 조정. 미설정 시 코드 기본값과 같은 2.
           # zone 동시 in-flight = 샤드 수 × 이 값 × 3채널이므로, 올린 뒤 brightdata_usage_logs의
@@ -105,3 +114,36 @@ jobs:
           COLLECT_PRODUCT_CONCURRENCY: ${{ vars.COLLECT_PRODUCT_CONCURRENCY || '2' }}
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ needs.prepare.outputs.shard_total }}
+
+  # 품절 확인 대상 14개 사이트(사이트 규칙 remote) — PC가 꺼져 있어도 돌게 Actions에서 받는다.
+  # 해외 IP를 막는 사이트(remote: 'relay')는 서울 중계(Vercel icn1의 /api/relay)를 거친다. Bright Data 과금 없음.
+  # 나머지 크롤러 사이트(네이버 등)는 로컬 PC 예약 작업이 --sites=local로 받는다.
+  collect-sites:
+    if: github.event.inputs.target != 'coupang'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Collect soldout-check sites
+        run: |
+          # 중계 키가 없으면 relay 사이트가 해외 IP로 직접 요청돼 막힌다 — 조용히 실패하지 않게 먼저 멈춘다
+          if [ -z "$RELAY_KEY" ]; then echo "::error::RELAY_KEY secret이 없습니다 (Vercel 환경변수와 같은 값)"; exit 1; fi
+          npx tsx scripts/collect.ts --collector=crawler --sites=remote
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RELAY_URL: ${{ vars.RELAY_URL || 'https://lowest-price-monitor-two.vercel.app/api/relay' }}
+          RELAY_KEY: ${{ secrets.RELAY_KEY }}
+          COLLECT_PRODUCT_ID: ${{ github.event.inputs.product_id }}

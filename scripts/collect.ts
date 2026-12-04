@@ -1,4 +1,4 @@
-import { collectAll } from '../src/scraper';
+import { collectAll, type SiteScope } from '../src/scraper';
 import { createServiceClient } from '../src/lib/supabase';
 import { dateKeyKST, daysAgoKeyKST } from '../src/lib/date-utils';
 import { refreshPriceDailyRange } from '../src/lib/price-daily';
@@ -16,6 +16,8 @@ import type { CollectorKind } from '../src/types/database';
  * - COLLECT_COLLECTOR: brightdata | crawler — 그 수집 방식의 채널만 (channels.collector).
  *   GitHub Actions는 brightdata(쿠팡), 국내 IP가 필요한 크롤러 채널은 로컬에서 crawler로 실행.
  *   미지정이면 수집 대상 채널 전부.
+ * - --sites=remote|local (또는 COLLECT_SITE_SCOPE): remote = Actions가 받는 사이트(사이트 규칙 remote — 품절 확인
+ *   대상 14곳, 해외 IP를 막는 곳은 서울 중계)만, local = 그 외만(로컬 PC 예약 작업). 미지정이면 둘 다.
  *
  * 진행률/완료 갱신은 016 마이그레이션의 원자적 RPC를 사용한다. 여러 샤드가 같은 row를
  * 동시에 갱신해도 경합이 없다. RPC 미적용 환경에서는 기존 직접 UPDATE로 폴백
@@ -37,6 +39,13 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const collector = (rawCollector || undefined) as CollectorKind | undefined;
+  // --sites=remote|local — remote: Actions가 받는 사이트(사이트 규칙 remote)만, local: 그 외만(로컬 PC 예약 작업)
+  const rawScope = (process.argv.find((a) => a.startsWith('--sites='))?.slice('--sites='.length) ?? process.env.COLLECT_SITE_SCOPE ?? '').trim();
+  if (rawScope && rawScope !== 'remote' && rawScope !== 'local') {
+    console.error(`--sites 값이 잘못됐습니다: "${rawScope}" (remote | local)`);
+    process.exit(1);
+  }
+  const siteScope = (rawScope || undefined) as SiteScope | undefined;
   // soft deadline — 강제 종료 전에 새 상품을 그만 집고 정상 마무리한다.
   // CI 기본 5h15m(collect job timeout 5h45m보다 30분 앞). 로컬 크롤러는 작업 스케줄러 실행 한도(5h,
   // register-local-collect-task.ps1)보다 30분 앞인 4h30m — 강제 종료되면 Python 워커가 남을 수 있다.
@@ -134,6 +143,7 @@ async function main(): Promise<void> {
       shard: shardTotal > 1 ? { index: shardIndex, total: shardTotal } : undefined,
       deadlineMs,
       collector,
+      siteScope,
     });
     console.log(
       `수집 완료: ${result.success}건 성공, ${result.failed}건 실패` +

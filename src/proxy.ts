@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE, isDeveloperOnlyPath, safeNextPath, verifySessionToken } from '@/lib/auth';
 
-const PUBLIC_PATHS = new Set(['/login', '/api/auth/login']);
+// /api/relay는 세션 대신 공유 키로 연다 — Actions 수집이 로그인 없이 부르고, 키·허용 목록 검사는 라우트가 한다
+const PUBLIC_PATHS = new Set(['/login', '/api/auth/login', '/api/relay']);
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
