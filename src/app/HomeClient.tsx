@@ -342,7 +342,8 @@ export default function Home() {
         </div>
       </div>
 
-      {loading && <DashboardSkeleton />}
+      {/* 처음 불러올 때만 뼈대 — 검색·필터를 바꿔 다시 불러올 때는 검색창을 그대로 두고 목록만 흐리게(입력이 끊기지 않게) */}
+      {loading && !filterCounts && <DashboardSkeleton />}
 
       {error && (
         <div role="alert" className="mx-auto max-w-md py-12 text-center">
@@ -363,7 +364,7 @@ export default function Home() {
         </div>
       )}
 
-      {!loading && !error && filterCounts && (isFiltered || total > 0) && (
+      {!error && filterCounts && (isFiltered || total > 0) && (
         <>
           {!baseline && (
             <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -446,6 +447,7 @@ export default function Home() {
           />
 
           <div ref={listTopRef} className="scroll-mt-4" />
+          <div aria-busy={loading} className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
           {items.length === 0 ? (
             <div className="bg-white rounded-lg shadow-sm border p-12 text-center text-gray-400">
               조건에 맞는 상품이 없어요.
@@ -569,6 +571,7 @@ export default function Home() {
               </div>
             </>
           )}
+          </div>
         </>
       )}
     </div>
