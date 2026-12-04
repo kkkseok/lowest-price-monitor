@@ -4,6 +4,7 @@ import type { ProductCurrentResponse } from '@/types/database';
 import { useCompany } from '@/components/RoleProvider';
 import ChannelDetailList from './ChannelDetailList';
 import { StatusBadge } from './ChannelPriceCell';
+import { classifyFailure } from '@/lib/failure-cause';
 import { baselineShown, channelPrice, freshGaps } from '@/lib/price-utils';
 
 interface ProductCurrentPanelProps {
@@ -55,7 +56,10 @@ export default function ProductCurrentPanel({
   const shown = baselineShown(item, baseline);
   const others = item.prices.filter((p) => p.channel !== baseline && p.status !== 'no_url');
   const soldOut = item.prices.filter((p) => p.status === 'sold_out').length;
-  const failed = item.prices.filter((p) => p.status === 'failed').length;
+  // 건너뜀(수집을 멈춘 사이트·차단으로 요청 안 함)은 손볼 실패가 아니다 — 대시보드 카드와 같은 기준
+  const failed = item.prices.filter(
+    (p) => p.status === 'failed' && classifyFailure(p.failure_message ?? '') !== 'skipped'
+  ).length;
   const cheaper = freshGaps(item, baseline).filter((pct) => pct < 0).length;
 
   return (
