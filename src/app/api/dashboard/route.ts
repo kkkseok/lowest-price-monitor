@@ -10,7 +10,8 @@ import {
 } from '@/types/database';
 import { selectAllRangeParallel } from '@/lib/query-chunk';
 import { escapeIlikeTerm, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
-import { getChannels } from '@/lib/channels';
+import { getCompanyChannels } from '@/lib/channels';
+import { requestCompany } from '@/lib/company';
 import { baselineChannel, visibleChannels } from '@/lib/channel-utils';
 import { buildCurrentItems, type CurrentProductRow } from '@/lib/current-prices';
 import { computeFilterCounts, matchesFilter, sortItems } from '@/lib/price-utils';
@@ -86,7 +87,8 @@ export async function GET(request: NextRequest) {
 
     const supabase = createServiceClient();
 
-    const registry = await getChannels(supabase);
+    const company = requestCompany(request);
+    const registry = await getCompanyChannels(supabase, company);
     const channels = visibleChannels(registry);
     const baseline = baselineChannel(channels)?.code ?? null;
     timer.mark('channels');
@@ -100,7 +102,8 @@ export async function GET(request: NextRequest) {
           'id, name, sabangnet_code, brand_id, brand:brands(id, name), channel_urls',
           withCount ? { count: 'exact' } : undefined
         )
-        .eq('is_active', true);
+        .eq('is_active', true)
+        .eq('company', company);
       if (q) {
         const term = escapeIlikeTerm(q);
         if (term) {

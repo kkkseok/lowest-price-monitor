@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
-import { ensureChannels, getChannels } from '@/lib/channels';
+import { ensureChannels, getChannels, invalidateChannelCache } from '@/lib/channels';
 import { channelDisplayName, channelUrlErrors, matchChannelByHeader } from '@/lib/channel-utils';
 import { chunkArray, selectAllRange } from '@/lib/query-chunk';
 import { matchByUrl, planSoldoutProducts, type SoldoutListRow } from '@/lib/soldout-list';
@@ -123,6 +123,7 @@ export async function POST(request: NextRequest) {
         const { error } = await supabase.from('products').update({ is_active: false }).in('id', chunk);
         if (error) throw new Error(`상품 비활성화 실패: ${error.message}`);
       }
+      invalidateChannelCache(); // 회사별 채널 목록이 바로 새 상품을 반영하게
     }
 
     const result: SoldoutImportResult = {

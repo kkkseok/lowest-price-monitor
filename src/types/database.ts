@@ -228,6 +228,34 @@ export interface UpdateProductInput {
   is_active?: boolean;
 }
 
+/** GET /api/soldout 한 줄 — 품절 확인 대상 주소 하나(상품×채널) */
+export interface SoldoutRow {
+  product_id: string;
+  product_name: string;
+  material_code: string | null;
+  channel: Channel;
+  channel_name: string;
+  url: string;
+  state: import('@/lib/soldout-view').SoldoutState;
+  /** 품절 확인일(KST 날짜) — 품절일 때만, 기록이 없으면 null */
+  since: string | null;
+  /** 조회 기간 첫날까지 품절이라 실제 시작일은 더 이를 수 있다 */
+  since_open: boolean;
+  /** 현재가, 없으면 마지막 가격 */
+  price: number | null;
+  /** 확인 실패 사유(화면 문구) */
+  reason: string | null;
+  checked_at: string | null;
+}
+
+export interface SoldoutResponse {
+  counts: Record<import('@/lib/soldout-view').SoldoutState, number>;
+  /** 품절·확인 실패만 — 판매중·확인 전은 건수만 */
+  rows: SoldoutRow[];
+  /** 품절 확인일을 찾아본 기간(일) */
+  since_window_days: number;
+}
+
 /** POST /api/products/soldout-import 입력 — 품절 목록 엑셀을 화면에서 읽은 행 (lib/soldout-list) */
 export interface SoldoutImportInput {
   rows: import('@/lib/soldout-list').SoldoutListRow[];

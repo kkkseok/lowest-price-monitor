@@ -1,5 +1,6 @@
 import type { createServiceClient } from '@/lib/supabase';
-import type { ChannelInfo } from '@/types/database';
+import type { ChannelInfo, Company } from '@/types/database';
+import { selectAllRange } from '@/lib/query-chunk';
 import {
   channelDisplayName,
   channelMatchKey,
@@ -46,6 +47,49 @@ export async function getChannelsCovering(
 
 export function invalidateChannelCache(): void {
   cache = null;
+  usageCache = null;
+}
+
+/** 회사별로 활성 상품이 URL을 가진 채널 코드 — 상품 등록·업로드 뒤엔 invalidateChannelCache() */
+let usageCache: { at: number; byCompany: Map<Company, Set<string>> } | null = null;
+
+async function channelUsage(supabase: Supabase): Promise<Map<Company, Set<string>>> {
+  if (usageCache && Date.now() - usageCache.at < CACHE_TTL_MS) return usageCache.byCompany;
+  const rows = await selectAllRange<{ company: Company; channel_urls: Record<string, string> | null }>((from, to) =>
+    supabase
+      .from('products')
+      .select('company, channel_urls')
+      .eq('is_active', true)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+  const byCompany = new Map<Company, Set<string>>();
+  for (const r of rows) {
+    const set = byCompany.get(r.company) ?? new Set<string>();
+    for (const [code, url] of Object.entries(r.channel_urls ?? {})) if (url) set.add(code);
+    byCompany.set(r.company, set);
+  }
+  usageCache = { at: Date.now(), byCompany };
+  return byCompany;
+}
+
+/**
+ * 회사 화면에 보일 채널 — 그 회사 상품이 쓰는 채널, 기준 채널(쿠팡), 어느 회사도 쓰지 않는 채널.
+ * 회사마다 목록 엑셀의 채널 이름이 달라(쇼핑엔티[제휴] 등) 다른 회사 채널이 빈 열로 늘어서지 않게 한다.
+ */
+export function scopeChannels(
+  channels: ChannelInfo[],
+  company: Company,
+  usage: Map<Company, Set<string>>
+): ChannelInfo[] {
+  const mine = usage.get(company) ?? new Set<string>();
+  const anyone = new Set([...usage.values()].flatMap((s) => [...s]));
+  return channels.filter((c) => c.is_baseline || mine.has(c.code) || !anyone.has(c.code));
+}
+
+export async function getCompanyChannels(supabase: Supabase, company: Company): Promise<ChannelInfo[]> {
+  const [channels, usage] = await Promise.all([getChannels(supabase), channelUsage(supabase)]);
+  return scopeChannels(channels, company, usage);
 }
 
 /** 새 채널은 기존 노출 채널 뒤에 붙는다 — 쿠팡(1)·네이버(2) 다음 */

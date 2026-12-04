@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
 import { chunkArray, selectRangeWindow } from '@/lib/query-chunk';
 import { dateKeyKST, endOfDayKstISO, monthsAgoKeyKST, startOfDayKstISO } from '@/lib/date-utils';
-import { getChannels } from '@/lib/channels';
+import { getCompanyChannels } from '@/lib/channels';
+import { requestCompany } from '@/lib/company';
 import { channelName, visibleChannels } from '@/lib/channel-utils';
 import {
   EXPORT_IDS_PER_REQUEST,
   EXPORT_PAGE_MAX,
   type ExportRequest,
   type ExportRow,
+  type Company,
 } from '@/types/database';
 
 // 5,000상품 × 장기간 조회는 오래 걸릴 수 있다 (Vercel Pro 이상에서 실효)
@@ -116,12 +118,13 @@ export async function POST(request: NextRequest) {
 
     const supabase = createServiceClient();
     // 숨긴 채널(다나와)은 내보내기에서도 뺀다 — 화면과 엑셀이 다른 채널을 보여주지 않게
-    const shown = visibleChannels(await getChannels(supabase));
+    const company = requestCompany(request);
+    const shown = visibleChannels(await getCompanyChannels(supabase, company));
     const codes = shown.map((c) => c.code);
     const nameOf = (code: string) => channelName(shown, code);
 
     if (mode === 'daily') {
-      return await handleDaily(supabase, { startDate, endDate, targetIds, countOnly, codes, nameOf, offset, limit });
+      return await handleDaily(supabase, { startDate, endDate, targetIds, countOnly, codes, nameOf, offset, limit, company });
     }
 
     // raw 모드: 보존 기간 밖 요청 차단
@@ -146,7 +149,9 @@ export async function POST(request: NextRequest) {
       for (const chunk of targetIds ? chunkArray(targetIds, 100) : [null]) {
         let q = supabase
           .from('price_logs')
-          .select('id', { count: 'exact', head: true })
+          // 지금 보고 있는 회사의 상품만 — inner join으로 걸러 상품 id를 따로 모으지 않는다
+          .select('id, product:products!inner(company)', { count: 'exact', head: true })
+          .eq('product.company', company)
           .in('channel', codes)
           .gte('collected_at', fromIso)
           .lte('collected_at', toIso);
@@ -165,8 +170,9 @@ export async function POST(request: NextRequest) {
         let q = supabase
           .from('price_logs')
           .select(
-            'product_id, channel, price, store_name, stock_status, collected_at, product:products(name, sabangnet_code, brand:brands(name))'
+            'product_id, channel, price, store_name, stock_status, collected_at, product:products!inner(name, sabangnet_code, company, brand:brands(name))'
           )
+          .eq('product.company', company)
           .in('channel', codes)
           .gte('collected_at', fromIso)
           .lte('collected_at', toIso)
@@ -212,9 +218,10 @@ async function handleDaily(
     nameOf: (code: string) => string;
     offset: number;
     limit: number;
+    company: Company;
   }
 ) {
-  const { startDate, endDate, targetIds, countOnly, codes, nameOf, offset, limit } = opts;
+  const { startDate, endDate, targetIds, countOnly, codes, nameOf, offset, limit, company } = opts;
 
   if (countOnly) {
     // count는 정확·저렴 (요약 테이블이라 행 수 자체가 작다)
@@ -222,7 +229,8 @@ async function handleDaily(
     for (const chunk of targetIds ? chunkArray(targetIds, 100) : [null]) {
       let q = supabase
         .from('price_daily')
-        .select('product_id', { count: 'exact', head: true })
+        .select('product_id, product:products!inner(company)', { count: 'exact', head: true })
+        .eq('product.company', company)
         .in('channel', codes)
         .gte('date', startDate)
         .lte('date', endDate)
@@ -240,7 +248,8 @@ async function handleDaily(
     dailyRows = await selectRangeWindow<DailyRow>(offset, limit, (from, to) => {
       let q = supabase
         .from('price_daily')
-        .select('product_id, date, channel, min_price, min_store_name, latest_stock_status, product:products(name, sabangnet_code, brand:brands(name))')
+        .select('product_id, date, channel, min_price, min_store_name, latest_stock_status, product:products!inner(name, sabangnet_code, company, brand:brands(name))')
+        .eq('product.company', company)
         .in('channel', codes)
         .gte('date', startDate)
         .lte('date', endDate)

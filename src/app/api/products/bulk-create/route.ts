@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase';
+import { requestCompany } from '@/lib/company';
 import { normalizeBrand } from '@/lib/brand-utils';
 import { getChannels } from '@/lib/channels';
 import { listBrands } from '@/lib/brands';
@@ -99,6 +100,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const company = requestCompany(request);
     const rows = validItems.map((it) => {
       const key = it.brand_name ? normalizeBrand(it.brand_name) : '';
       return {
@@ -106,6 +108,7 @@ export async function POST(request: NextRequest) {
         sabangnet_code: it.sabangnet_code?.trim() || null,
         brand_id: it.brand_id ?? (key ? keyToId.get(key) ?? null : null),
         channel_urls: cleanChannelUrls(it.channel_urls),
+        company,
       };
     });
 

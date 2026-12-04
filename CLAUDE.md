@@ -37,7 +37,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 디렉터리 구조
 - `src/app/` — Next.js App Router (페이지 + API 라우트)
-  - 페이지: `/` 대시보드, `products/[id]` 가격 상세, `products/manage` 상품 관리, `export` 이력 내보내기, `errors` 수집 실패, `brightdata` 사용량(개발자 전용)
+  - 페이지: `/` 대시보드, `soldout` 품절(JKM 전용 메뉴), `products/[id]` 가격 상세, `products/manage` 상품 관리, `export` 이력 내보내기, `errors` 수집 실패, `brightdata` 사용량(개발자 전용)
   - API: `dashboard`(메인 화면 통합), `products`(CRUD·bulk·`[id]/current`·`soldout-import`=JKM 품절 목록 업로드), `channels`, `brands`, `prices`, `collect/health`, `export`, `errors`, `brightdata`
 - `src/components/` — React 컴포넌트. 대시보드 `ComparisonTable`/`ComparisonCardList`, 상품 관리의 오른쪽 패널 `ProductSidePanel`(본문은 등록·수정 공용 `ProductForm`), 가격 상세 `ProductCurrentPanel`·`ChannelDetailList`(현재가 표)·`PriceHistorySection`(접힌 이력, 펼칠 때 조회)
 - `src/hooks/` — 클라이언트 데이터 훅 (`useDashboard`, `useChannels`, `useUrlState` 등)
@@ -52,18 +52,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/lib/` — 서버·공용 유틸 (아래 "아키텍처 핵심" 참조)
 - `src/types/database.ts` — DB/API 공용 타입 (단일 소스)
 - `scripts/` — `collect.ts`(수집 엔트리), `prepare-collect.ts`(샤드·예산 가드), `maintenance.ts`, 진단 스크립트들
-- `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션 (001~026)
+- `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션 (001~027)
 - `.github/workflows/` — `collect-prices.yml`(08:00 KST cron + dispatch), `maintenance.yml`(05:00 KST)
 
 ## 아키텍처 핵심 (여러 파일을 읽어야 보이는 것)
 - **수집 파이프라인**: `collect-prices.yml`의 `prepare` job(`scripts/prepare-collect.ts`)이 `collect_requests` row 확보 + 샤드 수 산정(최대 8) + 월 예산 가드 → `collect` job이 matrix 샤드마다 `scripts/collect.ts` → `collectAll()`. 샤드 진행률은 016의 원자적 RPC로 갱신. 수집 후 `price_daily` 요약을 갱신
 - **collector 분리**: Actions는 `COLLECT_COLLECTOR=brightdata`(쿠팡)만. `crawler` 채널은 로컬 PC 스케줄 작업(`scripts/register-local-collect-task.ps1`)으로. 이 작업은 형제 폴더 `../lowest-price-monitor-collector`(이 저장소의 git worktree, main을 detached checkout)에서 돌고 **자동 갱신되지 않는다** — 수집 관련 코드를 병합하면 그 폴더를 `origin/main`으로 갱신하고(의존성이 바뀌었으면 `npm ci`) `COLLECT_PRODUCT_ID=<id> npm run collect:crawler`로 시험할 것
 - **현재가 계산 단일화**: 대시보드(`api/dashboard`)와 가격 상세(`api/products/[id]/current`)는 둘 다 `lib/current-prices`를 쓴다. 한쪽만 고치지 말 것
-- **화면 간 이동(돌아가기)**: 목록 화면(대시보드·상품 관리·수집 실패)은 가격 상세 링크를 `lib/back-link`의 `detailHref(id, useHereHref())`로 만들어 자기 주소를 `?back=`으로 넘긴다. 상세는 `parseBack`으로 같은 출처·정해진 세 경로만 받아 그 화면으로 돌아간다(아니면 대시보드). 그래서 목록 화면의 검색·필터·정렬·페이지·열린 패널은 전부 URL(`useUrlState`)에 있어야 복원된다 — 새 목록 상태를 `useState`로만 두지 말 것. 상품 관리의 `?id=`는 단건 모드, 패널은 `?panel=`로만 열린다. 이전/다음 상품은 대시보드에서 왔고 `lib/dashboard-nav`의 저장 목록이 그 주소의 것일 때만
+- **화면 간 이동(돌아가기)**: 목록 화면(대시보드·상품 관리·수집 실패)은 가격 상세 링크를 `lib/back-link`의 `detailHref(id, useHereHref())`로 만들어 자기 주소를 `?back=`으로 넘긴다. 상세는 `parseBack`으로 같은 출처·정해진 목록 경로(대시보드·상품 관리·수집 실패·품절)만 받아 그 화면으로 돌아간다(아니면 대시보드). 그래서 목록 화면의 검색·필터·정렬·페이지·열린 패널은 전부 URL(`useUrlState`)에 있어야 복원된다 — 새 목록 상태를 `useState`로만 두지 말 것. 상품 관리의 `?id=`는 단건 모드, 패널은 `?panel=`로만 열린다. 이전/다음 상품은 대시보드에서 왔고 `lib/dashboard-nav`의 저장 목록이 그 주소의 것일 때만
 - **이력 내보내기**: 기본 '채널별 가격표'는 `price_daily`(일별 최저가 + 그날 마지막 판매 상태 `latest_stock_status`)를 `lib/export`의 `pivotByChannel`로 날짜·상품 × 채널로 펼친다. 품절은 숫자 칸의 표시 형식(`#,##0" 품절"`)으로 — 값은 숫자로 둔다. 무료판 SheetJS는 셀 스타일·틀 고정을 파일에 쓰지 않는다. '원본 기록'은 `price_logs`(보존 6개월)
 - **대시보드는 서버 집계**: 5,000상품 규모라 검색·필터·정렬·카운트를 `api/dashboard`에서 하고 페이지 슬라이스만 내린다. 응답에 `channels`를 실어 화면이 따로 묻지 않음. `Server-Timing` 헤더로 단계별 소요 확인 가능
 - **Supabase 쿼리 한도**: 큰 `.in()` 목록은 URL 길이 초과(400), 결과는 max-rows 1000에서 잘린다 → `lib/query-chunk`의 `selectByIdChunks`/`selectAllRange`를 쓸 것. `refresh_price_daily` RPC는 statement timeout 때문에 `lib/price-daily`의 청크 헬퍼로만 호출
 - **로그인**: `src/proxy.ts`(Next 16의 middleware)가 `/login`·`/api/auth/login`을 뺀 모든 페이지·API를 막는다. 계정은 담당 실무자(`ADMIN_*`, 역할 operator)와 선택인 개발자(`DEV_*`, 역할 developer, 전부) 둘. 세션은 `lib/auth`의 HMAC 서명 쿠키(`AUTH_SECRET`)에 역할을 담는다. 운영자 차단 경로는 `lib/auth`의 `isDeveloperOnlyPath`(proxy가 막음), 화면의 개발자 전용 표시는 `useIsDeveloper()`. 새 라우트를 추가해도 matcher가 정적 파일만 빼므로 자동 보호된다 — matcher에서 경로를 빼지 말 것
+- **회사(JKM/투윙스) 분기**: 헤더 토글이 `company` 쿠키(`lib/company`)를 저장하고 화면을 새로 읽는다. API는 `requestCompany(request)`로 상품을 거른다(대시보드·상품 목록/ids/등록·내보내기·수집 실패·품절·채널 GET). 화면에 보이는 채널은 `getCompanyChannels` — 그 회사 상품이 쓰는 채널 + 쿠팡 + 아무도 안 쓰는 채널(회사마다 목록 엑셀 채널명이 달라 다른 회사 채널이 빈 열로 늘어서지 않게). 새 상품 API를 만들면 회사 필터를 빠뜨리지 말 것. 수집기(`collectAll`)는 회사와 무관하게 전부 수집
 - **날짜는 KST**: 날짜 키·하루 경계는 `lib/date-utils`(`dateKeyKST`, `daysAgoKeyKST`, `startOfDayKstISO`)로. `new Date().toISOString().split('T')[0]`는 UTC 날짜라 KST 00~09시에 하루 어긋난다
 - **채널 레지스트리 캐시**: `lib/channels.getChannels()`는 30초 메모리 캐시. 레지스트리를 바꾼 직후 같은 프로세스에서 읽으면 `{ fresh: true }`
 

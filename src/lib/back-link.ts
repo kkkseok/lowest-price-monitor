@@ -7,6 +7,7 @@ const BACK_TARGETS: Record<string, string> = {
   '/': '대시보드',
   '/products/manage': '상품 관리',
   '/errors': '수집 실패',
+  '/soldout': '품절',
 };
 // 상대 경로 해석용 가짜 출처 — 결과의 출처가 이것과 다르면 외부 주소다
 const BASE = 'http://same-origin.invalid';

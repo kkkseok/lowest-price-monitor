@@ -42,7 +42,9 @@ export function lookOf(
   cp: ChannelPrice | null,
   base: { price: number; stale: boolean } | null,
   mode: CompareMode,
-  tolPct: number
+  tolPct: number,
+  /** 상품에 쿠팡 주소 자체가 없다 — 비교할 대상이 없으니 '쿠팡 없음'도 쓰지 않고 가격만 (JKM 품절 목록 상품) */
+  noBaseline = false
 ): Look | null {
   if (!cp || cp.status === 'no_url') return null;
   if (cp.status === 'failed') {
@@ -70,6 +72,7 @@ export function lookOf(
       note: '최근 수집이 없어 마지막으로 받은 가격이에요',
     };
   }
+  if (!base && noBaseline) return { line1: won(shown.price), line2: '', tone: 'near' };
   if (!base) return { line1: won(shown.price), line2: '쿠팡 없음', tone: 'mute', note: '쿠팡 가격이 없어 비교할 수 없어요' };
   if (!cmp) return { line1: won(shown.price), line2: '', tone: 'mute' };
   const line2 = compareText(cmp.diff, cmp.pct, mode);
@@ -94,6 +97,7 @@ export function CompactPriceCell({
   channelName,
   mode,
   tolPct,
+  noBaseline,
 }: {
   cp: ChannelPrice | null;
   base: { price: number; stale: boolean } | null;
@@ -101,8 +105,9 @@ export function CompactPriceCell({
   channelName: string;
   mode: CompareMode;
   tolPct: number;
+  noBaseline?: boolean;
 }) {
-  const look = lookOf(cp, base, mode, tolPct);
+  const look = lookOf(cp, base, mode, tolPct, noBaseline);
   if (!look) {
     return (
       <span className="block text-center text-gray-300" title={`${channelName} — 이 채널에는 URL이 등록되지 않았어요`}>
