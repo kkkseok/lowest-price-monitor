@@ -1,10 +1,11 @@
 import type { StockStatus } from '@/types/database';
 import type { ScrapeResult } from '../types';
 import type { SiteResponse } from './transport';
-import { parseLdJson, toPrice, toStockStatus } from './structured';
+import { parseLdJson, parseStructured, toPrice, toStockStatus } from './structured';
 
 /**
  * 사이트 전용 판매가 추출기. 판매가 = 화면 대표 가격(즉시할인 반영, 쿠폰·카드·멤버십 혜택 제외).
+ * 예외(사용자 결정 2026-12-04): 옥션은 쿠폰적용가, W쇼핑은 앱최종혜택가.
  * 근거 필드는 2026-12-01 브라우저 화면과 대조해 골랐다 — 바꿀 때는 diagnose-sites로 다시 대조할 것.
  * 같은 페이지의 추천 상품 가격을 잘못 집지 않도록, 가능하면 URL의 상품 번호에 붙은 값만 본다.
  */
@@ -71,11 +72,25 @@ export function parseLotteimall(res: SiteResponse): ScrapeResult | null {
   return null;
 }
 
-/** 옥션: 페이지의 상품 목록 JSON에서 이 ItemNo의 OriginDiscountPrice(할인가). 쿠폰적용가 제외 */
+/** 옥션: 페이지의 상품 목록 JSON에서 이 ItemNo의 CouponAppliedPrice(쿠폰적용가), 쿠폰이 없으면 OriginDiscountPrice(할인가) */
 export function parseAuction(res: SiteResponse, url: string): ScrapeResult | null {
   const id = new URL(url).searchParams.get('ItemNo') ?? new URL(url).searchParams.get('itemno');
   if (!id) return null;
-  return result(toPrice(after(res.body, `"ItemNo":"${id}"`, /"OriginDiscountPrice"\s*:\s*(\d+)/, 600)?.[1]), null);
+  const anchor = `"ItemNo":"${id}"`;
+  const i = res.body.indexOf(anchor);
+  if (i < 0) return null;
+  // 다음 상품 JSON의 값을 집지 않도록 이 상품 객체 구간만 본다
+  const next = res.body.indexOf('"ItemNo"', i + anchor.length);
+  const item = res.body.slice(i, next < 0 ? i + 1500 : next);
+  const coupon = toPrice(item.match(/"CouponAppliedPrice"\s*:\s*(\d+)/)?.[1]);
+  return result(coupon ?? toPrice(item.match(/"OriginDiscountPrice"\s*:\s*(\d+)/)?.[1]), null);
+}
+
+/** W쇼핑: 화면 "앱최종혜택가"(benefit_price). 판매 상태·대체 가격은 JSON-LD에서 */
+export function parseWshopping(res: SiteResponse): ScrapeResult | null {
+  const base = parseStructured(res.body);
+  const app = toPrice(res.body.match(/txt_price benefit_price">\s*<em>([\d,]+)<\/em>/)?.[1]);
+  return app === null ? base : { price: app, storeName: null, stockStatus: base?.stockStatus ?? null };
 }
 
 // ── 브라우저로 그린 HTML ──────────────────────────────────────────────────

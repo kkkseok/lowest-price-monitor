@@ -13,6 +13,7 @@ import {
   parseLocashop,
   parseLotteimall,
   parseSkstoa,
+  parseWshopping,
 } from './parsers';
 import { parseStructured } from './structured';
 
@@ -46,10 +47,21 @@ test('끝 쉼표 JSON-LD는 공통 추출기도 읽는다', () => {
   assert.equal(parseStructured(body)?.price, 17520);
 });
 
-test('옥션: 이 ItemNo의 OriginDiscountPrice만 (추천 상품·쿠폰가 제외)', () => {
+test('옥션: 이 ItemNo의 쿠폰적용가, 없으면 할인가 (추천 상품 제외)', () => {
   const body = `{"ItemNo":"B1","OriginDiscountPrice":9000}{"ItemNo":"B772408529","OriginPrice":14900,"OriginDiscountPrice":14150,"CouponAppliedPrice":13440.0}`;
-  assert.equal(parseAuction(res(body), 'https://itempage3.auction.co.kr/DetailView.aspx?ItemNo=B772408529')?.price, 14150);
+  assert.equal(parseAuction(res(body), 'https://itempage3.auction.co.kr/DetailView.aspx?ItemNo=B772408529')?.price, 13440);
   assert.equal(parseAuction(res(body), 'https://itempage3.auction.co.kr/DetailView.aspx?ItemNo=B999'), null);
+  // 쿠폰이 없으면 할인가 — 뒤 상품의 쿠폰가를 집으면 안 된다
+  const noCoupon = `{"ItemNo":"B1","OriginDiscountPrice":9000,"CouponAppliedPrice":null},{"ItemNo":"B2","CouponAppliedPrice":5000.0}`;
+  assert.equal(parseAuction(res(noCoupon), 'https://itempage3.auction.co.kr/DetailView.aspx?ItemNo=B1')?.price, 9000);
+});
+
+test('W쇼핑: 앱최종혜택가, 없으면 JSON-LD 판매가', () => {
+  const ld = `<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","price":16900,"availability":"https://schema.org/InStock"}}</script>`;
+  const app = `<span class="txt_price benefit_price">
+    <em>15,210</em>원`;
+  assert.deepEqual(parseWshopping(res(ld + app)), { price: 15210, storeName: null, stockStatus: 'in_stock' });
+  assert.equal(parseWshopping(res(ld))?.price, 16900);
 });
 
 test('홈앤쇼핑: 이 goods_code의 sale_price, 없으면 판매가 hidden input', () => {
