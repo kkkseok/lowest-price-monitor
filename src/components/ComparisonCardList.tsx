@@ -28,7 +28,7 @@ interface ComparisonCardListProps {
  * 모바일 카드 — 표와 같은 칸 규칙(가격 + 쿠팡 대비, 누르면 판매 페이지).
  * 채널은 레지스트리 순서 그대로 3열 격자. URL이 없는 채널은 칸 대신 개수만 적는다(작은 화면이라).
  */
-const LAST_CARD_KEY = 'dashboard:lastCard';
+export const LAST_CARD_KEY = 'dashboard:lastCard';
 
 export default function ComparisonCardList({ data, channels, baseline, compareMode, tolPct, wide }: ComparisonCardListProps) {
   const here = useHereHref();
