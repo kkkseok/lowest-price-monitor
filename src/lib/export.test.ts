@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ExportRow } from '@/types/database';
-import { pivotByChannel, previewSheet } from './export';
+import { pivotByChannel, previewSheet, rawSheet } from './export';
 
 const row = (
   date: string,
   productId: string,
   channel: string,
-  price: number,
+  price: number | null,
   stockStatus: ExportRow['stockStatus'] = 'in_stock'
 ): ExportRow => ({
   date,
@@ -71,4 +71,17 @@ test('미리보기: 원본 기록은 파일과 같은 열, 줄 수 상한', () =
   const { header, rows } = previewSheet(page, 'raw', ['쿠팡'], false, 1);
   assert.deepEqual(header, ['날짜', '브랜드', '상품명', '사방넷코드', '채널', '가격', '판매 상태', '판매처']);
   assert.deepEqual(rows, [['2026-12-01', '레킷', '상품a', 'SBa', '쿠팡', 1, '품절', '']]);
+});
+
+test('가격 없는 품절: 그 채널 기록이 그것뿐이면 품절만, 가격 있는 기록이 있으면 가격', () => {
+  const { rows } = pivotByChannel(
+    [
+      row('2026-12-01', 'a', 'CJ온스타일', null, 'sold_out'),
+      row('2026-12-01', 'a', '쿠팡', null, 'sold_out'),
+      row('2026-12-01', 'a', '쿠팡', 6420, 'in_stock'),
+    ],
+    ['쿠팡', 'CJ온스타일']
+  );
+  assert.deepEqual(rows[0].slice(4), [on(6420), { price: null, soldOut: true }]);
+  assert.equal(rawSheet([row('2026-12-01', 'a', 'CJ온스타일', null, 'sold_out')]).rows[0][5], '');
 });

@@ -34,6 +34,7 @@ export default function PriceChart({ data, channels, visibleChannels, colorOf, h
     const map = new Map<string, Record<string, number | string>>();
     const sorted = [...data].sort((a, b) => a.collected_at.localeCompare(b.collected_at));
     for (const log of sorted) {
+      if (log.price === null) continue; // 가격 없는 품절은 선에 찍을 값이 없다
       const key = dateKeyKST(log.collected_at);
       if (!map.has(key)) map.set(key, { date: key });
       const entry = map.get(key)!;

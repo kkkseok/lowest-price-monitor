@@ -850,6 +850,7 @@ export default function ExportPage() {
 function previewCell(c: string | number | WideCell): string {
   if (typeof c === 'string') return c;
   if (typeof c === 'number') return c.toLocaleString('ko-KR');
+  if (c.price === null) return '품절';
   return `${c.price.toLocaleString('ko-KR')}${c.soldOut ? ' 품절' : ''}`;
 }
 

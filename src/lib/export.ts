@@ -28,7 +28,7 @@ export function rawSheet(data: ExportRow[]): { header: string[]; rows: (string |
     row.productName,
     row.sabangnetCode || '',
     row.channel,
-    row.price,
+    row.price ?? '',
     row.stockStatus === 'sold_out' ? '품절' : row.stockStatus === 'in_stock' ? '판매중' : '',
     row.storeName || '',
   ]);
@@ -100,7 +100,8 @@ export function pivotByChannel(
       groups.set(key, g);
     }
     const prev = g.prices.get(r.channel);
-    if (prev === undefined || r.price < prev.price) {
+    // 가격 있는 기록이 가격 없는 품절보다 앞선다 — 둘 다 있으면 가격을 보여 준다
+    if (prev === undefined || (r.price !== null && (prev.price === null || r.price < prev.price))) {
       g.prices.set(r.channel, { price: r.price, soldOut: r.stockStatus === 'sold_out' });
     }
   }
@@ -119,7 +120,8 @@ export function pivotByChannel(
 }
 
 export interface WideCell {
-  price: number;
+  /** 가격 없는 품절이면 null — 칸에 '품절'만 */
+  price: number | null;
   soldOut: boolean;
 }
 
@@ -133,7 +135,11 @@ export async function exportWideToExcel(data: ExportRow[], channelNames: string[
   const { header, rows } = pivotByChannel(data, channelNames);
   const cells = rows.map((r) =>
     r.map((c) =>
-      typeof c === 'object' ? { t: 'n', v: c.price, z: c.soldOut ? SOLD_OUT_FORMAT : PRICE_FORMAT } : c
+      typeof c !== 'object'
+        ? c
+        : c.price === null
+          ? { t: 's', v: '품절' }
+          : { t: 'n', v: c.price, z: c.soldOut ? SOLD_OUT_FORMAT : PRICE_FORMAT }
     )
   );
   const ws = XLSX.utils.aoa_to_sheet([header, ...cells]);

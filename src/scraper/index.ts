@@ -522,7 +522,7 @@ export async function collectAll(
     const recentLogs = await selectByIdChunks<{
       product_id: string;
       channel: Channel;
-      price: number;
+      price: number | null;
     }>(baselineProductIds, (ids, from, to) =>
       supabase
         .from('price_logs')
@@ -535,8 +535,9 @@ export async function collectAll(
     );
     const grouped = new Map<string, number[]>();
     for (const log of recentLogs) {
+      if (log.price === null) continue; // 가격 없는 품절은 가격대 기준이 아니다
       const key = `${log.product_id}:${log.channel}`;
-      const price = log.price as number;
+      const price = log.price;
       const arr = grouped.get(key);
       if (arr) arr.push(price);
       else grouped.set(key, [price]);
@@ -603,7 +604,7 @@ export async function collectAll(
   type PriceRow = {
     product_id: string;
     channel: Channel;
-    price: number;
+    price: number | null;
     store_name: string | null;
     is_manual: boolean;
     is_suspicious: boolean;
@@ -698,10 +699,15 @@ export async function collectAll(
         const scraper = scraperFor(channel);
         const collectorHint = { collector: collectorOf.get(channel) };
         const firstScrape = await scraper(url, product.name, collectorHint);
+        // DB 제약(026)과 같은 조건 — 어기면 상품 단위 insert가 통째로 실패해 다른 채널 기록까지 잃는다
+        if (firstScrape && firstScrape.price === null && firstScrape.stockStatus !== 'sold_out') {
+          throw new Error('가격 추출 실패 — 가격도 품절 표시도 없음');
+        }
 
         if (firstScrape) {
           const baseline = baselineMap.get(`${product.id}:${channel}`);
-          let finalPrice = firstScrape.price;
+          const firstPrice = firstScrape.price;
+          let finalPrice: number | null = firstPrice;
           let finalStore = firstScrape.storeName;
           let finalStock = firstScrape.stockStatus;
           let suspicious = false;
@@ -712,19 +718,22 @@ export async function collectAll(
           const skipRescan =
             channel === 'coupang' &&
             baseline !== undefined &&
-            firstScrape.price > baseline;
+            firstPrice !== null &&
+            firstPrice > baseline;
 
-          if (skipRescan && isOutOfRange(baseline, firstScrape.price)) {
+          if (firstPrice === null) {
+            // 가격 없는 품절 페이지 — 비교할 가격이 없어 이상치 검사를 하지 않는다
+          } else if (skipRescan && isOutOfRange(baseline, firstPrice)) {
             // 재수집 없이 의심 기록 — baseline 오염은 is_suspicious=false만 baseline에 쓰므로 방지된다.
             suspicious = true;
             const ratioPct = baseline
-              ? (((firstScrape.price - baseline) / baseline) * 100).toFixed(1)
+              ? (((firstPrice - baseline) / baseline) * 100).toFixed(1)
               : 'n/a';
             console.warn(
               `[collectAll] 쿠팡 고가 이상치 재수집 생략 [${channel}] ${product.name}: ` +
                 `baseline=${baseline} → ${firstScrape.price} (${ratioPct}%) — is_suspicious=true`
             );
-          } else if (isOutOfRange(baseline, firstScrape.price)) {
+          } else if (isOutOfRange(baseline, firstPrice)) {
             // baseline 대비 ±50% 벗어남 — 1회 재수집으로 가격대 회복 여부 확인.
             //
             // 이전 정책은 "1차/2차 ±10% 일치 = 확증"으로 받아들였지만,
@@ -734,7 +743,7 @@ export async function collectAll(
             // 새 정책: 2차도 baseline ±50% 안에 들어와야만 정상으로 간주.
             // 그렇지 않으면 두 호출 다 비정상으로 보고 baseline에 더 가까운 값을 채택 + suspicious=true.
             const ratioPct = baseline
-              ? (((firstScrape.price - baseline) / baseline) * 100).toFixed(1)
+              ? (((firstPrice - baseline) / baseline) * 100).toFixed(1)
               : 'n/a';
             console.warn(
               `[collectAll] 이상치 후보 [${channel}] ${product.name}: baseline=${baseline} → ${firstScrape.price} (${ratioPct}%) — 재수집 시도`
@@ -751,7 +760,7 @@ export async function collectAll(
               );
             }
 
-            if (secondScrape && !isOutOfRange(baseline, secondScrape.price)) {
+            if (secondScrape && secondScrape.price !== null && !isOutOfRange(baseline, secondScrape.price)) {
               // 2차가 baseline 안으로 회복 → 일시적 노출 흔들림으로 보고 2차 값 채택
               finalPrice = secondScrape.price;
               finalStore = secondScrape.storeName;
@@ -765,9 +774,10 @@ export async function collectAll(
               // baseline에 더 가까운 값을 채택해 다음 baseline 오염을 최소화
               if (
                 secondScrape &&
+                secondScrape.price !== null &&
                 baseline !== undefined &&
                 Math.abs(secondScrape.price - baseline) <
-                  Math.abs(firstScrape.price - baseline)
+                  Math.abs(firstPrice - baseline)
               ) {
                 finalPrice = secondScrape.price;
                 finalStore = secondScrape.storeName;
@@ -781,7 +791,7 @@ export async function collectAll(
           }
 
           result.success = true;
-          result.price = finalPrice;
+          result.price = finalPrice ?? undefined;
           result.store_name = finalStore;
           productPriceRows.push({
             product_id: product.id,

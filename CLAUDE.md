@@ -50,7 +50,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/lib/` — 서버·공용 유틸 (아래 "아키텍처 핵심" 참조)
 - `src/types/database.ts` — DB/API 공용 타입 (단일 소스)
 - `scripts/` — `collect.ts`(수집 엔트리), `prepare-collect.ts`(샤드·예산 가드), `maintenance.ts`, 진단 스크립트들
-- `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션 (001~025)
+- `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션 (001~026)
 - `.github/workflows/` — `collect-prices.yml`(08:00 KST cron + dispatch), `maintenance.yml`(05:00 KST)
 
 ## 아키텍처 핵심 (여러 파일을 읽어야 보이는 것)
@@ -69,7 +69,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Channel**: 수집 채널 코드(`string`). `channels` 테이블(레지스트리, 022)이 단일 소스 — 표시명·순서·비교 기준(`is_baseline`=쿠팡)·노출·수집 방식(`collector`). 채널 목록을 코드에 하드코딩하지 말 것 (서버 `getChannels()`, 클라이언트 `useChannels()` / 대시보드 응답의 `channels`)
 - **비교 기준(baseline)**: 대시보드의 모든 비교는 쿠팡 대비. 다른 채널은 채널마다 한 열로 가격과 쿠팡 대비 차액(원)만 단순 표시한다 (어느 한쪽이 지난 가격이면 차액을 회색으로). 가격 차이만으로 "URL이 틀렸다"는 경고를 띄우지 않는다 — 쿠팡 특가 하나에 거의 모든 채널이 걸려 2026-12-01 제거했다. 수집 단계의 이상치는 `is_suspicious`로 따로 다룬다
 - **channel_urls**: `products.channel_urls` jsonb `{채널코드: URL}`. 구 컬럼 `coupang_url/naver_url/danawa_url`과 동기화 트리거는 023에서 삭제 — 다시 만들지 말 것
-- **stock_status**: 파서가 판정한 판매 상태(`in_stock`/`sold_out`, 근거 없으면 null). 가격과 독립 — 품절이어도 가격을 기록할 수 있다
+- **stock_status**: 파서가 판정한 판매 상태(`in_stock`/`sold_out`, 근거 없으면 null). 가격과 독립 — 품절이어도 가격을 기록할 수 있다. 반대로 가격 없는 품절 페이지(판매하지 않는 상품·매진 안내 등)는 `price=null` + `sold_out`으로 기록한다(026 제약: 가격이 비면 반드시 품절). 화면에서는 "지금 가격 없음"(현재가 0)으로 다루고 마지막 가격을 지난 가격으로 보여 준다
+- **company**: 상품의 회사 `jkm`/`twowings`(026, 기본 투윙스). 품절 목록 업로드분이 JKM. `material_code`는 품절 목록의 자재코드(표시용, 키 아님)
 - **store_name**: 네이버/다나와 카탈로그 내 **실제 판매처명** (G마켓, 11번가, KT알파 등). 쿠팡은 본인이 판매자이므로 항상 `null`로 둔다. 가격 상세 화면에는 표시하지 않는다(채널명이 두 줄이 돼 사용자 요청으로 뺌) — DB·원본 기록 엑셀에만
 - **price_logs**: 모든 수집 이력 (히스토리). 차트·Export의 원천 데이터
 - **collect_requests**: 수집 실행 기록 — 크론 샤드의 진행률(`progress_done/total`)·결과. 화면에서 수집을 시작하는 기능(즉시 수집)은 2026-11-30 제거 — 다시 만들지 말 것 (외부 호출로 과금·차단 유발)
@@ -90,7 +91,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - API 응답 필드를 추가/변경하면 **동시에** 프론트 컴포넌트·훅도 수정. API만 바꾸고 UI를 안 고치면 타입 에러 없이도 빈 값이 렌더된다
 
 ### 스크래퍼
-- 모든 채널 파서는 `ScrapeResult | null` 또는 throw 로 귀결. 반환 타입 임의 변경 금지
+- 모든 채널 파서는 `ScrapeResult | null` 또는 throw 로 귀결. 반환 타입 임의 변경 금지. `ScrapeResult.price`가 null이면 `stockStatus`는 반드시 `'sold_out'`(아니면 `collectAll`이 실패로 기록)
 - DOM 파싱은 React CSS Modules 해시가 빌드마다 바뀌므로 **클래스 접두사**로만 매칭 (`product_seller_item__[^"]*` 식). 전체 해시를 하드코딩하지 말 것
 - 네이버/다나와는 "최저가 판매처"를 뽑을 때 반드시 `store_name`과 같은 행에서 함께 파싱 — 가격과 스토어가 엇갈리면 안 됨
 - 파서가 실패(`null`)면 상위에서 `scrape_errors`에 기록된다. 조용히 0원이나 이전 값을 반환해선 안 됨
