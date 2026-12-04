@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 개요
 - 쿠팡(기준)과 네이버·업로드로 추가된 채널의 가격을 자동 수집해, 쿠팡 대비 차액을 대시보드로 모니터링. 다나와는 수집·화면 제외(이력 보존)
 - Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4
-- Supabase (DB) / GitHub Actions (수집·유지보수 크론) / Bright Data Web Unlocker (차단 우회) / Vercel (`vercel.json` 리전 `sin1` — Supabase와 같은 싱가포르)
+- Supabase (DB) / GitHub Actions (수집·유지보수 크론) / Bright Data Web Unlocker (차단 우회) / Vercel (`vercel.json` 리전 `icn1` — Supabase와 같은 서울. 2026-12-04 싱가포르에서 이전)
 - 상세 아키텍처는 `README.md` 참조 — 여기에 중복 기술하지 말 것
 
 ## ⚠ Next.js 16 주의
@@ -50,7 +50,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/lib/` — 서버·공용 유틸 (아래 "아키텍처 핵심" 참조)
 - `src/types/database.ts` — DB/API 공용 타입 (단일 소스)
 - `scripts/` — `collect.ts`(수집 엔트리), `prepare-collect.ts`(샤드·예산 가드), `maintenance.ts`, 진단 스크립트들
-- `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션 (001~024)
+- `supabase/migrations/` — 순서대로 실행되는 SQL 마이그레이션 (001~025)
 - `.github/workflows/` — `collect-prices.yml`(08:00 KST cron + dispatch), `maintenance.yml`(05:00 KST)
 
 ## 아키텍처 핵심 (여러 파일을 읽어야 보이는 것)
