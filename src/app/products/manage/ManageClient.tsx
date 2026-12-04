@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
@@ -296,7 +296,14 @@ export default function ManageProductsPage() {
 
   // 필터 결과 전체(모든 페이지) 선택 — 서버에서 id만 받아온다
   const [selectingAll, setSelectingAll] = useState(false);
+  // 응답이 오기 전에 검색·필터가 바뀌면 그 응답은 버린다 — 화면에 없는 상품이 일괄 작업 대상에 들어가지 않게
+  const filterKey = JSON.stringify([search.trim(), statusFilter, brandIdsArr, opsPreset]);
+  const filterKeyRef = useRef(filterKey);
+  useEffect(() => {
+    filterKeyRef.current = filterKey;
+  }, [filterKey]);
   const selectAllFiltered = async () => {
+    const startedKey = filterKey;
     setSelectingAll(true);
     try {
       const params = new URLSearchParams();
@@ -310,6 +317,7 @@ export default function ManageProductsPage() {
         return;
       }
       const body = (await res.json()) as ProductIdsResponse;
+      if (filterKeyRef.current !== startedKey) return;
       setSelected(new Set(body.ids));
     } catch {
       toast.error('필터 결과를 모두 선택하지 못했어요. 다시 시도해 주세요.');

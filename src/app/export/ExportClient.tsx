@@ -660,6 +660,12 @@ export default function ExportPage() {
                     )}
                     {product.name}
                   </span>
+                  {/* 이름이 같은 상품을 구분하고, 코드로 검색했을 때 맞는지 바로 보이게 */}
+                  {(product.material_code || product.sabangnet_code) && (
+                    <span className="shrink-0 text-xs text-gray-500 tabular-nums" translate="no">
+                      {product.material_code || product.sabangnet_code}
+                    </span>
+                  )}
                   {!product.is_active && (
                     <span className="px-1.5 py-0.5 text-xs bg-gray-200 text-gray-600 rounded">
                       비활성
