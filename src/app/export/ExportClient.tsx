@@ -870,7 +870,8 @@ export default function ExportPage() {
           <button
             type="button"
             onClick={runDownload}
-            disabled={downloading || noSelection || rawTooOld || estCount === 0}
+            // 일괄 선택이 끝나기 전에는 잠근다 — 이전 선택 범위로 파일이 만들어지지 않게
+            disabled={downloading || bulkSelecting || noSelection || rawTooOld || estCount === 0}
             className="shrink-0 px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
           >
             {downloading
