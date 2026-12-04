@@ -81,6 +81,16 @@ function summarizeByChannel(rows: ErrorGroupRow[]): ChannelSummary[] {
     .sort((a, b) => b.products - a.products || b.maxStreak - a.maxStreak);
 }
 
+/** 원인 + 조치 안내 — 마우스가 없는 휴대폰·키보드에서도 눌러 펼쳐 볼 수 있게(title만으로는 못 본다) */
+function CauseHint({ label, hint, title }: { label: string; hint: string; title?: string }) {
+  return (
+    <details className="group" title={title ?? hint}>
+      <summary className="cursor-pointer list-none underline decoration-dotted decoration-gray-400 underline-offset-2">{label}</summary>
+      <p className="mt-1 max-w-xs whitespace-normal text-xs text-gray-500">{hint}</p>
+    </details>
+  );
+}
+
 export default function ErrorsPage() {
   const { rows: allRows, loading, error: fetchError, refetch } = useScrapeErrors();
   const { channels: registry } = useChannels();
@@ -162,8 +172,11 @@ export default function ErrorsPage() {
                 return (
                   <tr key={s.channel} className={`border-t border-gray-100 ${active ? 'bg-blue-50' : ''}`}>
                     <td className="px-3 py-1.5 font-medium text-gray-900">{channelName(channels, s.channel)}</td>
-                    <td className="px-3 py-1.5 text-gray-700" title={failureHint(failing.find((r) => r.channel === s.channel && classifyCause(r.last_failure_message) === s.cause)?.last_failure_message)}>
-                      {CAUSE_LABELS[s.cause]}
+                    <td className="px-3 py-1.5 text-gray-700">
+                      <CauseHint
+                        label={CAUSE_LABELS[s.cause]}
+                        hint={failureHint(failing.find((r) => r.channel === s.channel && classifyCause(r.last_failure_message) === s.cause)?.last_failure_message)}
+                      />
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-gray-700">{s.products}개</td>
                     <td className={`px-3 py-1.5 text-right tabular-nums ${s.maxStreak >= SEVERE_STREAK ? 'font-semibold text-red-600' : 'text-gray-700'}`}>
@@ -301,16 +314,17 @@ export default function ErrorsPage() {
                       </Link>
                     </td>
                     <td className="px-3 py-1.5 whitespace-nowrap">{channelName(channels, r.channel)}</td>
-                    {/* 사용자 말 설명과 수집기 원문은 마우스를 올렸을 때 — 줄을 한 줄로 유지 */}
-                    <td
-                      className="px-3 py-1.5 whitespace-nowrap"
-                      title={
-                        isDeveloper
-                          ? `${failureHint(r.last_failure_message)}\n수집 기록: ${r.last_failure_message}`
-                          : failureHint(r.last_failure_message)
-                      }
-                    >
-                      {resolved ? `해결됨 (${CAUSE_LABELS[cause]})` : CAUSE_LABELS[cause]}
+                    {/* 사용자 말 설명은 눌러 펼치고, 수집기 원문은 개발자에게만 마우스를 올렸을 때 */}
+                    <td className="px-3 py-1.5 whitespace-nowrap">
+                      <CauseHint
+                        label={resolved ? `해결됨 (${CAUSE_LABELS[cause]})` : CAUSE_LABELS[cause]}
+                        hint={failureHint(r.last_failure_message)}
+                        title={
+                          isDeveloper
+                            ? `${failureHint(r.last_failure_message)}\n수집 기록: ${r.last_failure_message}`
+                            : undefined
+                        }
+                      />
                     </td>
                     <td
                       className={`px-3 py-1.5 text-right tabular-nums ${
