@@ -98,7 +98,8 @@ export default function ComparisonCardList({ data, channels, baseline, compareMo
                 </li>
               ))}
             </ul>
-            {noUrlCount > 0 && (
+            {/* JKM 상품은 원래 채널 한두 곳에만 주소가 있다 — 빠진 수는 경고가 아니다 */}
+            {noUrlCount > 0 && company !== 'jkm' && (
               <p className="mt-1 text-[11px] text-gray-400">URL 없음 {noUrlCount}곳</p>
             )}
           </div>

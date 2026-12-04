@@ -95,7 +95,7 @@ export default function Navigation({ company }: { company: Company }) {
                   type="button"
                   aria-pressed={company === c}
                   onClick={() => company !== c && switchCompany(c, pathname)}
-                  className={`min-h-7 px-2.5 rounded font-medium ${
+                  className={`min-h-7 px-2.5 rounded font-medium whitespace-nowrap ${
                     company === c ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'
                   }`}
                 >

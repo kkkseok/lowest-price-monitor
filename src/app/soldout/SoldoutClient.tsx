@@ -5,13 +5,19 @@ import Link from 'next/link';
 import { useUrlState, enumCodec } from '@/hooks/useUrlState';
 import { useHereHref } from '@/hooks/useHereHref';
 import { detailHref } from '@/lib/back-link';
-import type { SoldoutResponse } from '@/types/database';
+import type { SoldoutResponse, SoldoutRow } from '@/types/database';
 
 type View = 'issues' | 'sold_out' | 'failed';
 const VIEW_CODEC = enumCodec<View>(['issues', 'sold_out', 'failed'], 'issues');
 
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
+/** 품절이면 품절 확인일, 확인 실패면 사유 */
+function statusNote(r: SoldoutRow): string {
+  if (r.state !== 'sold_out') return r.reason ?? '';
+  return r.since ? `${md(r.since)}${r.since_open ? ' 이전' : ''}부터` : '확인일 모름';
+}
 
 /** JKM 품절 확인 — 품절·확인 실패 건을 바로 보고, 상품마다 채널 가격과 품절 확인일을 본다 */
 export default function SoldoutClient() {
@@ -95,7 +101,41 @@ export default function SoldoutClient() {
       )}
 
       {rows.length > 0 && (
-        <div className="overflow-x-auto bg-white rounded-lg border border-gray-200">
+        // 모바일은 카드 — 좁은 폭에 7열 표를 넣으면 상품명이 한 글자씩 꺾인다
+        <ul className="md:hidden space-y-2">
+          {rows.map((r) => (
+            <li key={`${r.product_id}:${r.channel}`} className="bg-white rounded-lg border border-gray-200 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${
+                    r.state === 'sold_out' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'
+                  }`}
+                >
+                  {r.state === 'sold_out' ? '품절' : '확인 실패'}
+                </span>
+                <span className="text-xs text-gray-600">{statusNote(r)}</span>
+              </div>
+              <Link href={detailHref(r.product_id, here)} className="mt-1.5 block text-sm font-medium text-gray-900 hover:text-blue-700">
+                {r.product_name}
+              </Link>
+              <div className="mt-1 flex items-center justify-between gap-2 text-xs text-gray-600">
+                <span>
+                  {r.channel_name}
+                  {r.material_code ? ` · ${r.material_code}` : ''}
+                  {r.price !== null ? ` · ${won(r.price)}` : ''}
+                </span>
+                <a href={r.url} target="_blank" rel="noopener noreferrer" className="shrink-0 min-h-8 inline-flex items-center text-blue-700 hover:underline">
+                  판매 페이지
+                  <span className="sr-only"> ({r.channel_name}, 새 탭)</span>
+                </a>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {rows.length > 0 && (
+        <div className="hidden md:block overflow-x-auto bg-white rounded-lg border border-gray-200">
           <table className="min-w-full text-sm">
             <thead className="bg-gray-50 text-gray-600">
               <tr>
@@ -128,13 +168,7 @@ export default function SoldoutClient() {
                   <td className="px-3 py-2 text-gray-600 tabular-nums">{r.material_code ?? ''}</td>
                   <td className="px-3 py-2 whitespace-nowrap text-gray-800">{r.channel_name}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-gray-700">{r.price !== null ? won(r.price) : ''}</td>
-                  <td className="px-3 py-2 text-gray-700">
-                    {r.state === 'sold_out'
-                      ? r.since
-                        ? `${md(r.since)}${r.since_open ? ' 이전' : ''}부터`
-                        : '확인일 모름'
-                      : r.reason}
-                  </td>
+                  <td className="px-3 py-2 text-gray-700">{statusNote(r)}</td>
                   <td className="px-3 py-2">
                     <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline whitespace-nowrap">
                       열기
