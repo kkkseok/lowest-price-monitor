@@ -9,7 +9,7 @@ import {
   type ProductIdsResponse,
 } from '@/types/database';
 import { selectAllRangeParallel } from '@/lib/query-chunk';
-import { escapeIlikeTerm, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
+import { ilikeOrValue, resolveSearchBrandIds, UNCATEGORIZED_BRAND_ID } from '@/lib/products-query';
 import { getCompanyChannels } from '@/lib/channels';
 import { requestCompany } from '@/lib/company';
 import { baselineChannel } from '@/lib/channel-utils';
@@ -107,9 +107,9 @@ export async function GET(request: NextRequest) {
         .eq('is_active', true)
         .eq('company', company);
       if (q) {
-        const term = escapeIlikeTerm(q);
+        const term = ilikeOrValue(q);
         if (term) {
-          const orParts = [`name.ilike.*${term}*`, `sabangnet_code.ilike.*${term}*`, `material_code.ilike.*${term}*`];
+          const orParts = [`name.ilike.${term}`, `sabangnet_code.ilike.${term}`, `material_code.ilike.${term}`];
           if (searchBrandIds.length > 0) {
             orParts.push(`brand_id.in.(${searchBrandIds.join(',')})`);
           }

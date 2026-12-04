@@ -1,5 +1,6 @@
 'use client';
 
+import { invalidateDashboard } from '@/hooks/useDashboard';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -203,12 +204,18 @@ export default function ManageProductsPage() {
   // 뮤테이션 후 목록 + (포커스 모드면) 단건도 함께 갱신
   const refetchAll = () => {
     refetch();
+    invalidateDashboard();
     if (focusId) setFocusVersion((v) => v + 1);
   };
 
   // 검색/필터/정렬/페이지는 전부 서버에서 처리 — 여기서는 표시할 목록만 결정
   const displayItems = focusId ? (focusedProduct ? [focusedProduct] : []) : items;
   const listLoading = focusId ? focusLoading : loading;
+  // 일괄 비활성화·삭제로 지금 쪽이 비면 남은 마지막 쪽으로 — 빈 쪽에 머물면 이전 버튼도 사라진다
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  useEffect(() => {
+    if (!focusId && !loading && !error && total > 0 && page > lastPage) setPage(lastPage);
+  }, [focusId, loading, error, total, page, lastPage, setPage]);
   const panelProduct = panelId ? displayItems.find((p) => p.id === panelId) ?? null : null;
 
   // 절대값 카운트 (필터와 무관) — products_facets RPC 결과

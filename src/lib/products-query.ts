@@ -57,6 +57,17 @@ export function escapeIlikeTerm(q: string): string {
 }
 
 /**
+ * .or() 안의 ilike 값 — 큰따옴표로 감싸 `,`/`(`/`)`를 그대로 둔다(붙여 넣은 '왕교자(1.05kg)'도 그대로 검색).
+ * LIKE 와일드카드·역슬래시는 리터럴로, 따옴표 안에서는 `"`·`\`를 한 번 더 이스케이프. 빈 검색어면 null.
+ */
+export function ilikeOrValue(q: string): string | null {
+  const t = q.trim();
+  if (!t) return null;
+  const like = t.replace(/[\\%_]/g, (m) => `\\${m}`);
+  return `"*${like.replace(/[\\"]/g, (m) => `\\${m}`)}*"`;
+}
+
+/**
  * 검색어가 브랜드명에 걸리는 brand_id 목록.
  * 클라이언트 검색이 name/사방넷코드/브랜드명 3필드였던 동작을 서버에서 보존하기 위해
  * brands를 사전 조회해 or 조건에 합류시킨다 (브랜드 수는 소규모).
@@ -96,12 +107,12 @@ export function applyProductFilters<T extends { or: any; eq: any; is: any; in: a
   let q = query;
 
   if (filters.q) {
-    const term = escapeIlikeTerm(filters.q);
+    const term = ilikeOrValue(filters.q);
     if (term) {
       const orParts = [
-        `name.ilike.*${term}*`,
-        `sabangnet_code.ilike.*${term}*`,
-        `material_code.ilike.*${term}*`,
+        `name.ilike.${term}`,
+        `sabangnet_code.ilike.${term}`,
+        `material_code.ilike.${term}`,
       ];
       if (searchBrandIds.length > 0) {
         orParts.push(`brand_id.in.(${searchBrandIds.join(',')})`);

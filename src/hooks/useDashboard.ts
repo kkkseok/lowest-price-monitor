@@ -1,4 +1,4 @@
-import { createQueryCache, useCachedQuery } from './useCachedQuery';
+import { createQueryCache, useCachedQuery, invalidateQueryCache } from './useCachedQuery';
 import { useDebouncedValue } from './useDebouncedValue';
 import type { DashboardFilterKey, DashboardResponse, DashboardSortKey } from '@/types/database';
 
@@ -40,6 +40,11 @@ async function fetchDashboard(qs: string): Promise<DashboardResponse> {
 
 // 쿼리 직렬화 키별 SWR 캐시 — 페이지 재진입 시 stale 캐시 즉시 표시 후 백그라운드 갱신
 const dashboardCache = createQueryCache(fetchDashboard);
+
+/** 상품 관리에서 등록·수정·삭제한 뒤 — 대시보드로 돌아오면 30초 캐시 대신 새로 받게 */
+export function invalidateDashboard() {
+  invalidateQueryCache(dashboardCache);
+}
 
 /**
  * 메인 대시보드 훅 (v3 — 비교 기준 채널 중심).

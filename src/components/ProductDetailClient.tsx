@@ -7,6 +7,7 @@ import PriceHistorySection from '@/components/PriceHistorySection';
 import { loadDashboardUrl, loadNeighbors } from '@/lib/dashboard-nav';
 import { DEFAULT_BACK, detailHref, parseBack, withPanel } from '@/lib/back-link';
 import { useChannels } from '@/hooks/useChannels';
+import { LAST_CARD_KEY } from '@/components/ComparisonCardList';
 import { baselineChannel, visibleChannels } from '@/lib/channel-utils';
 import type { Product, ProductCurrentResponse } from '@/types/database';
 
@@ -89,7 +90,17 @@ export default function ProductDetailClient({ productId, initialProduct, back: b
     <div>
       <div className="mb-4 sm:mb-6">
         <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-          <Link href={back.href} className="text-sm text-blue-600 hover:underline inline-flex items-center gap-1">
+          <Link
+            href={back.href}
+            onClick={() => {
+              // 카드 목록에서 왔으면 이전·다음으로 넘겨 본 지금 상품의 카드로 돌아가게 복원 대상을 바꾼다
+              try {
+                const saved = JSON.parse(sessionStorage.getItem(LAST_CARD_KEY) ?? 'null');
+                if (saved) sessionStorage.setItem(LAST_CARD_KEY, JSON.stringify({ ...saved, id: productId }));
+              } catch {}
+            }}
+            className="text-sm text-blue-600 hover:underline inline-flex items-center gap-1"
+          >
             ← {back.label}
           </Link>
           {(nav.prev || nav.next) && (
