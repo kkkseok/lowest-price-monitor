@@ -21,7 +21,7 @@ import { selectAllRange, selectByIdChunks } from '@/lib/query-chunk';
 import { scrapeCoupang } from './channels/coupang';
 import { scrapeNaver } from './channels/naver';
 import { scrapeDanawa } from './channels/danawa';
-import { scrapeSite } from './sites';
+import { scrapeSite, SitePausedError } from './sites';
 import { SKIPPED_PREFIX } from '@/lib/failure-cause';
 import {
   CrawlerHaltedError,
@@ -612,10 +612,10 @@ export async function collectAll(
   };
   /** skipped: 판매처 접속이 막혀 요청하지 않은 기록 — 화면엔 '건너뜀', 연속 실패 백오프에서는 제외(024) */
   type ErrorRow = { product_id: string; channel: Channel; error_message: string; skipped?: boolean };
-  const skippedRow = (productId: string, channel: Channel): ErrorRow => ({
+  const skippedRow = (productId: string, channel: Channel, reason?: string): ErrorRow => ({
     product_id: productId,
     channel,
-    error_message: `${SKIPPED_PREFIX} — 같은 판매처 접속이 막혀 이번 수집에서 요청하지 않음`,
+    error_message: `${SKIPPED_PREFIX} — ${reason ?? '같은 판매처 접속이 막혀 이번 수집에서 요청하지 않음'}`,
     skipped: true,
   });
 
@@ -817,6 +817,10 @@ export async function collectAll(
         if (error instanceof CrawlerHaltedError) {
           productErrorRows.push(skippedRow(product.id, channel));
           return { ...result, error: 'crawler_halted' };
+        }
+        if (error instanceof SitePausedError) {
+          productErrorRows.push(skippedRow(product.id, channel, error.message));
+          return { ...result, error: 'site_paused' };
         }
         const message = error instanceof Error ? error.message : String(error);
         result.error = message;

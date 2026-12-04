@@ -38,3 +38,15 @@ test('JSON-LD가 없으면 가격 메타 태그, 둘 다 없으면 null', () => 
   assert.equal(parseStructured('<html><body>가격 14,900원</body></html>'), null);
   assert.equal(parseStructured('<script type="application/ld+json">{깨진 JSON</script>'), null);
 });
+
+test('수집 멈춤 사이트: 요청하지 않고 SitePausedError — 하위 도메인 포함', async () => {
+  const { scrapeSite, SitePausedError } = await import('./index');
+  for (const url of [
+    'https://m.simsale.co.kr/product/13247352',
+    'https://ez1.ezwel.com/pc/product/detail/1012005701860?previewYn=Y',
+    'https://smartstore.naver.com/x/products/1',
+    'https://mobile.a-bly.com/goods/1',
+  ]) {
+    await assert.rejects(scrapeSite(url), (e) => e instanceof SitePausedError, url);
+  }
+});

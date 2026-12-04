@@ -36,6 +36,7 @@ import { useHereHref } from '@/hooks/useHereHref';
 
 // SheetJS를 포함한 무거운 모달은 사용자가 "Excel 일괄 등록" 버튼을 눌러
 // open=true가 될 때까지 코드 다운로드를 미룬다.
+const SoldoutImportModal = dynamic(() => import('@/components/SoldoutImportModal'), { ssr: false });
 const CsvImportModal = dynamic(() => import('@/components/CsvImportModal'), {
   ssr: false,
 });
@@ -140,6 +141,7 @@ export default function ManageProductsPage() {
   const brands = useBrands();
 
   const [csvOpen, setCsvOpen] = useState(false);
+  const [soldoutOpen, setSoldoutOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{
     ids: string[];
     label: string;
@@ -466,6 +468,12 @@ export default function ManageProductsPage() {
             className="flex-1 sm:flex-none min-h-9 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 text-gray-700"
           >
             엑셀 일괄 등록
+          </button>
+          <button
+            onClick={() => setSoldoutOpen(true)}
+            className="flex-1 sm:flex-none min-h-9 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 text-gray-700"
+          >
+            JKM 품절 목록 업로드
           </button>
           <button
             onClick={() => goPanel(NEW_PRODUCT)}
@@ -857,6 +865,7 @@ export default function ManageProductsPage() {
         onClose={() => setCsvOpen(false)}
         onImported={refetchAll}
       />
+      <SoldoutImportModal open={soldoutOpen} onClose={() => setSoldoutOpen(false)} onImported={refetchAll} />
 
       {/* 삭제 확인 모달 */}
       <Modal

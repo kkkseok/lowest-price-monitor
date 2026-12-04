@@ -228,6 +228,30 @@ export interface UpdateProductInput {
   is_active?: boolean;
 }
 
+/** POST /api/products/soldout-import 입력 — 품절 목록 엑셀을 화면에서 읽은 행 (lib/soldout-list) */
+export interface SoldoutImportInput {
+  rows: import('@/lib/soldout-list').SoldoutListRow[];
+  /** true면 바꿀 내용만 세어 돌려준다 */
+  dryRun: boolean;
+}
+
+/** POST /api/products/soldout-import 응답 */
+export interface SoldoutImportResult {
+  dryRun: boolean;
+  /** 목록의 주소 수 / 그중 판매 상태를 판독하는 사이트의 주소 수 */
+  urlCount: number;
+  readableUrlCount: number;
+  /** 수집하지 않는 사이트(사이트 규칙 paused)의 주소 수 — 등록은 하되 요청하지 않는다 */
+  pausedUrlCount: number;
+  productCount: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  deactivated: number;
+  /** 레지스트리에 없어 새로 만들(만든) 채널 이름 */
+  newChannels: string[];
+}
+
 /** POST /api/channels 입력 — 업로드 헤더에서 발견한 새 채널 이름들 */
 export interface CreateChannelsInput {
   names: string[];

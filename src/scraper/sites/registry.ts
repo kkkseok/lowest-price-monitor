@@ -37,6 +37,8 @@ export interface SiteRule {
   /** 판매가(쿠폰·카드·멤버십 혜택 제외, 화면 대표 가격)를 돌려준다. 못 찾으면 null */
   parse?: (res: SiteResponse, url: string) => ScrapeResult | null;
   budget?: Partial<BudgetConfig>;
+  /** 수집하지 않는 사이트의 사유 — 요청하지 않고 '건너뜀'으로 남긴다 (주소는 상품에 그대로 둔다) */
+  paused?: string;
 }
 
 /**
@@ -84,6 +86,16 @@ export const SITE_RULES: SiteRule[] = [
   { id: 'locashop', hosts: ['locashop.lottecard.co.kr'], transport: 'browser', parse: parseLocashop, waitFor: 'span:text-is("판매가")', budget: { gapMs: 2_000 } },
   // 알리익스프레스: 서버 HTML엔 가격이 없고(CSR) 렌더 후 JSON-LD가 생긴다. 그 값은 비로그인에도 적용되는 신규 회원 혜택가(판매가로 채택)
   { id: 'aliexpress', hosts: ['aliexpress.com'], transport: 'browser', budget: { gapMs: 2_000 } },
+
+  // 수집 멈춤 — JKM 품절 목록에 있지만 가격을 받을 수 없는 사이트 (2026-12-04 실측, 사용자 결정: 등록만 하고 수집 안 함)
+  // 제이슨딜 3종(같은 업체 시스템): 서버 HTML은 빈 틀이고 가격은 화면이 따로 불러온다 → 전용 수집을 만들면 켤 것
+  { id: 'simsale', hosts: ['simsale.co.kr'], transport: 'http', paused: '페이지에 가격이 없음(화면이 따로 불러옴)' },
+  { id: 'market09', hosts: ['market09.kr'], transport: 'http', paused: '페이지에 가격이 없음(화면이 따로 불러옴)' },
+  { id: 'sale09', hosts: ['sale09.kr'], transport: 'http', paused: '페이지에 가격이 없음(화면이 따로 불러옴)' },
+  { id: 'ezwel', hosts: ['ezwel.com'], transport: 'http', paused: '페이지에 가격이 없음(회원 전용일 수 있음)' },
+  { id: 'ably', hosts: ['a-bly.com'], transport: 'http', paused: 'Cloudflare 보안 확인에 막힘' },
+  // 네이버가 막는다(429, 우회 요청은 로그인 화면) — 같은 PC의 네이버 가격 수집까지 막힐 수 있어 요청하지 않는다
+  { id: 'smartstore', hosts: ['smartstore.naver.com'], transport: 'http', paused: '네이버가 막음' },
 ];
 
 /** 규칙이 없는 사이트도 일반 요청 + 구조화 데이터로 시도한다 (업로드로 새로 생긴 판매처) */
