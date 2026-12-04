@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import ProductForm from '@/components/ProductForm';
 import UrlCoverage from '@/components/UrlCoverage';
@@ -50,8 +50,23 @@ export default function ProductSidePanel({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // 키보드로 열어도 바로 입력하게 상품명 칸으로, 닫으면 연 자리로 초점을 돌린다(채널 주소 칸으로 가는 경우는 폼이 맡음)
+  const asideRef = useRef<HTMLElement>(null);
+  // 연 자리를 먼저 기억한 뒤 상품명 칸으로 옮긴다(effect는 적힌 순서대로 돈다)
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    return () => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    if (focusChannel) return;
+    asideRef.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus({ preventScroll: true });
+  }, [product?.id, focusChannel]);
+
   return (
     <aside
+      ref={asideRef}
       aria-label={product ? `${product.name} 수정` : '새 상품 등록'}
       data-side-panel
       className="fixed inset-y-0 right-0 z-40 w-full sm:w-[480px] bg-white border-l border-gray-200 shadow-xl flex flex-col"
