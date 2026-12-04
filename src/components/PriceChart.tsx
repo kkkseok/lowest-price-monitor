@@ -41,7 +41,17 @@ export default function PriceChart({ data, channels, visibleChannels, colorOf, h
       const prev = entry[log.channel];
       if (typeof prev !== 'number' || log.price < prev) entry[log.channel] = log.price;
     }
-    return Array.from(map.values());
+    // 수집이 하루도 없던 날도 X축에 넣는다 — 빠지면 앞뒤 가격이 이어진 것처럼 보여 공백을 알 수 없다
+    const keys = [...map.keys()].sort();
+    if (keys.length < 2) return Array.from(map.values());
+    const out: Record<string, number | string>[] = [];
+    const DAY = 86_400_000;
+    const last = Date.parse(`${keys[keys.length - 1]}T00:00:00Z`);
+    for (let t = Date.parse(`${keys[0]}T00:00:00Z`); t <= last; t += DAY) {
+      const key = new Date(t).toISOString().slice(0, 10);
+      out.push(map.get(key) ?? { date: key });
+    }
+    return out;
   }, [data]);
 
   const lines = useMemo(() => {
