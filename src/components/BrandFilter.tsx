@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Brand } from '@/types/database';
 
 interface Props {
@@ -36,6 +36,17 @@ export default function BrandFilter({
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = `${useId()}-panel`;
+  // 오른쪽 끝에 맞춰 여는 메뉴가 좁은 화면에서 왼쪽으로 잘리지 않게 화면 안으로 민다
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!open || !el) return;
+    el.style.transform = '';
+    const r = el.getBoundingClientRect();
+    const margin = 8;
+    const shift = r.left < margin ? margin - r.left : r.right > window.innerWidth - margin ? window.innerWidth - margin - r.right : 0;
+    if (shift) el.style.transform = `translateX(${shift}px)`;
+  }, [open]);
 
   useEffect(() => {
     if (brandsProp) return;
@@ -125,6 +136,7 @@ export default function BrandFilter({
       </button>
       {open && (
         <div
+          ref={panelRef}
           id={panelId}
           className="absolute right-0 z-30 mt-1 w-64 max-h-80 overflow-hidden bg-white border border-gray-200 rounded-md shadow-lg flex flex-col"
         >
