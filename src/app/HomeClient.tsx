@@ -184,11 +184,12 @@ export default function Home() {
     noBaseline: 0,
   };
   // JKM은 쿠팡 주소가 일부 상품에만 있다 — 쿠팡 가격이 있는 상품이 하나도 없으면 비교 화면 요소를 걷어 낸다
-  const comparable = !isJkm || counts.noBaseline < counts.all;
+  // 첫 응답 전(건수 0/0)에는 판단하지 않는다 — 쿠팡 정렬 링크가 응답도 오기 전에 초기화되지 않게
+  const comparable = !isJkm || !filterCounts || counts.noBaseline < counts.all;
   // 쿠팡 정렬이 주소에 남아 있어도 비교할 가격이 없으면 최근 등록순으로 — 정렬 메뉴와 실제 순서를 맞춘다
   useEffect(() => {
-    if (!comparable && BASE_SORTS.includes(sort)) setSort('default');
-  }, [comparable, sort, setSort]);
+    if (!loading && filterCounts && !comparable && BASE_SORTS.includes(sort)) setSort('default');
+  }, [loading, filterCounts, comparable, sort, setSort]);
 
   // 엑셀 스냅샷 — 필터 결과 전체를 별도 요청 (페이지 슬라이스가 아닌 전량)
   const [exporting, setExporting] = useState(false);

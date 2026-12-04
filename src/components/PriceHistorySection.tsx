@@ -95,8 +95,9 @@ function HistoryBody({ productId, channels, baseline }: Props) {
     !touched && pickedRaw.length === 0 && !(baseline && withData.has(baseline))
       ? channels.find((c) => c.code !== baseline && withData.has(c.code))?.code
       : undefined;
-  const picked = autoPick ? [autoPick] : pickedRaw;
-  const pickable = channels.filter((c) => c.code !== baseline && !picked.includes(c.code) && withData.has(c.code));
+  // 기간을 줄여 가격이 없어진 선택은 범례·선·3개 한도에서 뺀다(고른 상태는 남겨 기간을 늘리면 다시 보인다)
+  const picked = autoPick ? [autoPick] : pickedRaw.filter((c) => withData.has(c));
+  const pickable = channels.filter((c) => c.code !== baseline && !pickedRaw.includes(c.code) && withData.has(c.code));
   // 기록 없는 기준 채널은 범례·선에서 뺀다 — 빈 범례가 그 채널도 그려진 것처럼 보이게 한다
   const lines = [...(baseline && withData.has(baseline) ? [baseline] : []), ...picked];
   const colorOf = (code: Channel) =>
@@ -113,12 +114,15 @@ function HistoryBody({ productId, channels, baseline }: Props) {
     .filter(Boolean)
     .join('. ');
 
+  // 수집 기록은 가격 없는 품절 기록도 보여 준다 — 그래프 기준(가격 있는 채널)과 따로
+  const withAnyRecord = useMemo(() => new Set(data.map((l) => l.channel)), [data]);
+  const logFilter: Channel | 'all' = logChannel !== 'all' && withAnyRecord.has(logChannel) ? logChannel : 'all';
   const logs = useMemo(
     () =>
       data
-        .filter((l) => logChannel === 'all' || l.channel === logChannel)
+        .filter((l) => logFilter === 'all' || l.channel === logFilter)
         .sort((a, b) => b.collected_at.localeCompare(a.collected_at)),
-    [data, logChannel]
+    [data, logFilter]
   );
   const totalPages = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -155,7 +159,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
           <button
             key={code}
             type="button"
-            onClick={() => setPicked(picked.filter((c) => c !== code))}
+            onClick={() => setPicked(pickedRaw.filter((c) => c !== code))}
             aria-label={`${name(code)} 선 빼기`}
             className="inline-flex items-center gap-1.5 rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-700 hover:bg-gray-50"
           >
@@ -209,7 +213,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
                 수집 기록 <span className="ml-1 text-xs font-normal text-gray-500">{logs.length.toLocaleString('ko-KR')}건</span>
               </h3>
               <select
-                value={logChannel}
+                value={logFilter}
                 onChange={(e) => {
                   setLogChannel(e.target.value);
                   setPage(1);
@@ -219,7 +223,7 @@ function HistoryBody({ productId, channels, baseline }: Props) {
               >
                 <option value="all">전체 채널</option>
                 {channels
-                  .filter((c) => withData.has(c.code))
+                  .filter((c) => withAnyRecord.has(c.code))
                   .map((c) => (
                     <option key={c.code} value={c.code}>
                       {c.name}
